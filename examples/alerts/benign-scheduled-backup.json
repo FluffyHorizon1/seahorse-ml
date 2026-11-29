@@ -1,0 +1,14 @@
+{
+  "id": "EX3",
+  "source": "ml",
+  "rule": "Unusual outbound data volume",
+  "fields": {
+    "host": "SRV-BACKUP-01",
+    "process": "backup-agent.exe",
+    "signer": "Example Backup Vendor Ltd (valid signature)",
+    "dest": "backup.example.com:443",
+    "bytes_out": "48 GB",
+    "schedule": "daily 02:00, matches 90-day baseline",
+    "change_ticket": "CHG-1234 approved"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "EX1",
+  "source": "sigma",
+  "rule": "Suspicious Encoded PowerShell Command Line",
+  "fields": {
+    "host": "WS-EXAMPLE-01",
+    "user": "EXAMPLE\\alice",
+    "image": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "command_line": "powershell.exe -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMAbABpAGUAbgB0ACkA",
+    "parent_image": "C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE"
+  }
+}

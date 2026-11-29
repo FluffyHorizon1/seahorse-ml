@@ -1,0 +1,12 @@
+{
+  "id": "EX2",
+  "source": "sigma",
+  "rule": "Shadow Copy Deletion Using Vssadmin",
+  "fields": {
+    "host": "SRV-EXAMPLE-02",
+    "user": "EXAMPLE\\svc-temp",
+    "image": "C:\\Windows\\System32\\vssadmin.exe",
+    "command_line": "vssadmin.exe delete shadows /all /quiet",
+    "parent_image": "C:\\Windows\\System32\\cmd.exe"
+  }
+}
