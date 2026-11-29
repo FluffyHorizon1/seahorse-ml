@@ -1,0 +1,8 @@
+Triton (triton-triage)
+Copyright 2026 Secured Cyber Solutions Ltd
+
+This product is licensed under the Apache License, Version 2.0.
+
+This product can use data from MITRE ATT&CK(R), (c) The MITRE Corporation, downloaded at setup time and used
+under the ATT&CK Terms of Use (https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
+ATT&CK data is not redistributed in this repository.
