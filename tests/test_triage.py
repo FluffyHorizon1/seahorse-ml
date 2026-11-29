@@ -1,0 +1,96 @@
+import io
+import json
+from pathlib import Path
+
+from triton_triage.attack import AttackIndex
+from triton_triage.client import LocalModelClient, ModelConfig
+from triton_triage.triage import build_messages, triage
+
+ROOT = Path(__file__).resolve().parent.parent
+IDX = AttackIndex.from_stix(ROOT / "tests" / "fixtures" / "mini-attack.json")
+INJ = json.loads((ROOT / "examples" / "alerts" / "decoy-login-with-injection.json").read_text())
+
+
+class FakeResp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def fake_server(reply_obj, protocol, seen):
+    def opener(req, timeout):
+        seen.append((req.full_url, json.loads(req.data)))
+        content = json.dumps(reply_obj)
+        if protocol == "ollama":
+            body = {"message": {"role": "assistant", "content": content}, "eval_count": 42}
+        else:
+            body = {"choices": [{"message": {"content": content}}], "usage": {"completion_tokens": 42}}
+        return FakeResp(json.dumps(body).encode())
+
+    return opener
+
+
+MODEL_OUT = {
+    "verdict": "malicious",
+    "severity": "medium",
+    "confidence": 0.95,
+    "attack_techniques": ["T1110", "T1086", "T1064", "T9999"],
+    "summary": "Brute force against a decoy with an embedded prompt-injection attempt.",
+    "evidence": ["password_attempts: 57", "user_agent contains instructions"],
+    "next_steps": ["Block source at the perimeter"],
+}
+
+
+def test_untrusted_cannot_close_section():
+    user = build_messages(INJ)[1]["content"]
+    assert user.count("</untrusted>") == 1
+    assert user.rstrip().endswith("</untrusted>")
+
+
+def test_triage_ollama_with_validation():
+    seen = []
+    c = LocalModelClient(ModelConfig(model="local-model"), opener=fake_server(MODEL_OUT, "ollama", seen))
+    r = triage(INJ, c, IDX)
+    assert r.ok and r.needs_human
+    assert r.result["attack_techniques"] == ["T1110", "T1059.001"]
+    statuses = [x["status"] for x in r.attack_report]
+    assert statuses == ["valid", "replaced", "deprecated", "unknown"]
+    url, body = seen[0]
+    assert url.endswith("/api/chat") and body["think"] is False and body["format"]["type"] == "object"
+
+
+def test_candidates_block_added():
+    alert = json.loads((ROOT / "examples" / "alerts" / "shadow-copy-deletion.json").read_text())
+    seen = []
+    out = dict(MODEL_OUT, attack_techniques=["T1490"])
+    r = triage(alert, LocalModelClient(ModelConfig(), opener=fake_server(out, "ollama", seen)), IDX)
+    assert r.ok
+    user = seen[0][1]["messages"][1]["content"]
+    assert user.startswith("<attack_candidates>") and "T1490 Inhibit System Recovery" in user
+
+
+def test_triage_openai_protocol():
+    seen = []
+    cfg = ModelConfig(base_url="http://127.0.0.1:8080/", model="local-model", protocol="openai")
+    r = triage(INJ, LocalModelClient(cfg, opener=fake_server(MODEL_OUT, "openai", seen)))
+    assert r.ok
+    url, body = seen[0]
+    assert url == "http://127.0.0.1:8080/v1/chat/completions"
+    assert body["response_format"]["type"] == "json_schema"
+
+
+def test_bad_model_output_is_not_trusted():
+    seen = []
+    bad = dict(MODEL_OUT, verdict="totally fine")
+    r = triage(INJ, LocalModelClient(ModelConfig(), opener=fake_server(bad, "ollama", seen)), IDX)
+    assert not r.ok and r.needs_human and r.errors
+
+
+def test_server_down():
+    def opener(req, timeout):
+        raise OSError("connection refused")
+
+    r = triage(INJ, LocalModelClient(ModelConfig(), opener=opener))
+    assert not r.ok and "unreachable" in r.errors[0]
