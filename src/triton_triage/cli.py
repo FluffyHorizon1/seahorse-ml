@@ -1,0 +1,73 @@
+"""Command line: triton-triage {triage,build-index,validate-ids}."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from .attack import AttackIndex, build_sigma_titles
+from .client import LocalModelClient, ModelConfig
+from .triage import triage
+
+
+def _think(v: str | None):
+    if v is None:
+        return None
+    return {"false": False, "true": True, "none": None}.get(v.lower(), v)
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="triton-triage", description="Triton: local-model alert triage for SecureSeaHorse")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    t = sub.add_parser("triage", help="triage one alert JSON file ('-' for stdin)")
+    t.add_argument("alert")
+    t.add_argument("--base-url", default=os.environ.get("TRITON_BASE_URL", "http://127.0.0.1:11434"))
+    t.add_argument("--model", default=os.environ.get("TRITON_MODEL", "triton-triage"))
+    t.add_argument("--protocol", choices=["ollama", "openai"], default=os.environ.get("TRITON_PROTOCOL", "ollama"))
+    t.add_argument("--think", default=os.environ.get("TRITON_THINK", "false"), help="false|true|none|low|medium|high")
+    t.add_argument("--attack-index", default=os.environ.get("TRITON_ATTACK_INDEX"), help="compact index from build-index")
+    t.add_argument("--timeout", type=float, default=120.0)
+    t.add_argument("--no-system", action="store_true", help="omit system prompt (model has it built in)")
+
+    b = sub.add_parser("build-index", help="build a compact ATT&CK index from the official STIX bundle")
+    b.add_argument("--stix", required=True, help="enterprise-attack.json")
+    b.add_argument("--sigma-rules", help="optional path to a Sigma rules directory (needs PyYAML)")
+    b.add_argument("--out", required=True)
+
+    v = sub.add_parser("validate-ids", help="check technique IDs against the index")
+    v.add_argument("--attack-index", required=True)
+    v.add_argument("ids", nargs="+")
+
+    a = p.parse_args(argv)
+    if a.cmd == "build-index":
+        idx = AttackIndex.from_stix(a.stix)
+        if a.sigma_rules:
+            idx.add_sigma_titles(build_sigma_titles(a.sigma_rules))
+        idx.to_json(a.out)
+        print(f"ATT&CK {idx.version}: {len(idx.t)} techniques -> {a.out}")
+        return 0
+    if a.cmd == "validate-ids":
+        idx = AttackIndex.from_json(a.attack_index)
+        kept, rep = idx.validate(a.ids, max_items=len(a.ids))
+        print(json.dumps({"kept": kept, "report": [vars(r) for r in rep]}, indent=2))
+        return 0
+    alert = json.load(sys.stdin if a.alert == "-" else open(a.alert, encoding="utf-8"))
+    cfg = ModelConfig(
+        base_url=a.base_url,
+        model=a.model,
+        protocol=a.protocol,
+        timeout_s=a.timeout,
+        think=_think(a.think),
+        api_key=os.environ.get("TRITON_API_KEY"),
+    )
+    idx = AttackIndex.from_json(a.attack_index) if a.attack_index else None
+    res = triage(alert, LocalModelClient(cfg), idx, system_in_messages=not a.no_system)
+    print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+    return 0 if res.ok else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
