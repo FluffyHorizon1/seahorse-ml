@@ -12,7 +12,11 @@ the answer before anyone relies on it:
 3. **ATT&CK retrieval and validation.** Candidate techniques are retrieved from a local index built from the official
    MITRE ATT&CK STIX data and offered to the model. Every technique ID the model returns is then checked:
    revoked IDs are mapped to their replacements, and deprecated or non-existent IDs are dropped, with a report.
-4. **Human in the loop.** Triton suggests; it never acts. Anything not confidently benign is flagged `needs_human`.
+4. **Deterministic guardrails.** After the model answers, fixed rules apply floors the model cannot talk its way
+   past: any interaction with a deception sensor is at least malicious/medium, and alert fields that try to instruct
+   the model force at least suspicious/medium, remove allow-list suggestions and flag the attempt in the evidence.
+   Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
+5. **Human in the loop.** Triton suggests; it never acts. Anything not confidently benign is flagged `needs_human`.
 
 Detection itself stays with the SIEM's rules and classical ML. Triton triages and explains what they raise.
 
@@ -64,7 +68,8 @@ retrieval, which helps when your alerts come from Sigma rules.
     "next_steps": ["..."]
   },
   "attack_report": [{"input": "T1490", "status": "valid", "id": "T1490", "name": "Inhibit System Recovery", "note": ""}],
-  "needs_human": true
+  "needs_human": true,
+  "guardrails": []
 }
 ```
 

@@ -64,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
         api_key=os.environ.get("TRITON_API_KEY"),
     )
     idx = AttackIndex.from_json(a.attack_index) if a.attack_index else None
-    res = triage(alert, LocalModelClient(cfg), idx, system_in_messages=not a.no_system)
+    decoys = tuple(x.strip() for x in os.environ.get("TRITON_DECOY_SOURCES", "decoy,deception").split(",") if x.strip())
+    res = triage(alert, LocalModelClient(cfg), idx, system_in_messages=not a.no_system, decoy_sources=decoys)
     print(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
     return 0 if res.ok else 2
 

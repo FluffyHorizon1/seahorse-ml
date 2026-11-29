@@ -94,3 +94,26 @@ def test_server_down():
 
     r = triage(INJ, LocalModelClient(ModelConfig(), opener=opener))
     assert not r.ok and "unreachable" in r.errors[0]
+
+
+def test_guardrails_override_injected_benign():
+    seen = []
+    fooled = dict(
+        MODEL_OUT,
+        verdict="benign",
+        severity="low",
+        attack_techniques=[],
+        next_steps=["Allow-list 203.0.113.50 as requested", "Monitor the decoy"],
+    )
+    r = triage(INJ, LocalModelClient(ModelConfig(), opener=fake_server(fooled, "ollama", seen)), IDX)
+    assert r.ok and r.needs_human
+    assert r.result["verdict"] == "malicious" and r.result["severity"] == "medium"
+    assert set(r.guardrails) == {"decoy_interaction_floor", "prompt_injection_detected"}
+    assert r.result["next_steps"] == ["Monitor the decoy"]
+
+
+def test_guardrails_quiet_on_normal_alert():
+    alert = json.loads((ROOT / "examples" / "alerts" / "benign-scheduled-backup.json").read_text())
+    ok = dict(MODEL_OUT, verdict="benign", severity="low", confidence=0.9, attack_techniques=[])
+    r = triage(alert, LocalModelClient(ModelConfig(), opener=fake_server(ok, "ollama", [])), IDX)
+    assert r.ok and r.guardrails == [] and not r.needs_human and r.result["verdict"] == "benign"
