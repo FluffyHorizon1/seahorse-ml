@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "triton-eval"
+version = "0.1.0"
+description = "Eval harness: Triton prompt-based triage baseline vs fine-tuned detection model (LANL cyber1 held-out)"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6"]
+seahorse = ["triton-triage"]  # seahorse-ml @5e8a227, for live adapters + schema/classes reuse
+dev = ["pytest>=8", "PyYAML>=6", "scikit-learn>=1.3", "jsonschema>=4.18"]
+
+[tool.setuptools.packages.find]
+include = ["triton_eval*", "synthgen*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

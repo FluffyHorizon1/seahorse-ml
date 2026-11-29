@@ -1,0 +1,37 @@
+{
+  "description": "Files from the Triton QA harness source that are intentionally not committed. SHA-256 is of the exact bytes supplied with that source. Rebuild or fetch these locally; do not add them to git.",
+  "excluded": [
+    {
+      "path": "pilot/attack_index.json",
+      "bytes": 1072798,
+      "sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+      "reason": "ATT&CK catalog dump (compact technique index) larger than 500KB."
+    },
+    {
+      "path": "pilot/pilot_bundle.tgz",
+      "bytes": 99585,
+      "sha256": "eb7dc622304f3f564b269c0253980a738a7805f2d6f36c81c341ddac70f86d0e",
+      "reason": "Compressed pilot bundle. It expands to LANL-derived requests and a non-final manifest, not a synthetic fixture.",
+      "contents": [
+        {
+          "path": "requests.jsonl",
+          "bytes": 6172301,
+          "sha256": "97136520d8011cb7956dec9fb1ec2311f4e35f21a59c609265f889f3e89b4e5d",
+          "reason": "1498 rendered pilot requests derived from LANL red-team and auth events."
+        },
+        {
+          "path": "manifest.json",
+          "bytes": 3174,
+          "sha256": "6ac4ee84c9c8c9a9e6a03af80b1faf63986a2d9f1d77bdd4d2f6f618ac3239e9",
+          "reason": "Pilot manifest for that non-final LANL-derived set."
+        },
+        {
+          "path": "pilot_runner.py",
+          "bytes": 5689,
+          "sha256": "4d56fecfcc60280bad3f6029194b7976feecd8f6e0365e398402a4aef7befc58",
+          "reason": "Copy of the runner. The source script is committed as pilot/pilot_runner.py; this copy lives only inside the excluded bundle."
+        }
+      ]
+    }
+  ]
+}

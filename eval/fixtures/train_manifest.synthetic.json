@@ -1,0 +1,45 @@
+{
+  "manifest_schema": "triton-train-manifest/v1",
+  "dataset": "lanl-cyber1",
+  "key_scheme": "lanl-cyber1-v1",
+  "seed": 42,
+  "note": "SYNTHETIC example of the format requested from Triton Tech Lead; not a real training manifest.",
+  "splits": {
+    "train": {
+      "time_ranges": [
+        [
+          1,
+          9000
+        ]
+      ],
+      "row_counts": {
+        "malicious": 20,
+        "benign": 800
+      }
+    },
+    "val": {
+      "time_ranges": [
+        [
+          9001,
+          11000
+        ]
+      ],
+      "row_counts": {
+        "malicious": 3,
+        "benign": 100
+      }
+    }
+  },
+  "label_classes": [
+    "malicious",
+    "suspicious",
+    "benign"
+  ],
+  "target_schema": "triage-v1",
+  "attack_version": "20.1",
+  "input_format": {
+    "name": "seahorse_alert_v1",
+    "params": {},
+    "context_window_s": 0
+  }
+}

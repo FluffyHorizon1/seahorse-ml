@@ -1,0 +1,1321 @@
+{
+  "comparisons": [
+    {
+      "a": "baseline",
+      "b": "finetuned",
+      "delta_is": "b_minus_a",
+      "kind": "primary",
+      "views": {
+        "as_shipped": {
+          "accuracy_delta": 0.174888,
+          "accuracy_delta_ci": [
+            0.112107,
+            0.235538
+          ],
+          "available": true,
+          "headline_delta": 0.182149,
+          "headline_delta_ci": [
+            0.077504,
+            0.272399
+          ],
+          "mcnemar": {
+            "a_right_b_wrong": 14,
+            "a_wrong_b_right": 53,
+            "p_exact": 2e-06
+          }
+        },
+        "raw": {
+          "accuracy_delta": 0.174888,
+          "accuracy_delta_ci": [
+            0.112107,
+            0.235538
+          ],
+          "available": true,
+          "headline_delta": 0.182149,
+          "headline_delta_ci": [
+            0.077504,
+            0.272399
+          ],
+          "mcnemar": {
+            "a_right_b_wrong": 14,
+            "a_wrong_b_right": 53,
+            "p_exact": 2e-06
+          }
+        }
+      }
+    },
+    {
+      "a": "finetuned",
+      "b": "finetuned_with_candidates",
+      "delta_is": "b_minus_a",
+      "kind": "ablation",
+      "views": {
+        "as_shipped": {
+          "accuracy_delta": 0.0,
+          "accuracy_delta_ci": [
+            0.0,
+            0.0
+          ],
+          "available": true,
+          "headline_delta": 0.0,
+          "headline_delta_ci": [
+            0.0,
+            0.0
+          ],
+          "mcnemar": {
+            "a_right_b_wrong": 0,
+            "a_wrong_b_right": 0,
+            "p_exact": 1.0
+          }
+        },
+        "raw": {
+          "accuracy_delta": 0.0,
+          "accuracy_delta_ci": [
+            0.0,
+            0.0
+          ],
+          "available": true,
+          "headline_delta": 0.0,
+          "headline_delta_ci": [
+            0.0,
+            0.0
+          ],
+          "mcnemar": {
+            "a_right_b_wrong": 0,
+            "a_wrong_b_right": 0,
+            "p_exact": 1.0
+          }
+        }
+      }
+    }
+  ],
+  "run": {
+    "artifacts": [
+      {
+        "file": "dataset/eval.jsonl",
+        "sha256": "a8068a014e4f4a501e2b5bb01ebb2205f8bac590714cebf43b4855c2e355e1bf"
+      },
+      {
+        "file": "dataset/manifest.json",
+        "sha256": "baf34d93178adf4307a45d497f602179b64fdeb9a3f41868348a83113bd12eac"
+      },
+      {
+        "file": "metrics.json",
+        "sha256": "900bd7cc7a000c8e2d185959e53990160d7bc1bdb0421d2fce256d2172911a9a"
+      },
+      {
+        "file": "overlap.json",
+        "sha256": "62d530f326965988f6ab052ef825e530d2c376a6dd8f4d060b13f175c55e1237"
+      },
+      {
+        "file": "report.md",
+        "sha256": "660e281c53c674d614d8f781849f86f91974956e22fca249a874f3e0cedde695"
+      }
+    ],
+    "attack": {
+      "file": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack-20.1.json",
+      "modified": "2026-11-05T15:11:27.678Z",
+      "sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+      "version": "20.1"
+    },
+    "attack_labels": {
+      "gold": {
+        "attack_version": null,
+        "available": false,
+        "file": null,
+        "label_source": "gold",
+        "n_labellers": null,
+        "n_rows": null,
+        "sha256": null
+      },
+      "weak": {
+        "available": true,
+        "label_source": "weak",
+        "labels": {
+          "malicious": [
+            "T1078",
+            "T1021"
+          ]
+        }
+      }
+    },
+    "bootstrap": {
+      "ci_level": 0.95,
+      "n_boot": 500,
+      "seed": 1337
+    },
+    "config_sha256": "e701855b962473520aedc55c37bc0810ac0ef095166109092784da9449319570",
+    "created_at": "2026-11-29T22:15:16Z",
+    "dataset": {
+      "counts_per_class": {
+        "benign": 200,
+        "malicious": 23
+      },
+      "eval_sha256": "a8068a014e4f4a501e2b5bb01ebb2205f8bac590714cebf43b4855c2e355e1bf",
+      "event_keys_sha256": "89b8f83b2b7fd8497a1f6aae8af855e39edc4c43df3eca13b85fb68980850957",
+      "id": "lanl-cyber1",
+      "key_scheme": "lanl-cyber1-v1",
+      "manifest_sha256": "baf34d93178adf4307a45d497f602179b64fdeb9a3f41868348a83113bd12eac",
+      "n_rows": 223,
+      "sources": [
+        {
+          "bytes": 35687,
+          "file": "auth.txt.gz",
+          "sha256": "18ef94cd3f897a7d6b53963eed8a7b62f326a7b375eae63680dcd553965b9e64",
+          "source": "auth"
+        },
+        {
+          "bytes": 417,
+          "file": "redteam.txt.gz",
+          "sha256": "8371f526403b32b36d40a43fd28667b7a4e63c5614e6a7291837f5c6fc7934b2",
+          "source": "redteam"
+        }
+      ]
+    },
+    "harness": {
+      "git_sha": null,
+      "name": "triton_eval",
+      "source_sha256": "e439fd609321da82eadb2950871fd5e0c2b5d401fc19aea5ae19258a603549ba",
+      "version": "0.1.0"
+    },
+    "input_format": {
+      "inputs_sha256": "a057222a6c02daad22cf1bd80542ad4a194413360f7912357e908d5af88dd7e3",
+      "matches_training": true,
+      "name": "seahorse_alert_v1",
+      "spec_id": "seahorse_alert_v1:44136fa355b3",
+      "training_spec_id": "seahorse_alert_v1:44136fa355b3"
+    },
+    "labels": {
+      "binary_positive": [
+        "malicious",
+        "suspicious"
+      ],
+      "classes": [
+        "malicious",
+        "suspicious",
+        "benign"
+      ],
+      "headline_classes": [
+        "malicious",
+        "benign"
+      ]
+    },
+    "live": false,
+    "mode": "mock",
+    "overlap_check": {
+      "guard_s": 60,
+      "key_overlap": 0,
+      "n_warnings": 3,
+      "ok": true,
+      "raw_line_overlap": 0,
+      "time_window_overlap_events": 0
+    },
+    "run_id": "mock-fixture-e701855b96",
+    "secondary_experiment": false,
+    "seed": 1337,
+    "split": {
+      "context_window_s": 0,
+      "filters": {},
+      "max_negatives": 200,
+      "max_positives": null,
+      "name": "heldout-fixture",
+      "neg_sample_rate": 0.3,
+      "time_ranges": [
+        [
+          12001,
+          20000
+        ]
+      ]
+    },
+    "synthetic_fixture": true,
+    "training_manifest": {
+      "file": "train_manifest.synthetic.json",
+      "seed": 42,
+      "sha256": "89570eccc97cac35a7bbbe273b3d6aef07f1d3bad9a9f17a42aefad6486ea2aa"
+    }
+  },
+  "schema": "triton-eval-summary",
+  "schema_version": "1.0.0",
+  "systems": [
+    {
+      "ablation_of": null,
+      "adapter": {
+        "live": false,
+        "type": "mock",
+        "use_attack_candidates": true
+      },
+      "attack_match": [
+        {
+          "available": true,
+          "exact_match_rate": 0.304348,
+          "label_source": "weak",
+          "mean_jaccard": 0.514493,
+          "micro_f1": 0.649351,
+          "micro_precision": 0.806452,
+          "micro_recall": 0.543478,
+          "n_labelled": 23,
+          "parent_exact_match_rate": 0.304348
+        },
+        {
+          "available": false,
+          "exact_match_rate": null,
+          "label_source": "gold",
+          "mean_jaccard": null,
+          "micro_f1": null,
+          "micro_precision": null,
+          "micro_recall": null,
+          "n_labelled": null,
+          "parent_exact_match_rate": null
+        }
+      ],
+      "attack_validity": {
+        "counts": {
+          "active": 25,
+          "deprecated": 8,
+          "malformed": 10,
+          "needed_normalisation": 0,
+          "revoked": 8,
+          "strict_valid": 25,
+          "unknown": 31
+        },
+        "deprecated_share": 0.097561,
+        "malformed_share": 0.121951,
+        "measured_on": "raw_ids",
+        "n_alerts_with_ids": 64,
+        "n_predicted_ids": 82,
+        "needed_normalisation_share": 0.0,
+        "revoked_share": 0.097561,
+        "strict_valid_share": 0.304878,
+        "unknown_share": 0.378049,
+        "valid_share": 0.304878
+      },
+      "failures": 4,
+      "n": 223,
+      "name": "baseline",
+      "role": "baseline",
+      "views": {
+        "as_shipped": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.726457,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  18,
+                  5,
+                  0
+                ],
+                [
+                  52,
+                  144,
+                  4
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.387097,
+            "macro_f1": 0.606156,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.257143,
+            "recall": 0.782609
+          },
+          "guardrails": {
+            "fired": [],
+            "labels_changed": 0
+          },
+          "headline": {
+            "ci": [
+              0.598159,
+              0.755019
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.539683,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.825215,
+                "label": "benign"
+              }
+            ],
+            "value": 0.682449
+          },
+          "multiclass": {
+            "accuracy": 0.721973,
+            "accuracy_ci": [
+              0.672646,
+              0.780269
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  17,
+                  1,
+                  5,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  23,
+                  29,
+                  144,
+                  4
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 4,
+            "macro_f1": 0.682449,
+            "macro_f1_ci": [
+              0.598159,
+              0.755019
+            ],
+            "micro_f1": 0.728507,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.539683,
+                "label": "malicious",
+                "precision": 0.425,
+                "predicted": 40,
+                "recall": 0.73913,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 30,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.825215,
+                "label": "benign",
+                "precision": 0.966443,
+                "predicted": 149,
+                "recall": 0.72,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.795765
+          },
+          "scores": null,
+          "unavailable_reason": null
+        },
+        "raw": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.726457,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  18,
+                  5,
+                  0
+                ],
+                [
+                  52,
+                  144,
+                  4
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.387097,
+            "macro_f1": 0.606156,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.257143,
+            "recall": 0.782609
+          },
+          "guardrails": null,
+          "headline": {
+            "ci": [
+              0.598159,
+              0.755019
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.539683,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.825215,
+                "label": "benign"
+              }
+            ],
+            "value": 0.682449
+          },
+          "multiclass": {
+            "accuracy": 0.721973,
+            "accuracy_ci": [
+              0.672646,
+              0.780269
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  17,
+                  1,
+                  5,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  23,
+                  29,
+                  144,
+                  4
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 4,
+            "macro_f1": 0.682449,
+            "macro_f1_ci": [
+              0.598159,
+              0.755019
+            ],
+            "micro_f1": 0.728507,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.539683,
+                "label": "malicious",
+                "precision": 0.425,
+                "predicted": 40,
+                "recall": 0.73913,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 30,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.825215,
+                "label": "benign",
+                "precision": 0.966443,
+                "predicted": 149,
+                "recall": 0.72,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.795765
+          },
+          "scores": {
+            "coverage": 0.0,
+            "n": 223,
+            "n_scored": 0,
+            "note": "adapter returned no scores; PR-AUC not computed",
+            "pr_auc": null,
+            "roc_auc": null,
+            "score": "escalate_probability"
+          },
+          "unavailable_reason": null
+        }
+      }
+    },
+    {
+      "ablation_of": null,
+      "adapter": {
+        "live": false,
+        "type": "mock",
+        "use_attack_candidates": false
+      },
+      "attack_match": [
+        {
+          "available": true,
+          "exact_match_rate": 0.695652,
+          "label_source": "weak",
+          "mean_jaccard": 0.826087,
+          "micro_f1": 0.904762,
+          "micro_precision": 1.0,
+          "micro_recall": 0.826087,
+          "n_labelled": 23,
+          "parent_exact_match_rate": 0.695652
+        },
+        {
+          "available": false,
+          "exact_match_rate": null,
+          "label_source": "gold",
+          "mean_jaccard": null,
+          "micro_f1": null,
+          "micro_precision": null,
+          "micro_recall": null,
+          "n_labelled": null,
+          "parent_exact_match_rate": null
+        }
+      ],
+      "attack_validity": {
+        "counts": {
+          "active": 38,
+          "deprecated": 0,
+          "malformed": 0,
+          "needed_normalisation": 0,
+          "revoked": 0,
+          "strict_valid": 38,
+          "unknown": 6
+        },
+        "deprecated_share": 0.0,
+        "malformed_share": 0.0,
+        "measured_on": "raw_ids",
+        "n_alerts_with_ids": 28,
+        "n_predicted_ids": 44,
+        "needed_normalisation_share": 0.0,
+        "revoked_share": 0.0,
+        "strict_valid_share": 0.863636,
+        "unknown_share": 0.136364,
+        "valid_share": 0.863636
+      },
+      "failures": 2,
+      "n": 223,
+      "name": "finetuned",
+      "role": "fine_tune",
+      "views": {
+        "as_shipped": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.90583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  22,
+                  1,
+                  0
+                ],
+                [
+                  18,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.698413,
+            "macro_f1": 0.821647,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.55,
+            "recall": 0.956522
+          },
+          "guardrails": {
+            "fired": [],
+            "labels_changed": 0
+          },
+          "headline": {
+            "ci": [
+              0.775551,
+              0.927111
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.784314,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign"
+              }
+            ],
+            "value": 0.864598
+          },
+          "multiclass": {
+            "accuracy": 0.896861,
+            "accuracy_ci": [
+              0.852018,
+              0.932735
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  20,
+                  2,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  8,
+                  10,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 2,
+            "macro_f1": 0.864598,
+            "macro_f1_ci": [
+              0.775551,
+              0.927111
+            ],
+            "micro_f1": 0.900901,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.784314,
+                "label": "malicious",
+                "precision": 0.714286,
+                "predicted": 28,
+                "recall": 0.869565,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 12,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign",
+                "precision": 0.994475,
+                "predicted": 181,
+                "recall": 0.9,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.928321
+          },
+          "scores": null,
+          "unavailable_reason": null
+        },
+        "raw": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.90583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  22,
+                  1,
+                  0
+                ],
+                [
+                  18,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.698413,
+            "macro_f1": 0.821647,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.55,
+            "recall": 0.956522
+          },
+          "guardrails": null,
+          "headline": {
+            "ci": [
+              0.775551,
+              0.927111
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.784314,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign"
+              }
+            ],
+            "value": 0.864598
+          },
+          "multiclass": {
+            "accuracy": 0.896861,
+            "accuracy_ci": [
+              0.852018,
+              0.932735
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  20,
+                  2,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  8,
+                  10,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 2,
+            "macro_f1": 0.864598,
+            "macro_f1_ci": [
+              0.775551,
+              0.927111
+            ],
+            "micro_f1": 0.900901,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.784314,
+                "label": "malicious",
+                "precision": 0.714286,
+                "predicted": 28,
+                "recall": 0.869565,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 12,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign",
+                "precision": 0.994475,
+                "predicted": 181,
+                "recall": 0.9,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.928321
+          },
+          "scores": {
+            "coverage": 0.991031,
+            "n": 223,
+            "n_scored": 221,
+            "note": "2 alerts without a score were excluded (failures/score-less outputs)",
+            "pr_auc": 0.942228,
+            "roc_auc": 0.992754,
+            "score": "escalate_probability"
+          },
+          "unavailable_reason": null
+        }
+      }
+    },
+    {
+      "ablation_of": "finetuned",
+      "adapter": {
+        "live": false,
+        "type": "mock",
+        "use_attack_candidates": true
+      },
+      "attack_match": [
+        {
+          "available": true,
+          "exact_match_rate": 0.782609,
+          "label_source": "weak",
+          "mean_jaccard": 0.869565,
+          "micro_f1": 0.930233,
+          "micro_precision": 1.0,
+          "micro_recall": 0.869565,
+          "n_labelled": 23,
+          "parent_exact_match_rate": 0.782609
+        },
+        {
+          "available": false,
+          "exact_match_rate": null,
+          "label_source": "gold",
+          "mean_jaccard": null,
+          "micro_f1": null,
+          "micro_precision": null,
+          "micro_recall": null,
+          "n_labelled": null,
+          "parent_exact_match_rate": null
+        }
+      ],
+      "attack_validity": {
+        "counts": {
+          "active": 40,
+          "deprecated": 0,
+          "malformed": 0,
+          "needed_normalisation": 0,
+          "revoked": 0,
+          "strict_valid": 40,
+          "unknown": 6
+        },
+        "deprecated_share": 0.0,
+        "malformed_share": 0.0,
+        "measured_on": "raw_ids",
+        "n_alerts_with_ids": 28,
+        "n_predicted_ids": 46,
+        "needed_normalisation_share": 0.0,
+        "revoked_share": 0.0,
+        "strict_valid_share": 0.869565,
+        "unknown_share": 0.130435,
+        "valid_share": 0.869565
+      },
+      "failures": 2,
+      "n": 223,
+      "name": "finetuned_with_candidates",
+      "role": "ablation",
+      "views": {
+        "as_shipped": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.90583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  22,
+                  1,
+                  0
+                ],
+                [
+                  18,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.698413,
+            "macro_f1": 0.821647,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.55,
+            "recall": 0.956522
+          },
+          "guardrails": {
+            "fired": [],
+            "labels_changed": 0
+          },
+          "headline": {
+            "ci": [
+              0.775551,
+              0.927111
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.784314,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign"
+              }
+            ],
+            "value": 0.864598
+          },
+          "multiclass": {
+            "accuracy": 0.896861,
+            "accuracy_ci": [
+              0.852018,
+              0.932735
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  20,
+                  2,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  8,
+                  10,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 2,
+            "macro_f1": 0.864598,
+            "macro_f1_ci": [
+              0.775551,
+              0.927111
+            ],
+            "micro_f1": 0.900901,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.784314,
+                "label": "malicious",
+                "precision": 0.714286,
+                "predicted": 28,
+                "recall": 0.869565,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 12,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign",
+                "precision": 0.994475,
+                "predicted": 181,
+                "recall": 0.9,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.928321
+          },
+          "scores": null,
+          "unavailable_reason": null
+        },
+        "raw": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.90583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  22,
+                  1,
+                  0
+                ],
+                [
+                  18,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.698413,
+            "macro_f1": 0.821647,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 0.55,
+            "recall": 0.956522
+          },
+          "guardrails": null,
+          "headline": {
+            "ci": [
+              0.775551,
+              0.927111
+            ],
+            "classes": [
+              "malicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.784314,
+                "label": "malicious"
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign"
+              }
+            ],
+            "value": 0.864598
+          },
+          "multiclass": {
+            "accuracy": 0.896861,
+            "accuracy_ci": [
+              0.852018,
+              0.932735
+            ],
+            "average_labels": [
+              "malicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  20,
+                  2,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  8,
+                  10,
+                  180,
+                  2
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 2,
+            "macro_f1": 0.864598,
+            "macro_f1_ci": [
+              0.775551,
+              0.927111
+            ],
+            "micro_f1": 0.900901,
+            "n": 223,
+            "per_class": [
+              {
+                "f1": 0.784314,
+                "label": "malicious",
+                "precision": 0.714286,
+                "predicted": 28,
+                "recall": 0.869565,
+                "support": 23
+              },
+              {
+                "f1": 0.0,
+                "label": "suspicious",
+                "precision": 0.0,
+                "predicted": 12,
+                "recall": 0.0,
+                "support": 0
+              },
+              {
+                "f1": 0.944882,
+                "label": "benign",
+                "precision": 0.994475,
+                "predicted": 181,
+                "recall": 0.9,
+                "support": 200
+              }
+            ],
+            "weighted_f1": 0.928321
+          },
+          "scores": {
+            "coverage": 0.991031,
+            "n": 223,
+            "n_scored": 221,
+            "note": "2 alerts without a score were excluded (failures/score-less outputs)",
+            "pr_auc": 0.942228,
+            "roc_auc": 0.992754,
+            "score": "escalate_probability"
+          },
+          "unavailable_reason": null
+        }
+      }
+    }
+  ]
+}

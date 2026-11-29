@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Triton eval index v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "latest",
+    "runs",
+    "schema",
+    "schema_version",
+    "summary_schema_version"
+  ],
+  "properties": {
+    "schema": {
+      "const": "triton-eval-index"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "summary_schema_version": {
+      "type": "string"
+    },
+    "latest": {
+      "type": "string"
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "created_at",
+          "eval_sha256",
+          "headline_baseline",
+          "headline_fine_tune",
+          "mode",
+          "path",
+          "run_id",
+          "schema_version",
+          "secondary_experiment",
+          "synthetic_fixture"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+/eval_summary\\.json$"
+          },
+          "schema_version": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "synthetic_fixture": {
+            "type": "boolean"
+          },
+          "secondary_experiment": {
+            "type": "boolean"
+          },
+          "eval_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "headline_baseline": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "headline_fine_tune": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

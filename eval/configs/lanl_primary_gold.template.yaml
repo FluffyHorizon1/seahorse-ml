@@ -1,0 +1,26 @@
+# PRIMARY gold eval (headline): synthgen malicious + later-window benign, triton_lanl_auth_features_v1.
+# Built by the phase-2 builders (synthgen/build.py + lanl_eval_sets.build_primary_benign); this config scores it
+# once data/lanl/gold/eval.jsonl exists. Benign waits on auth.txt.gz reaching t>=1078024.
+run_name: lanl-primary-gold
+seed: 20261129
+output_dir: ../results
+data:
+  lanl_dir: ../data/lanl
+  training_manifest: ../../triton/a2-manifest.json
+  require_training_input_format: true          # refuse unless input_format matches a2-manifest.json
+  overlap_guard_s: 0
+  split: {name: primary-gold, time_ranges: [[1078024, 9999999999]]}   # benign window; positives are synthetic
+  label_policy: {technique_labels: {}}
+input_format:
+  name: triton_lanl_auth_features_v1
+  params: {attack_candidates_k: 5}
+experiment: {secondary: false}
+gold: {n: 300, seed: 20261129, min_per_class: 150, sheet: ../data/lanl/gold/gold_v1.jsonl}
+attack: {catalog: ../data/attack/attack_catalog.json}
+summary: {output_dir: ../results}
+systems:
+  baseline:   {type: prompt_baseline, kind: baseline, use_attack_candidates: true,  attack_index: ../data/attack/attack_index.json, allow_live: false}
+  finetuned:  {type: finetuned,       kind: fine_tune, use_attack_candidates: false, allow_live: false}
+  finetuned_with_candidates: {type: finetuned, role: ablation, ablation_of: finetuned, use_attack_candidates: true, attack_index: ../data/attack/attack_index.json, allow_live: false}
+  finetuned_noshortcut:      {type: finetuned, role: ablation, ablation_of: finetuned, use_attack_candidates: false, allow_live: false}
+metrics: {headline_classes: [malicious, benign], binary_positive: [malicious, suspicious], bootstrap: 1000}
