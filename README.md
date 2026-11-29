@@ -1,2 +1,96 @@
-# seahorse-ml
-Connects the SecureSeaHorse SIEM to self-hosted AI alert triage
+# Triton
+
+**Triton by Secured Cyber Solutions** — local-model alert triage for the [SecureSeaHorse SIEM](https://github.com/FluffyHorizon1/SecureSeaHorseSIEM).
+
+Triton takes a SIEM alert, asks a **self-hosted local model** for a structured triage verdict, and then checks
+the answer before anyone relies on it:
+
+1. **Prompt built defensively.** Alert fields are attacker-controllable, so they are wrapped in an `<untrusted>` section,
+   and any tags inside them are neutralised so data can't break out of that section.
+2. **Structured output.** The model is constrained to a JSON schema ([`triage-v1.schema.json`](src/triton_triage/data/triage-v1.schema.json)),
+   and the reply is validated again on receipt. If the output doesn't validate, the alert goes to a human.
+3. **ATT&CK retrieval and validation.** Candidate techniques are retrieved from a local index built from the official
+   MITRE ATT&CK STIX data and offered to the model. Every technique ID the model returns is then checked:
+   revoked IDs are mapped to their replacements, and deprecated or non-existent IDs are dropped, with a report.
+4. **Human in the loop.** Triton suggests; it never acts. Anything not confidently benign is flagged `needs_human`.
+
+Detection itself stays with the SIEM's rules and classical ML. Triton triages and explains what they raise.
+
+## Status
+
+Early development (v0.1). Interfaces may change.
+
+## Quick start
+
+Requires Python 3.10+ and a local model server that speaks either the Ollama-style `/api/chat` API or the
+OpenAI-compatible `/v1/chat/completions` API. The model is configuration: use any local model you have
+evaluated for this task.
+
+```bash
+pip install -e .
+python scripts/fetch_attack.py --dir data   # downloads ATT&CK STIX and builds data/attack_index.json
+
+triton-triage triage examples/alerts/shadow-copy-deletion.json \
+  --base-url http://127.0.0.1:11434 --protocol ollama --model <your-local-model> \
+  --attack-index data/attack_index.json
+```
+
+Configuration can also be set through environment variables: `TRITON_BASE_URL`, `TRITON_MODEL`,
+`TRITON_PROTOCOL` (`ollama` or `openai`), `TRITON_THINK`, `TRITON_ATTACK_INDEX` and, if a gateway in front of the
+server needs it, `TRITON_API_KEY`.
+
+Other commands:
+
+```bash
+triton-triage validate-ids --attack-index data/attack_index.json T1086 T1059.001
+triton-triage build-index --stix enterprise-attack.json [--sigma-rules path/to/sigma/rules] --out attack_index.json
+```
+
+`--sigma-rules` (needs `pip install -e '.[sigma]'`) folds the titles of Sigma rules tagged with each technique into
+retrieval, which helps when your alerts come from Sigma rules.
+
+## Output
+
+```json
+{
+  "ok": true,
+  "result": {
+    "verdict": "malicious",
+    "severity": "high",
+    "confidence": 0.9,
+    "attack_techniques": ["T1490"],
+    "summary": "...",
+    "evidence": ["..."],
+    "next_steps": ["..."]
+  },
+  "attack_report": [{"input": "T1490", "status": "valid", "id": "T1490", "name": "Inhibit System Recovery", "note": ""}],
+  "needs_human": true
+}
+```
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/triton_triage/data/triage-v1.schema.json` | Triage result JSON Schema |
+| `src/triton_triage/data/system_prompt.txt` | System prompt |
+| `src/triton_triage/attack.py` | ATT&CK index, retrieval (BM25) and ID validation |
+| `src/triton_triage/client.py` | Generic local model client (Ollama-style or OpenAI-compatible) |
+| `src/triton_triage/triage.py` | The triage pipeline |
+| `examples/alerts/` | Generic example alerts |
+| `docs/architecture.md` | How Triton fits with the SIEM |
+
+## Development
+
+```bash
+pip install -e '.[dev]'
+ruff check . && ruff format --check . && pytest
+```
+
+## Licence and attribution
+
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+MITRE ATT&CK® is a registered trademark of The MITRE Corporation. ATT&CK data is not bundled. It is downloaded at
+setup time and used under the [ATT&CK Terms of Use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
+Sigma rules, if you use them, are licensed separately by their authors under the Detection Rule License.

@@ -1,0 +1,30 @@
+# Architecture
+
+```
+ SecureSeaHorse SIEM                     Triton (triton-triage)                     Local model server
+ ───────────────────                     ──────────────────────                     ──────────────────
+ Sigma rules + classical ML  ──alert──▶  1. build prompt (untrusted fields fenced)
+                                         2. retrieve ATT&CK candidates (local index)
+                                         3. call local model  ───────────────────▶  /api/chat or
+                                            (JSON-schema constrained output)  ◀───  /v1/chat/completions
+                                         4. validate schema
+                                         5. validate ATT&CK IDs (revoked → replacement,
+                                            unknown/deprecated → dropped)
+ analyst queue  ◀──triage result──────── 6. needs_human unless confidently benign
+```
+
+- **Detection** stays in the SIEM (rules and classical anomaly models). Triton adds a verdict, severity, ATT&CK mapping,
+  a short summary, evidence and suggested next steps.
+- **Model choice is configuration.** Any local model served over either API can be used. A small model on a GPU suits
+  fast first-pass triage. A larger model can give second opinions on high-severity alerts.
+- **Deception sensors.** Alerts from decoys are treated as high-confidence malicious, since nothing legitimate should
+  touch a decoy.
+- **ATT&CK data** comes from the official MITRE STIX bundle, refreshed with `scripts/fetch_attack.py`. Retrieval is
+  lexical BM25 over technique names and descriptions (and, optionally, Sigma rule titles), with no external services.
+
+## Roadmap
+
+- Service mode: poll the SIEM's alert store and write triage results back.
+- Retrieval of similar past alerts and analyst decisions.
+- Evaluation harness with public example alerts.
+- Fine-tuning a local model on labelled, licence-clean data.
