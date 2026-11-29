@@ -1,8 +1,8 @@
 """Generic client for a locally hosted model server.
 
 Two wire protocols are supported, both widely implemented by local inference servers:
-- "ollama": native  POST {base_url}/api/chat
-- "openai": OpenAI-compatible POST {base_url}/v1/chat/completions
+- "ollama": the local model runtime, POST {base_url}/api/chat
+- "openai": standard chat-completions API, POST {base_url}/v1/chat/completions
 
 The model name is configuration ("local model"); nothing here is tied to a specific model.
 Standard library only.
@@ -26,12 +26,12 @@ class ModelError(RuntimeError):
 class ModelConfig:
     base_url: str = "http://127.0.0.1:11434"
     model: str = "triton-triage"
-    protocol: str = "ollama"  # "ollama" | "openai"
+    protocol: str = "ollama"  # "ollama" (local model runtime) | "openai" (standard chat-completions API)
     timeout_s: float = 120.0
     temperature: float = 0.1
     max_tokens: int = 700
     think: bool | str | None = False  # passed through when not None (servers that support reasoning control)
-    keep_alive: str | int | None = None  # ollama only
+    keep_alive: str | int | None = None  # local model runtime protocol only
     api_key: str | None = None  # sent as Bearer token if set (e.g. a gateway in front of the server)
     extra_headers: dict[str, str] = field(default_factory=dict)
 
@@ -47,7 +47,7 @@ class ModelReply:
 class LocalModelClient:
     def __init__(self, cfg: ModelConfig, opener=None):
         if cfg.protocol not in ("ollama", "openai"):
-            raise ValueError("protocol must be 'ollama' or 'openai'")
+            raise ValueError("protocol must be 'ollama' (local model runtime) or 'openai' (standard chat-completions API)")
         self.cfg = cfg
         self._open = opener or urllib.request.urlopen
 

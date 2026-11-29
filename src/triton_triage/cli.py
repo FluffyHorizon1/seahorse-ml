@@ -26,7 +26,12 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("alert")
     t.add_argument("--base-url", default=os.environ.get("TRITON_BASE_URL", "http://127.0.0.1:11434"))
     t.add_argument("--model", default=os.environ.get("TRITON_MODEL", "triton-triage"))
-    t.add_argument("--protocol", choices=["ollama", "openai"], default=os.environ.get("TRITON_PROTOCOL", "ollama"))
+    t.add_argument(
+        "--protocol",
+        choices=["ollama", "openai"],
+        default=os.environ.get("TRITON_PROTOCOL", "ollama"),
+        help="ollama: local model runtime (/api/chat); openai: standard chat-completions API (/v1/chat/completions)",
+    )
     t.add_argument("--think", default=os.environ.get("TRITON_THINK", "false"), help="false|true|none|low|medium|high")
     t.add_argument("--attack-index", default=os.environ.get("TRITON_ATTACK_INDEX"), help="compact index from build-index")
     t.add_argument("--timeout", type=float, default=120.0)
