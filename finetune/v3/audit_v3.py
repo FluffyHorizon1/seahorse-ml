@@ -35,8 +35,6 @@ leakage = _load("audit_leakage")
 prep = _load("prep_v3")
 
 _HEX = re.compile(r"[0-9a-f]{64}")
-_NEAR = re.compile(r"near-dup (\S+) ~ (\S+)")
-_CMD_FIELDS = {"command_line", "command", "cmdline", "parent_command_line"}
 _KEY_LIST_ABSENT = "LANL held-out key list was not loaded"
 
 
@@ -181,27 +179,6 @@ def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inpu
     return problems
 
 
-def _has_command(row: dict | None) -> bool:
-    fields = ((row or {}).get("alert") or {}).get("fields")
-    if not isinstance(fields, dict):
-        return False
-    return any(str(key).lower() in _CMD_FIELDS and isinstance(value, str) and value.strip() for key, value in fields.items())
-
-
-def _excused(item: str, by_id: dict[str, dict]) -> bool:
-    """Template near-dups are not command-line leakage.
-
-    norm_cmd strips digits, so distinct LANL auth alerts compare as one template.
-    Event-key, body-hash, time and host checks still fail the run. A command line
-    is never excused. A missing held-out key list is never excused.
-    """
-    match = _NEAR.fullmatch(item)
-    if not match:
-        return False
-    left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
-    return left is not None and right is not None and not _has_command(left) and not _has_command(right)
-
-
 def audit_dir(out, repo=None) -> dict:
     out = Path(out)
     repo = Path(repo) if repo else prep.repo_root()
@@ -237,10 +214,8 @@ def audit_dir(out, repo=None) -> dict:
                 exclusions=paths or None,
                 exclusion_root=repo,
             )
-            by_id = {str(row.get("id")): row for row in labelled}
             held_ids = {str(row.get("id")) for row in held}
-            excused = [item for item in leak["hard"] if _excused(item, by_id)]
-            blocking = [item for item in leak["hard"] if item not in excused]
+            blocking = list(leak["hard"])
             checked = bool(leak.get("do_not_train_checked")) and info["present"]
             if not checked:
                 blocking.append(_KEY_LIST_ABSENT)
@@ -248,7 +223,7 @@ def audit_dir(out, repo=None) -> dict:
             n_train_train = 0
             n_train_held = 0
             pair = re.compile(r"near-dup(?: within train)? (\S+) ~ (\S+)")
-            for item in list(excused) + [w for w in leak["warnings"] if w.startswith("near-dup ")]:
+            for item in list(leak["hard"]) + [w for w in leak["warnings"] if w.startswith("near-dup ")]:
                 match = pair.search(item)
                 if not match:
                     continue
@@ -266,7 +241,6 @@ def audit_dir(out, repo=None) -> dict:
                 "ok": checked and not blocking,
             }
             failures.extend(blocking)
-            failures.extend(excused)
             shares = {
                 "train": prep._shares(train),
                 "val": prep._shares(val),
