@@ -224,7 +224,7 @@ def require_pentest(repo: Path, text: str) -> dict | None:
     """Fail when the registry pins the pentest list and the file is missing or mismatched."""
     pin = pentest_pin(text)
     if pin is None:
-        return None
+        raise PrepError("exclusion")
     digest, count = pin
     path = repo / PENTEST_REL
     if not path.is_file():

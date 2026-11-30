@@ -4,7 +4,7 @@ Any path, key or entity listed here must never appear in Triton training data (v
 Paths are relative to this repo, or `$TRITON_WORK` for the training workspace.
 
 | Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |
-|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|
 | 2026-11-29 | eval/ (whole tree) | eval harness, gold, held-out sets | n/a |
 | 2026-11-29 | eval/synthgen/out/synth_keys.txt | synthgen v1.0.0 keys (150); entity regex ^SYN-(U\|C)\\d+ @SYNDOM | 8588fbd15dd61d57a1e0f3d13e0070355cd3cfabccd322cce09a56191c56cd75 |
 | 2026-11-29 | eval/heldout/v3_test_redteam_keys.txt | v3 held-out LANL keys (315) | 875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52 |

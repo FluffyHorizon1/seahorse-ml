@@ -61,6 +61,15 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     text = "\n".join(line for line in text.splitlines() if "pentest_benchmark_v1.json" not in line) + "\n"
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
+    marker_doc = {"files_sha256": {}, "ids": [], "strings": [".lab.test", "192.0.2.0/24"]}
+    raw = json.dumps(marker_doc, sort_keys=True) + "\n"
+    (repo / "finetune" / "v3").mkdir(parents=True)
+    (repo / "finetune" / "v3" / "pentest_benchmark_v1.json").write_text(raw, encoding="utf-8")
+    marker_sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    text += (
+        "| 2026-11-30 | finetune/v3/pentest_benchmark_v1.json | "
+        f"content-json ({len(marker_doc['strings'])}) | {marker_sha} |\n"
+    )
     (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(text, encoding="utf-8")
     pin = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
     pin["keys_sha256"] = digest
@@ -384,6 +393,16 @@ def test_reservoir_time_grows_linearly(prep):
     small = elapsed(10_000)
     large = elapsed(40_000)
     assert large < max(1.0, small * 12)
+
+
+def test_planted_list_marker_fails_the_audit(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    rows[0]["alert"]["rule"] = rows[0]["alert"]["rule"] + " .lab.test"
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    failed = audit.audit_dir(out, repo)
+    assert failed["ok"] is False
+    assert failed["checks"]["v3_guard"]["ok"] is False
 
 
 def test_flipped_heldout_copy_fails_near_dup(prep, audit, tmp_path):
