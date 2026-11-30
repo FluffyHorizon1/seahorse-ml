@@ -1,4 +1,4 @@
-"""Frozen prompt-baseline run: mock/offline in CI, live endpoint recorded for c3p0:4000."""
+"""Frozen prompt-baseline run: mock/offline in CI, live endpoint only from TRITON_ENDPOINT."""
 
 import hashlib
 import json
@@ -38,24 +38,28 @@ def test_mock_baseline_run_is_reproducible(tmp_path):
 
 def test_run_definition_matches_the_frozen_files():
     defn = json.loads((EVAL / "run_definitions" / "prompt_baseline_public_v1.json").read_text(encoding="utf-8"))
-    assert defn["endpoint"] == {
-        "base_url": "http://c3p0:4000",
-        "host": "c3p0",
-        "port": 4000,
-        "protocol": "openai",
-        "protocol_note": defn["endpoint"]["protocol_note"],
-    }
-    assert defn["endpoint"]["port"] == 4000
+    assert defn["endpoint"]["env"] == "TRITON_ENDPOINT"
+    assert defn["endpoint"]["default"] is None
+    assert defn["endpoint"]["protocol"] == "openai"
+    assert "host" not in defn["endpoint"] and "port" not in defn["endpoint"] and "base_url" not in defn["endpoint"]
     assert _sha(EVAL / defn["live_config"]) == defn["live_config_sha256"]
     assert _sha(EVAL / defn["mock_config"]) == defn["mock_config_sha256"]
     assert _sha(EVAL / defn["frozen_manifest"]) == defn["frozen_manifest_sha256"]
     assert _sha(REPO / defn["attack_pin"]) == defn["attack_pin_sha256"]
     live = (EVAL / defn["live_config"]).read_text(encoding="utf-8")
     mock = (EVAL / defn["mock_config"]).read_text(encoding="utf-8")
-    assert "http://c3p0:4000" in live and "allow_live: true" in live
+    assert "allow_live: true" in live and "base_url:" not in live
     assert "type: mock" in mock and "allow_live:" not in mock
     assert "prompt_baseline_public_v1.mock.yaml" in defn["mock_command"]
-    assert "TRITON_EVAL_ALLOW_LIVE=1" in defn["live_command"]
+    assert "TRITON_ENDPOINT" in defn["live_command"] and "TRITON_EVAL_ALLOW_LIVE=1" in defn["live_command"]
+    watched = (
+        EVAL / defn["live_config"],
+        EVAL / "run_definitions" / "prompt_baseline_public_v1.json",
+        REPO / "README.md",
+        EVAL / "README.md",
+    )
+    for path in watched:
+        assert "c3p0" not in path.read_text(encoding="utf-8"), path
 
 
 def test_live_config_stays_locked(monkeypatch):
@@ -64,8 +68,14 @@ def test_live_config_stays_locked(monkeypatch):
     adapter = make_adapter("baseline", cfg["systems"]["baseline"], ["malicious", "suspicious", "benign"], 0)
     described = json.dumps(adapter.describe())
     assert "c3p0" not in described
-    assert adapter.describe()["base_url"] == "<set>"
+    assert adapter.describe()["base_url"] == "<unset>"
+    assert adapter.describe()["endpoint_env"] == "TRITON_ENDPOINT"
     assert adapter.describe()["protocol"] == "openai"
     assert adapter.describe()["allow_live"] is True
     with pytest.raises(LiveCallsDisabled):
+        adapter.predict({"alert": {"id": "x", "fields": {}}, "label": "benign"})
+    monkeypatch.setenv("TRITON_EVAL_ALLOW_LIVE", "1")
+    monkeypatch.delenv("TRITON_ENDPOINT", raising=False)
+    monkeypatch.delenv("TRITON_BASELINE_BASE_URL", raising=False)
+    with pytest.raises(LiveCallsDisabled, match="TRITON_ENDPOINT"):
         adapter.predict({"alert": {"id": "x", "fields": {}}, "label": "benign"})

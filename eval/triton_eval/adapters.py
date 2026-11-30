@@ -190,7 +190,6 @@ class TritonEndpointAdapter(Adapter):
         attack_index: str | None = None,
         allow_live: bool = False,
         timeout_s: float = 120.0,
-        base_url: str | None = None,
         model: str | None = None,
     ):
         self.name = name
@@ -199,12 +198,15 @@ class TritonEndpointAdapter(Adapter):
         self.use_attack_candidates = self.default_candidates if use_attack_candidates is None else use_attack_candidates
         self.system_in_messages = system_in_messages
         self.attack_index, self.allow_live, self.timeout_s = attack_index, allow_live, timeout_s
-        self.base_url_default = base_url
         self.model_default = model
         self._client = self._index = None
 
     def _env(self, k: str) -> str | None:
         return os.environ.get(f"{self.env_prefix}_{k}")
+
+    def endpoint(self) -> str | None:
+        """Model server base URL. No built-in host: set TRITON_ENDPOINT, or the adapter's own *_BASE_URL."""
+        return self._env("BASE_URL") or os.environ.get("TRITON_ENDPOINT") or None
 
     def describe(self) -> dict[str, Any]:  # never includes secrets
         return {
@@ -212,7 +214,8 @@ class TritonEndpointAdapter(Adapter):
             "name": self.name,
             "env_prefix": self.env_prefix,
             "base_url_env": f"{self.env_prefix}_BASE_URL",
-            "base_url": redact(self._env("BASE_URL") or self.base_url_default),
+            "endpoint_env": "TRITON_ENDPOINT",
+            "base_url": redact(self.endpoint()),
             "model_env": f"{self.env_prefix}_MODEL",
             "api_key": redact(self._env("API_KEY")),
             "protocol": self._env("PROTOCOL") or self.protocol or "ollama",
@@ -232,9 +235,11 @@ class TritonEndpointAdapter(Adapter):
         if self._client is None:
             from triton_triage.client import LocalModelClient, ModelConfig
 
-            base = self._env("BASE_URL") or self.base_url_default
+            base = self.endpoint()
             if not base:
-                raise LiveCallsDisabled(f"{self.name}: {self.env_prefix}_BASE_URL is not set")
+                raise LiveCallsDisabled(
+                    f"{self.name}: TRITON_ENDPOINT is not set. Set it to the model server base URL. There is no default endpoint."
+                )
             self._client = LocalModelClient(
                 ModelConfig(
                     base_url=base,

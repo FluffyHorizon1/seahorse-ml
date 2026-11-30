@@ -130,8 +130,10 @@ The harness itself is documented in `eval/README.md`. The frozen prompt-baseline
 # from eval/, offline (this is what CI runs)
 python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
 
-# later, against the model server on c3p0 port 4000, after fetching the pinned ATT&CK bundle
-TRITON_EVAL_ALLOW_LIVE=1 python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
+# later, against your model server, after fetching the pinned ATT&CK bundle.
+# TRITON_ENDPOINT is required. There is no default host.
+TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=http://<model-host>:<port> \
+  python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
 ```
 
 ## Licence and attribution

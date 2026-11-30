@@ -49,15 +49,19 @@ and the ATT&CK pin hash. Two configs share that set and the same scoring.
 # CI / offline. Mock outputs, no model server.
 python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
 
-# Later, on the network that can reach c3p0. Needs the pinned STIX fetched first
+# Later, against a model server you name. Needs the pinned STIX fetched first
 # (repo root: python scripts/fetch_attack.py --dir data && python -m triton_eval fetch-attack --out data/attack).
-TRITON_EVAL_ALLOW_LIVE=1 python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
+# TRITON_ENDPOINT is required. The repo does not name a host or port.
+TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=http://<model-host>:<port> \
+  python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
 ```
 
-The live config calls `http://c3p0:4000` with the chat-completions protocol (`openai` in the client, path
-`/v1/chat/completions`). `TRITON_BASELINE_BASE_URL`, `TRITON_BASELINE_MODEL` and `TRITON_BASELINE_PROTOCOL`
-override that without editing the file. Set `TRITON_BASELINE_PROTOCOL=ollama` if that host serves `/api/chat`.
-Live calls also require `TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
+The live config does not contain an endpoint. Set `TRITON_ENDPOINT` to the server base URL or the run fails
+before any request. The wire protocol in the config is the chat-completions API (`openai`, path
+`/v1/chat/completions`). `TRITON_BASELINE_BASE_URL` overrides `TRITON_ENDPOINT` for this adapter.
+`TRITON_BASELINE_MODEL` and `TRITON_BASELINE_PROTOCOL` override the model id and the protocol.
+Set `TRITON_BASELINE_PROTOCOL=ollama` if the server speaks `/api/chat`. Live calls also require
+`TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
 
 ## Frozen public held-out set
 

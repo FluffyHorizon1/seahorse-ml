@@ -2,18 +2,17 @@
   "attack_pin": "src/triton_triage/data/attack_pin.json",
   "attack_pin_sha256": "47f4dfafc64884354487525c4809b0875b0bfccc6fcbaa5dbb5fe419286d9ca6",
   "endpoint": {
-    "base_url": "http://c3p0:4000",
-    "host": "c3p0",
-    "port": 4000,
+    "default": null,
+    "env": "TRITON_ENDPOINT",
     "protocol": "openai",
-    "protocol_note": "Chat-completions API at /v1/chat/completions. Set TRITON_BASELINE_PROTOCOL=ollama if c3p0 serves /api/chat instead. TRITON_BASELINE_BASE_URL and TRITON_BASELINE_MODEL override the frozen defaults."
+    "protocol_note": "Chat-completions API at /v1/chat/completions. Set TRITON_ENDPOINT to the server base URL; there is no default host. TRITON_BASELINE_BASE_URL overrides TRITON_ENDPOINT for this adapter. Set TRITON_BASELINE_PROTOCOL=ollama if the server speaks /api/chat."
   },
   "frozen_manifest": "frozen/public-v1/manifest.json",
   "frozen_manifest_sha256": "8ffa0ebff541d5bf97996921d4d843649f69777be8799b44002e4dbfdda8c2fa",
   "frozen_set": "public-v1",
-  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
+  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
   "live_config": "configs/prompt_baseline_public_v1.live.yaml",
-  "live_config_sha256": "052756b0cddd3d69be41e324e218b23f3f7a950be6c17920aa72c932607a3a50",
+  "live_config_sha256": "efd8f7c6bda8569491d8a78d97e23953486328ecd797dc9ac8674bd690059120",
   "live_prerequisites": [
     "python scripts/fetch_attack.py --dir data",
     "python -m triton_eval fetch-attack --out data/attack"

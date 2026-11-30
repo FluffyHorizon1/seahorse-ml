@@ -1,8 +1,9 @@
 # Frozen prompt-baseline run against the public-v1 held-out set.
 # Live calls stay locked unless TRITON_EVAL_ALLOW_LIVE=1. CI must run the mock config, not this file.
-# Default endpoint is the c3p0 model server. TRITON_BASELINE_BASE_URL, TRITON_BASELINE_MODEL and
-# TRITON_BASELINE_PROTOCOL override the values below without editing this file.
-# Protocol "openai" is the chat-completions API at {base_url}/v1/chat/completions.
+# The model server is not named here. Set TRITON_ENDPOINT to its base URL or the run fails.
+# TRITON_BASELINE_BASE_URL, if set, overrides TRITON_ENDPOINT for this adapter.
+# TRITON_BASELINE_MODEL and TRITON_BASELINE_PROTOCOL override the model id and wire protocol.
+# Protocol "openai" is the chat-completions API at {base}/v1/chat/completions.
 run_name: prompt-baseline-public-v1
 seed: 20261130
 output_dir: ../results
@@ -28,7 +29,6 @@ systems:
     use_attack_candidates: true
     allow_live: true
     protocol: openai
-    base_url: http://c3p0:4000
     model: triton-triage
     attack_index: ../../data/attack_index.json
     timeout_s: 120
