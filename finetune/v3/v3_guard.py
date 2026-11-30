@@ -62,13 +62,25 @@ def _keys(path) -> set[str]:
     return {line.strip() for line in open(path, encoding="utf-8") if HEX64.fullmatch(line.strip())}
 
 
-def load_exclusions(cfg_path, base_dir=None):
-    """Load and sha256-verify every DO_NOT_TRAIN list. base_dir (tests) resolves list files by basename.
-    Returns (lists, entity_re, cfg). Raises ValueError on any mismatch (hard fail)."""
+def load_exclusions(cfg_path, base_dir=None, root=None):
+    """Load and sha256-verify every DO_NOT_TRAIN list.
+
+    base_dir (tests) resolves each list file by its basename. root resolves paths from a
+    repository root (``eval/frozen/...``). Pass one of them, not both. With neither, paths
+    are used as given. Returns (lists, entity_re, cfg). Raises ValueError on any mismatch.
+    """
+    if base_dir and root:
+        raise ValueError("HARD FAIL: pass base_dir or root, not both")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     out = []
     for L in cfg["lists"]:
-        p = Path(base_dir) / Path(L["path"].replace("\\", "/")).name if base_dir else Path(L["path"])
+        rel = Path(str(L["path"]).replace("\\", "/"))
+        if base_dir:
+            p = Path(base_dir) / rel.name
+        elif root:
+            p = Path(root) / rel
+        else:
+            p = rel
         got = sha256_file(p)
         if got != L["sha256"]:
             raise ValueError(f"HARD FAIL: exclusion list {L['name']} sha256 {got} != expected {L['sha256']}")
@@ -198,30 +210,35 @@ def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
     P = (1 << 61) - 1
     a = rng.randint(1, 1 << 31, size=perms).astype(np.uint64)
     b = rng.randint(0, 1 << 31, size=perms).astype(np.uint64)
-    sh, sigs = {}, {}
-    for iid, txt in items:
+    # Index every text. The same row id may carry several fields; do not keep only the last one.
+    sh, sigs, owners = {}, {}, {}
+    for n, (iid, txt) in enumerate(items):
         s = shingles(txt)
-        sh[iid] = s
-        x = np.array(sorted(zlib.crc32(g.encode()) for g in s), dtype=np.uint64)
-        sigs[iid] = ((x[None, :] * a[:, None] + b[:, None]) % np.uint64(P)).min(axis=1)
+        sh[n] = s
+        owners[n] = iid
+        x = np.array(sorted(zlib.crc32(g.encode()) for g in s) or [0], dtype=np.uint64)
+        sigs[n] = ((x[None, :] * a[:, None] + b[:, None]) % np.uint64(P)).min(axis=1)
     r = perms // bands
     buckets = collections.defaultdict(list)
-    for iid, sg in sigs.items():
+    for n, sg in sigs.items():
         for bi in range(bands):
-            buckets[(bi, sg[bi * r : (bi + 1) * r].tobytes())].append(iid)
-    seen, out = set(), []
-    for ids in buckets.values():
-        if len(ids) < 2:
+            buckets[(bi, sg[bi * r : (bi + 1) * r].tobytes())].append(n)
+    best: dict[tuple[str, str], float] = {}
+    for nums in buckets.values():
+        if len(nums) < 2:
             continue
-        ids = sorted(set(ids))
-        for i in range(len(ids)):
-            for j in range(i + 1, len(ids)):
-                pr = (ids[i], ids[j])
-                if pr in seen:
+        nums = sorted(set(nums))
+        for i in range(len(nums)):
+            for j in range(i + 1, len(nums)):
+                na, nb = nums[i], nums[j]
+                ia, ib = owners[na], owners[nb]
+                if ia == ib:
                     continue
-                seen.add(pr)
-                A, B = sh[pr[0]], sh[pr[1]]
+                A, B = sh[na], sh[nb]
                 jac = len(A & B) / max(1, len(A | B))
-                if jac >= thr:
-                    out.append((pr[0], pr[1], round(jac, 3)))
-    return out
+                if jac < thr:
+                    continue
+                pr = (ia, ib) if ia <= ib else (ib, ia)
+                if jac > best.get(pr, 0):
+                    best[pr] = jac
+    return [(a, b, round(jac, 3)) for (a, b), jac in sorted(best.items())]

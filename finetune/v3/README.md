@@ -1,6 +1,6 @@
 # finetune/v3
 
-`v3_guard.py` holds the Triton v3 leakage rules that `prep_v3.py` and the leakage audit both import, so CI can test them on CPU
+`v3_guard.py` holds the Triton v3 leakage rules that a future `prep_v3.py` and `audit_leakage.py` both import, so CI can test them on CPU
 with no data, network or GPU:
 
 - the QA-agreed LANL cyber1 slice (test is t >= 1078024; host C22409 is fully held out; train t < 950400;
@@ -11,3 +11,11 @@ with no data, network or GPU:
 - command-line normalisation and near-duplicate detection
 
 Datasets, key lists and checkpoints are never committed (see `scripts/check_repo_hygiene.py`).
+
+`audit_leakage.py` is a small offline leakage check that `prep_v3.py` (issue #23) can import. It does not prepare rows and it does not keep a licence register.
+
+```bash
+python finetune/v3/audit_leakage.py --train train.jsonl --heldout heldout.jsonl --out report.json
+```
+
+It fails on train/held-out duplication, command-line near-duplicates, LANL window mistakes, synthgen entities in train or val, broken labels, and secrets or clear identifiers. The report is counts, hashes, and pass/fail. See `docs/audits/data-quality.md`.
