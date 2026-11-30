@@ -3,7 +3,7 @@
 Register of third-party material Triton may train on, evaluate against, or fold into the local ATT&CK index.
 It is the note required by issue #15. It is not a model card.
 
-Publishing a model card on the website, or in this repository as a product claim, needs Finnian's approval.
+Publishing a model card on the website, or in this repository as a product claim, needs the owner's approval.
 This file does not do that.
 
 The pages below were read on 30 November 2026. Links are collected under [Sources](#sources).
