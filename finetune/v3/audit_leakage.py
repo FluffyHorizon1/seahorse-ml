@@ -726,11 +726,8 @@ def main(argv: list[str] | None = None) -> int:
         heldout_hashes=held_hashes,
         input_sha256=files,
     )
-    text = json.dumps(report, indent=2, sort_keys=True)
     if args.out:
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
-    else:
-        print(text)
+        Path(args.out).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     flag = "checked" if report["do_not_train_checked"] else "NOT checked"
     print(
         f"audit: {len(report['hard'])} hard finding(s), {len(report['warnings'])} warning(s); DO_NOT_TRAIN {flag}",
