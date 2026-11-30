@@ -76,7 +76,10 @@ jobs:
           PY
       - name: pytest (no network)
         working-directory: eval
-        run: unshare -n -r python -m pytest -q
+        # Hosted runners reject unprivileged user namespaces, so `unshare -n -r`
+        # fails writing uid_map before pytest starts. A root network namespace
+        # needs no uid map and has no outbound interfaces.
+        run: sudo unshare -n "$(command -v python)" -m pytest -q
       - name: validate fixture eval_summary.json
         run: |
           python - << 'PY'
