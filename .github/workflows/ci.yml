@@ -87,6 +87,8 @@ jobs:
           python-version: "3.12"
       - name: No datasets, weights, checkpoints or files over 10 MB
         run: python scripts/check_repo_hygiene.py
+      - name: Dataset sources are listed and cleared
+        run: python scripts/check_dataset_licences.py
 
   test:
     runs-on: ubuntu-24.04

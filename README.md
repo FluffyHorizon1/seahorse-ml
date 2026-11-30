@@ -89,6 +89,8 @@ retrieval, which helps when your alerts come from Sigma rules.
 
 ## Development
 
+Dataset licences and the offline leakage audit are in [`docs/audits/`](docs/audits/README.md).
+
 ```bash
 pip install -e '.[dev]'
 ruff check . && ruff format --check . && pytest
