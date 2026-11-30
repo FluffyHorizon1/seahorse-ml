@@ -130,10 +130,10 @@ The harness itself is documented in `eval/README.md`. The frozen prompt-baseline
 # from eval/, offline (this is what CI runs)
 python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
 
-# later, against a model server you name. TRITON_ENDPOINT has no default.
+# later, against a model server you name. TRITON_BASELINE_BASE_URL has no default.
 # TRITON_MODEL must be the explicit tag triton-triage:v0 (never a bare name or :latest).
 # TRITON_SYSTEM_PROMPT_FILE selects the prompt file.
-TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> \
+TRITON_EVAL_ALLOW_LIVE=1 TRITON_BASELINE_BASE_URL=<model-server-base-url> \
   TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> \
   python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
 ```

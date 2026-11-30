@@ -3,21 +3,21 @@
   "attack_pin_sha256": "47f4dfafc64884354487525c4809b0875b0bfccc6fcbaa5dbb5fe419286d9ca6",
   "endpoint": {
     "default": null,
-    "env": "TRITON_ENDPOINT",
+    "env": "TRITON_BASELINE_BASE_URL",
     "protocol": "openai",
-    "protocol_note": "Chat-completions API at /v1/chat/completions. TRITON_ENDPOINT is the only base URL and has no default. Set TRITON_BASELINE_PROTOCOL=ollama if the server speaks /api/chat."
+    "protocol_note": "Chat-completions API at /v1/chat/completions. TRITON_BASELINE_BASE_URL is the only base URL and has no default. Set TRITON_BASELINE_PROTOCOL=ollama if the server speaks /api/chat."
   },
   "frozen_manifest": "frozen/public-v1/manifest.json",
   "frozen_manifest_sha256": "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
   "frozen_set": "public-v1",
-  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
+  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 TRITON_BASELINE_BASE_URL=<model-server-base-url> TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
   "model": {
     "default": null,
     "env": "TRITON_MODEL",
     "pinned_tag": "triton-triage:v0"
   },
   "live_config": "configs/prompt_baseline_public_v1.live.yaml",
-  "live_config_sha256": "34424de23f024fc1e17ca14bbf9fe0c2306b59326d8596dac9c7c3365e584d14",
+  "live_config_sha256": "6d08ced9cc2cd210369027c96afe1140a2e9c7827b15582118d8944b094a575b",
   "live_prerequisites": [
     "python scripts/fetch_attack.py --dir data",
     "python -m triton_eval fetch-attack --out data/attack"

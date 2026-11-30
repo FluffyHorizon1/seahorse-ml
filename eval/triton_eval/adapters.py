@@ -205,8 +205,8 @@ class TritonEndpointAdapter(Adapter):
         return os.environ.get(f"{self.env_prefix}_{k}")
 
     def endpoint(self) -> str | None:
-        """Base URL from TRITON_ENDPOINT only. There is no default host."""
-        return os.environ.get("TRITON_ENDPOINT") or None
+        """Base URL from this adapter's *_BASE_URL variable only. There is no default host."""
+        return self._env("BASE_URL") or None
 
     @staticmethod
     def _require_model(name: str | None) -> str:
@@ -239,7 +239,7 @@ class TritonEndpointAdapter(Adapter):
             "name": self.name,
             "env_prefix": self.env_prefix,
             "base_url_env": f"{self.env_prefix}_BASE_URL",
-            "endpoint_env": "TRITON_ENDPOINT",
+            "endpoint_env": f"{self.env_prefix}_BASE_URL",
             "base_url": redact(self.endpoint()),
             "model_env": "TRITON_MODEL",
             "model": os.environ.get("TRITON_MODEL") or "<unset>",
@@ -264,7 +264,8 @@ class TritonEndpointAdapter(Adapter):
             base = self.endpoint()
             if not base:
                 raise LiveCallsDisabled(
-                    f"{self.name}: TRITON_ENDPOINT is not set. Set it to the model server base URL. There is no default endpoint."
+                    f"{self.name}: {self.env_prefix}_BASE_URL is not set. "
+                    "Set it to the model server base URL. There is no default endpoint."
                 )
             model = self._require_model(os.environ.get("TRITON_MODEL"))
             self._system_prompt = self._require_prompt()
@@ -274,6 +275,9 @@ class TritonEndpointAdapter(Adapter):
                     model=model,
                     protocol=self._env("PROTOCOL") or self.protocol or "ollama",
                     timeout_s=self.timeout_s,
+                    temperature=0.1,
+                    max_tokens=700,
+                    think=False,
                     api_key=self._env("API_KEY"),
                 )
             )

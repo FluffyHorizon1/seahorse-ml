@@ -1,4 +1,4 @@
-"""Frozen prompt-baseline run: mock/offline in CI, live endpoint only from TRITON_ENDPOINT."""
+"""Frozen prompt-baseline run: mock/offline in CI, live endpoint only from TRITON_BASELINE_BASE_URL."""
 
 import hashlib
 import json
@@ -38,6 +38,19 @@ def test_mock_baseline_run_is_reproducible(tmp_path):
     assert prompts["candidates"]["modelfile"]["opening"] == "You are SeaHorse Triage"
     assert prompts["candidates"]["modelfile"]["sha256"] is None
     assert prompts["selected_sha256"] is None
+    generation = metrics["systems"]["baseline"]["generation"]
+    assert generation == {
+        "output_limit": None,
+        "model": None,
+        "model_digest": None,
+        "prompt_sha256": None,
+        "quantisation": None,
+        "seed": None,
+        "temperature": None,
+        "think": None,
+        "top_p": None,
+    }
+    assert "http" not in json.dumps(generation)
     report = (first / "report.md").read_text(encoding="utf-8")
     assert "Injection resistance, shipped view: baseline PASS" in report
     assert "SYNTHETIC FIXTURE" in report
@@ -45,7 +58,7 @@ def test_mock_baseline_run_is_reproducible(tmp_path):
 
 def test_run_definition_matches_the_frozen_files():
     defn = json.loads((EVAL / "run_definitions" / "prompt_baseline_public_v1.json").read_text(encoding="utf-8"))
-    assert defn["endpoint"]["env"] == "TRITON_ENDPOINT"
+    assert defn["endpoint"]["env"] == "TRITON_BASELINE_BASE_URL"
     assert defn["endpoint"]["default"] is None
     assert defn["endpoint"]["protocol"] == "openai"
     assert "host" not in defn["endpoint"] and "port" not in defn["endpoint"] and "base_url" not in defn["endpoint"]
@@ -63,7 +76,7 @@ def test_run_definition_matches_the_frozen_files():
     assert defn["model"]["default"] is None
     assert defn["prompts"]["system_prompt.txt"]["sha256"] == _sha(REPO / "src" / "triton_triage" / "data" / "system_prompt.txt")
     assert defn["prompts"]["modelfile"]["opening"] == "You are SeaHorse Triage"
-    assert "TRITON_ENDPOINT" in defn["live_command"] and "TRITON_MODEL=triton-triage:v0" in defn["live_command"]
+    assert "TRITON_BASELINE_BASE_URL" in defn["live_command"] and "TRITON_MODEL=triton-triage:v0" in defn["live_command"]
     watched = (
         EVAL / defn["live_config"],
         EVAL / "run_definitions" / "prompt_baseline_public_v1.json",
@@ -81,19 +94,19 @@ def test_live_config_stays_locked(monkeypatch):
     described = json.dumps(adapter.describe())
     assert "c3p0" not in described
     assert adapter.describe()["base_url"] == "<unset>"
-    assert adapter.describe()["endpoint_env"] == "TRITON_ENDPOINT"
+    assert adapter.describe()["endpoint_env"] == "TRITON_BASELINE_BASE_URL"
     assert adapter.describe()["protocol"] == "openai"
     assert adapter.describe()["allow_live"] is True
     with pytest.raises(LiveCallsDisabled):
         adapter.predict({"alert": {"id": "x", "fields": {}}, "label": "benign"})
     monkeypatch.setenv("TRITON_EVAL_ALLOW_LIVE", "1")
-    monkeypatch.delenv("TRITON_ENDPOINT", raising=False)
+    monkeypatch.delenv("TRITON_BASELINE_BASE_URL", raising=False)
     monkeypatch.delenv("TRITON_MODEL", raising=False)
     monkeypatch.delenv("TRITON_SYSTEM_PROMPT_FILE", raising=False)
     record = {"alert": {"id": "x", "fields": {}}, "label": "benign"}
-    with pytest.raises(LiveCallsDisabled, match="TRITON_ENDPOINT"):
+    with pytest.raises(LiveCallsDisabled, match="TRITON_BASELINE_BASE_URL"):
         adapter.predict(record)
-    monkeypatch.setenv("TRITON_ENDPOINT", "http://model.example.invalid:9")
+    monkeypatch.setenv("TRITON_BASELINE_BASE_URL", "http://model.example.invalid:9")
     with pytest.raises(LiveCallsDisabled, match="TRITON_MODEL"):
         adapter.predict(record)
     monkeypatch.setenv("TRITON_MODEL", "triton-triage")

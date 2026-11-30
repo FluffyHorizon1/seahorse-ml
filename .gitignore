@@ -19,3 +19,5 @@ failures.local.json
 exclusions.lanl.local.json
 exclusions.checked.local.json
 finetune/v3/pentest_benchmark_v1.json
+.env
+*.env

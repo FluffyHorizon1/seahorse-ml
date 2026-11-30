@@ -1,7 +1,7 @@
 # Frozen prompt-baseline run against the public-v1 held-out set.
 # Live calls stay locked unless TRITON_EVAL_ALLOW_LIVE=1. CI must run the mock config, not this file.
 # No host, port, or model default is stored here.
-# TRITON_ENDPOINT is required (base URL only; there is no default).
+# TRITON_BASELINE_BASE_URL is required (base URL only; there is no default).
 # TRITON_MODEL must be triton-triage:v0. A bare name or :latest is rejected.
 # TRITON_SYSTEM_PROMPT_FILE selects the prompt. Candidates are
 # src/triton_triage/data/system_prompt.txt (You are Triton) and the live Modelfile (You are SeaHorse Triage).

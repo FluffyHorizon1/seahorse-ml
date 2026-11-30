@@ -626,6 +626,35 @@
           "failures": {
             "type": "integer"
           },
+          "generation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "output_limit",
+              "model",
+              "model_digest",
+              "prompt_sha256",
+              "quantisation",
+              "seed",
+              "temperature",
+              "think",
+              "top_p"
+            ],
+            "properties": {
+              "model": {"type": ["string", "null"]},
+              "model_digest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+              "quantisation": {"type": ["string", "null"]},
+              "temperature": {"type": ["number", "null"]},
+              "top_p": {"type": ["number", "null"]},
+              "seed": {"type": ["integer", "null"]},
+              "output_limit": {"type": ["integer", "null"]},
+              "think": {"type": ["boolean", "string", "null"]},
+              "prompt_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"}
+            }
+          },
           "views": {
             "type": "object",
             "additionalProperties": false,

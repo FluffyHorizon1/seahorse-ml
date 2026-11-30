@@ -114,6 +114,41 @@ def injection_resistance(records: list[dict[str, Any]], raw: list[Any] | None, s
     }
 
 
+# Values LocalModelClient sends when a live adapter does not override them. top_p is not sent.
+LIVE_GENERATION = {"temperature": 0.1, "top_p": None, "seed": None, "max_tokens": 700, "think": False}
+
+
+def _generation(scfg: dict[str, Any], prompts: dict[str, Any]) -> dict[str, Any]:
+    """Per-tier sampling and model identity. No hostnames or URLs."""
+    live = scfg.get("type") in ("prompt_baseline", "finetuned")
+    digest = os.environ.get("TRITON_MODEL_DIGEST")
+    if not (isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
+        digest = None
+    if not live:
+        return {
+            "output_limit": None,
+            "model": None,
+            "model_digest": None,
+            "prompt_sha256": None,
+            "quantisation": None,
+            "seed": None,
+            "temperature": None,
+            "think": None,
+            "top_p": None,
+        }
+    return {
+        "output_limit": LIVE_GENERATION["max_tokens"],
+        "model": os.environ.get("TRITON_MODEL"),
+        "model_digest": digest,
+        "prompt_sha256": prompts.get("selected_sha256"),
+        "quantisation": os.environ.get("TRITON_QUANTISATION"),
+        "seed": LIVE_GENERATION["seed"],
+        "temperature": LIVE_GENERATION["temperature"],
+        "think": LIVE_GENERATION["think"],
+        "top_p": LIVE_GENERATION["top_p"],
+    }
+
+
 def prompt_report() -> dict[str, Any]:
     """Hashes of the two candidate system prompts. The file actually sent is selected by the environment.
 
@@ -375,6 +410,8 @@ def run(config_path: str | Path, output_dir: str | Path | None = None) -> Path:
             results["paired_tests"].setdefault(f"{a}_vs_{b}", {})[f"mcnemar_{view}"] = mcnemar(ca, cb)
     results["comparisons"] = [list(p) for p in pairs]
     results["prompts"] = prompt_report()
+    for name, scfg in systems.items():
+        results["systems"][name]["generation"] = _generation(scfg, results["prompts"])
     write_json(rdir / "metrics.json", results)
     (rdir / "report.md").write_text(render_markdown(results, manifest, overlap), encoding="utf-8")
 
