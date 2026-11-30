@@ -2,19 +2,14 @@
 
 Plan for issue #9. It does not train a model, and it does not add data, weights, or key lists.
 Related issues: #3 (frozen prompt baseline), #4 (held-out gold set), #23 (preparation and leakage audit).
-Licence terms for the training corpus and for this base model are in the register for #15
-(`docs/data-sources.md`).
+Dataset licences are the register in #27, `docs/audits/dataset_sources.json`. A shipped adapter may depend
+only on a local base model whose licence is recorded there and is compatible with this repository.
 
-Publishing a model card still needs Finnian's approval. This file is not that model card.
+Publishing a model card still needs the owner's approval. This file is not that model card.
 
 ## Training target
 
-A QLoRA adapter on Qwen3-4B-Instruct-2507, the planned fine-tune base. A shipped adapter inherits that
-model's Apache-2.0 licence, including its copyright notice and a statement of what changed. No adapter
-is in this repository.
-
-Prompt-only serving models are out of scope. They are not named here and are not distributed with this
-repository.
+A QLoRA adapter on the local base model. No adapter is in this repository. No serving model is named.
 
 The first run is one epoch on 2,000 to 3,000 examples. No learning rate, adapter rank, batch size, or
 sequence length is set in this plan.
@@ -46,24 +41,23 @@ neither train nor validation. The host identifier stays in `v3_guard.py` and is 
 The first run's 2,000 to 3,000 examples are drawn only from the train split. Validation examples are
 not part of that run.
 
-Every training example carries a `source` field and a `licence` field (#15, #23). LANL-derived rows
-use the corpus named in the licence register. A research-only or non-commercial source is excluded.
-The frozen gold set from #4 is never training data (#9). Lists named in `eval/DO_NOT_TRAIN_REGISTRY.md`
-are excluded, and those key lists stay out of git.
+Every training example carries a `source` field and a `licence` field (#15, #23). Which corpora may be
+used is `docs/audits/dataset_sources.json`. LANL-derived rows are allowed there. A research-only or
+non-commercial source is excluded. UNSW-NB15 stays deny pending a follow-up: `unsw-nb15` is
+`fine_tune: deny` in that register, and this plan does not ingest it. The frozen gold set from #4 is
+never training data (#9). Lists named in `eval/DO_NOT_TRAIN_REGISTRY.md` are excluded, and those key
+lists stay out of git.
 
 `prep_v3.py` and the leakage-audit entry point are not in the repository yet (#23). Nothing is trained
 until that issue's preparation and audit import `v3_guard.py` and a data audit has been accepted.
 
-## Machine
+## Compute
 
-Training, if it is approved, runs on an 8 GB Pascal-class GPU. Compute is fp32. bf16 is not used. The
-base weights are loaded with bitsandbytes NF4.
+Training, if it is approved, runs on a consumer GPU. Compute is fp32. bf16 is not used. The local base
+model is loaded with NF4 quantisation.
 
-A larger model of the same family is a memory probe only. It is not trained, it is not the adapter base,
-and it is not a shipped Triton artifact. This plan does not claim that either model fits. The probe
-writes down what happened.
-
-No other machine, endpoint, or device is named here.
+A larger local model is a memory probe only. It is not trained, it is not the adapter base, and it is
+not shipped. This plan does not claim that either model fits. The probe writes down what happened.
 
 ## Ship gate
 
@@ -84,7 +78,7 @@ are not committed (`scripts/check_repo_hygiene.py`).
 
 ## Gates
 
-Each gate is accepted by Triton QA where the gate produces an audit or an evaluation result. Finnian's
+Each gate is accepted by Triton QA where the gate produces an audit or an evaluation result. The owner's
 approval is required before any training run. Paid cloud compute is not started without that approval
 (#9). Public CI stays a CPU fixture run and does not call a live model (#3).
 
@@ -106,13 +100,13 @@ this freeze and no later edit of it.
 
 ### G2 — environment probe
 
-On an 8 GB Pascal-class GPU, record whether the QLoRA setup (bitsandbytes NF4, fp32 compute, no bf16)
-can run, and whether a larger model of the same family loads as a memory probe. The probe does not
-train and does not emit an adapter. Triton QA accepts the written note before a training run is
-requested. The note does not by itself approve training.
+On a consumer GPU, record whether the QLoRA setup (NF4 quantisation, fp32 compute, no bf16) can run,
+and whether a larger local model loads as a memory probe. The probe does not train and does not emit
+an adapter. Triton QA accepts the written note before a training run is requested. The note does not
+by itself approve training.
 
 ### G3 — training run
 
-Starts only after G0, G1, and G2 are accepted and Finnian has approved the run. One epoch, 2,000 to
+Starts only after G0, G1, and G2 are accepted and the owner has approved the run. One epoch, 2,000 to
 3,000 examples from the train split, then the ship gate above. Triton QA accepts the comparison.
 If the gate fails, the adapter is not shipped and the previous model stays in place.
