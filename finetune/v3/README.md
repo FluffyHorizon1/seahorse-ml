@@ -6,7 +6,10 @@ with no data, network or GPU:
 - the QA-agreed LANL cyber1 slice (test is t >= 1078024; host C22409 is fully held out; train t < 950400;
   val 1036800 <= t < 1070824; the gaps are buffers)
 - the `lanl-cyber1-v1` key scheme
-- `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`)
+- `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`).
+  `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
+  `load_exclusions(path, root=<repo>)`. The LANL key file stays out of git; its expected sha256 is
+  `eval/frozen/lanl-cyber1-v3.json`.
 - the synthgen entity regex (`^SYN-(U|C)\d+`, `@SYNDOM`)
 - command-line normalisation and near-duplicate detection
 

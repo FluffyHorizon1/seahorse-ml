@@ -35,6 +35,8 @@ select = ["E", "F", "I", "B", "UP"]
 # Standalone pilot runners: compact scripts, not imported by the test suite.
 # They insert the checkout on sys.path before importing the package.
 "eval/pilot/*.py" = ["E402", "E501", "E702", "E731", "E741", "F841", "UP031"]
+# Alert text in the frozen-set generator is kept on one line per case.
+"eval/triton_eval/frozen_public.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

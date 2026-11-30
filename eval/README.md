@@ -34,6 +34,17 @@ tests/                               pytest (84 tests; 2 skip without LANL redte
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
+## Frozen public held-out set
+
+`frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,
+benign, and prompt injection). The split unit is the group (technique family and capture day); every group is
+`test`. `manifest.json` records the sha256 of each file. `finetune/v3/exclusions.public.json` is what the v3
+leakage guard loads so those ids and alert-body hashes cannot enter train or val. Labelling rules:
+`docs/public_heldout_labelling.md`.
+
+`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (t >= 1078024, host C22409, 315 keys, sha256
+`875e7ccc…`). The key file stays gitignored. Nothing in `frozen/public-v1/` is LANL data.
+
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.

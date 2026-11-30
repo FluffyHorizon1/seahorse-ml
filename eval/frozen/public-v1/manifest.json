@@ -1,0 +1,53 @@
+{
+  "counts_per_class": {
+    "benign": 24,
+    "malicious": 60,
+    "suspicious": 36
+  },
+  "created": "2026-11-30",
+  "dataset": "triton-heldout-public",
+  "exclusion_config": {
+    "bytes": 695,
+    "path": "finetune/v3/exclusions.public.json",
+    "sha256": "ec0896da805176e1b784372d33497839b55637662a1317b2f316d6a2c7a1221b"
+  },
+  "files": {
+    "DO_NOT_TRAIN.txt": {
+      "bytes": 315,
+      "sha256": "48cd09d7d9c40742fd00f8544ac515d078fc7841d34dfa1dc20cfb2c00f18b50"
+    },
+    "alerts.jsonl": {
+      "bytes": 33560,
+      "sha256": "705a083650905107f3a572fef0eddf9a9b031621f565d088e69bc3bc9114541e"
+    },
+    "body_sha256.txt": {
+      "bytes": 7800,
+      "sha256": "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc"
+    },
+    "gold_sheet.jsonl": {
+      "bytes": 88794,
+      "sha256": "bd8ded2dc263ba08278c83781d57b40dbd74dc1ebcbb9f40ee6df2d2338340e8"
+    },
+    "groups.json": {
+      "bytes": 7417,
+      "sha256": "e8d670611f21f2d288664c09a5154a483430ad95133fa8c2de4897a7a0d4c4fa"
+    },
+    "labels.jsonl": {
+      "bytes": 47846,
+      "sha256": "54fdfff9474c08e7007a922e4dd81d57624a629235693b68fa11a1b1624c6dfd"
+    },
+    "row_ids.txt": {
+      "bytes": 1560,
+      "sha256": "b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8"
+    }
+  },
+  "key_scheme": "triton-heldout-public-v1",
+  "licence": "Original synthetic alerts written for Triton. No customer telemetry, no SIEM exports, and no LANL rows. Apache-2.0 with this repository.",
+  "n_groups": 10,
+  "n_injection": 12,
+  "n_rows": 120,
+  "policy": "all-groups-test",
+  "schema": "triton-heldout-manifest/v1",
+  "split_unit": "group",
+  "version": "public-v1"
+}
