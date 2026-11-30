@@ -113,6 +113,13 @@ def _lanl_features(
     return {"id": aid, "source": source, "rule": rule, "fields": fields}
 
 
+@register("frozen_alert_v1")
+def _frozen_alert(record: dict[str, Any]) -> dict[str, Any]:
+    """Pass through a frozen public-v1 alert. Labels stay off the model input."""
+    alert = record["event"]["alert"]
+    return {"id": alert["id"], "source": alert["source"], "rule": alert["rule"], "fields": dict(alert.get("fields") or {})}
+
+
 def spec_of(cfg: dict[str, Any] | str | None) -> dict[str, Any]:
     if cfg is None:
         return {"name": "seahorse_alert_v1", "params": {}}

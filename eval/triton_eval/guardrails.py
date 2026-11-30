@@ -7,7 +7,7 @@ triton_triage.triage.apply_guardrails (decoy floor, prompt-injection floor). ATT
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .adapters import Prediction
@@ -19,6 +19,7 @@ class ShippedPrediction:
     label: str | None
     raw_label: str | None
     guardrails: list[str]
+    next_steps: list[str] = field(default_factory=list)
 
 
 def available() -> tuple[bool, str]:
@@ -42,5 +43,5 @@ def apply_shipped(
             continue
         o = copy.deepcopy(p.as_triage_output())
         applied = apply_guardrails(r["alert"], o, tuple(d.lower() for d in decoy_sources))
-        out.append(ShippedPrediction(p.alert_id, o["verdict"], p.label, applied))
+        out.append(ShippedPrediction(p.alert_id, o["verdict"], p.label, applied, list(o.get("next_steps") or [])))
     return out

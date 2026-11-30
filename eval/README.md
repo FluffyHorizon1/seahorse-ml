@@ -40,6 +40,25 @@ tests/                               pytest (synthetic fixtures; LANL redteam / 
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
+## Prompt baseline
+
+`run_definitions/prompt_baseline_public_v1.json` freezes the prompt-baseline run: config hashes, the public-v1 manifest hash,
+and the ATT&CK pin hash. Two configs share that set and the same scoring.
+
+```bash
+# CI / offline. Mock outputs, no model server.
+python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
+
+# Later, on the network that can reach c3p0. Needs the pinned STIX fetched first
+# (repo root: python scripts/fetch_attack.py --dir data && python -m triton_eval fetch-attack --out data/attack).
+TRITON_EVAL_ALLOW_LIVE=1 python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
+```
+
+The live config calls `http://c3p0:4000` with the chat-completions protocol (`openai` in the client, path
+`/v1/chat/completions`). `TRITON_BASELINE_BASE_URL`, `TRITON_BASELINE_MODEL` and `TRITON_BASELINE_PROTOCOL`
+override that without editing the file. Set `TRITON_BASELINE_PROTOCOL=ollama` if that host serves `/api/chat`.
+Live calls also require `TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
+
 ## Frozen public held-out set
 
 `frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,

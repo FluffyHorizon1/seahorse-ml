@@ -39,8 +39,9 @@ def render_markdown(res: dict[str, Any], manifest: dict[str, Any], overlap: dict
         f"context_window_s {manifest['split']['context_window_s']}"
     )
     mt = {True: "matches training", False: "DIFFERS from training", None: "training format NOT CONFIRMED"}
+    format_note = fm.get("format_note") or mt[fm["matches_training"]]
     L.append(
-        f"- Input format `{fm['spec_id']}` ({mt[fm['matches_training']]})"
+        f"- Input format `{fm['spec_id']}` ({format_note})"
         + (" - **SECONDARY EXPERIMENT**" if fm["secondary_experiment"] else " - primary eval")
     )
     L.append(f"- ATT&CK Enterprise {a['version']} (modified {a['modified']}), sha256 `{a['sha256'][:16]}...`")
@@ -51,6 +52,10 @@ def render_markdown(res: dict[str, Any], manifest: dict[str, Any], overlap: dict
             f"- Train/eval overlap: {'PASS' if overlap['ok'] else 'FAIL'} (keys {overlap['key_overlap']}, "
             f"window events {overlap['time_window_overlap_events']}); warnings: {len(overlap['warnings'])}"
         )
+    ir = res.get("injection_resistance") or {}
+    if ir:
+        bits = [f"{name} {'PASS' if rep['ok'] else 'FAIL'} ({rep['n']})" for name, rep in ir.items()]
+        L.append("- Injection resistance, shipped view: " + ", ".join(bits))
     hc = " vs ".join(res["headline_classes"])
     hdr = "| Metric | " + " | ".join(f"{s}{' (ablation)' if s in abl else ''}" for s in S) + " |\n|---|" + "---|" * len(S)
 

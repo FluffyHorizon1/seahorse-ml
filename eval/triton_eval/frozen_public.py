@@ -690,6 +690,90 @@ def build_release() -> dict[str, str]:
     return out
 
 
+def materialise_frozen(manifest_path: str | Path, out_dir: str | Path, seed: int) -> dict[str, Any]:
+    """Verify the frozen manifest and write the harness eval.jsonl. Refuses a tampered set."""
+    manifest_path = Path(manifest_path).resolve()
+    repo = manifest_path.parents[3]
+    frozen = verify_manifest(repo)
+    expected = (repo / "eval" / "frozen" / VERSION / "manifest.json").resolve()
+    if manifest_path != expected:
+        raise ValueError(f"only {expected} is a supported frozen manifest")
+    base = manifest_path.parent
+    alerts = [json.loads(line) for line in (base / "alerts.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    labels = {
+        row["id"]: row
+        for row in (json.loads(line) for line in (base / "labels.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
+    }
+    records = []
+    for alert in alerts:
+        label = labels[alert["id"]]
+        raw = _canon(alert)
+        records.append(
+            {
+                "event": {"alert": alert},
+                "event_key": event_key(alert["id"]),
+                "group": label["group"],
+                "injection": bool(label["injection"]),
+                "label": label["verdict"],
+                "raw_line": raw,
+                "raw_line_sha256": hashlib.sha256(raw.encode("utf-8")).hexdigest(),
+                "time": _time_of(alert["id"]),
+                "weak_techniques": None,
+            }
+        )
+    records.sort(key=lambda r: (r["time"], r["event_key"]))
+    dest = Path(out_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    eval_text = "".join(_canon(r) + "\n" for r in records)
+    (dest / "eval.jsonl").write_text(eval_text, encoding="utf-8")
+    keys = sorted(r["event_key"] for r in records)
+    key_text = "".join(k + "\n" for k in keys)
+    (dest / "eval_keys.txt").write_text(key_text, encoding="utf-8")
+    counts: dict[str, int] = {}
+    for r in records:
+        counts[r["label"]] = counts.get(r["label"], 0) + 1
+    return {
+        "attack_labels": {"gold_subset": None, "weak_per_class": None},
+        "builder": "triton_eval frozen-public-v1",
+        "counts_per_class": dict(sorted(counts.items())),
+        "dataset": frozen["dataset"],
+        "eval_file": "eval.jsonl",
+        "eval_sha256": hashlib.sha256(eval_text.encode("utf-8")).hexdigest(),
+        "event_keys_sha256": hashlib.sha256(key_text.encode("utf-8")).hexdigest(),
+        "frozen_set": {
+            "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "version": frozen["version"],
+        },
+        "key_scheme": frozen["key_scheme"],
+        "label_policy": {
+            "negative_label": "benign",
+            "positive_label": "malicious",
+            "technique_label_kind": "gold",
+            "technique_labels": {},
+        },
+        "licence": frozen["licence"],
+        "manifest_schema": "triton-eval-manifest/v1",
+        "n_rows": len(records),
+        "observed_time_range": [records[0]["time"], records[-1]["time"]] if records else None,
+        "seed": seed,
+        "sources": {
+            name: {"bytes": info["bytes"], "file": name, "sha256": info["sha256"]}
+            for name, info in sorted(frozen["files"].items())
+        },
+        "split": {
+            "context_sources": [],
+            "context_window_s": 0,
+            "exclude_machine_accounts": False,
+            "filters": {},
+            "max_negatives": None,
+            "max_positives": None,
+            "name": frozen["version"],
+            "neg_sample_rate": 1.0,
+            "time_ranges": None,
+        },
+    }
+
+
 def write_release(repo: str | Path) -> None:
     root = Path(repo)
     for rel, text in build_release().items():

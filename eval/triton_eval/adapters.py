@@ -190,6 +190,8 @@ class TritonEndpointAdapter(Adapter):
         attack_index: str | None = None,
         allow_live: bool = False,
         timeout_s: float = 120.0,
+        base_url: str | None = None,
+        model: str | None = None,
     ):
         self.name = name
         self.env_prefix = env_prefix or self.default_env_prefix
@@ -197,6 +199,8 @@ class TritonEndpointAdapter(Adapter):
         self.use_attack_candidates = self.default_candidates if use_attack_candidates is None else use_attack_candidates
         self.system_in_messages = system_in_messages
         self.attack_index, self.allow_live, self.timeout_s = attack_index, allow_live, timeout_s
+        self.base_url_default = base_url
+        self.model_default = model
         self._client = self._index = None
 
     def _env(self, k: str) -> str | None:
@@ -208,10 +212,10 @@ class TritonEndpointAdapter(Adapter):
             "name": self.name,
             "env_prefix": self.env_prefix,
             "base_url_env": f"{self.env_prefix}_BASE_URL",
-            "base_url": redact(self._env("BASE_URL")),
+            "base_url": redact(self._env("BASE_URL") or self.base_url_default),
             "model_env": f"{self.env_prefix}_MODEL",
             "api_key": redact(self._env("API_KEY")),
-            "protocol": self.protocol or self._env("PROTOCOL") or "ollama",
+            "protocol": self._env("PROTOCOL") or self.protocol or "ollama",
             "use_attack_candidates": self.use_attack_candidates,
             "system_in_messages": self.system_in_messages,
             "allow_live": self.allow_live,
@@ -228,14 +232,14 @@ class TritonEndpointAdapter(Adapter):
         if self._client is None:
             from triton_triage.client import LocalModelClient, ModelConfig
 
-            base = self._env("BASE_URL")
+            base = self._env("BASE_URL") or self.base_url_default
             if not base:
                 raise LiveCallsDisabled(f"{self.name}: {self.env_prefix}_BASE_URL is not set")
             self._client = LocalModelClient(
                 ModelConfig(
                     base_url=base,
-                    model=self._env("MODEL") or "triton-triage",
-                    protocol=self.protocol or self._env("PROTOCOL") or "ollama",
+                    model=self._env("MODEL") or self.model_default or "triton-triage",
+                    protocol=self._env("PROTOCOL") or self.protocol or "ollama",
                     timeout_s=self.timeout_s,
                     api_key=self._env("API_KEY"),
                 )
