@@ -35,8 +35,8 @@ Assumptions the owner should check against the real LANL files:
 - Every row has `meta.source` `lanl-cyber1`, integer `meta.t`, and `licence` `CC0-1.0`.
 - Train is `t < 950400` and val is `1036800 <= t < 1070824`. Rows with `t >= 1078024` are written to `heldout.jsonl` for the audit and are not a training split. Host `C22409` below that cut is omitted. Both train and val must be non-empty.
 - The gitignored LANL key file named by the pin is required. Prep raises `exclusion` when it is missing and `exclusion-hash` when the sha256 or count does not match. The audit passes that list only through `load_exclusions` (`--exclusions`). It is never a hash-only held-out file. A hash-only held-out input is a hard failure. `do_not_train_checked: false` makes the audit fail.
-- `--seed` samples train and val so the benign share is 30–70% and an injection slice is 2–15%. The audit prints those shares and fails outside the bounds. The injection slice is existing rows marked `meta.injection`, with their gold label unchanged.
-- Held-out rows are passed into `audit_leakage.audit` as JSONL. `norm_cmd` strips digits, so distinct auth alerts near-duplicate as one template. That is not command-line leakage. The report counts template pairs as train–train and train–held-out. LANL coverage is the event key, the guard body hash, the time window, and the held-out host. A shared command line, an identical body, or a shared event key still fails.
+- `--seed` reservoir-samples each class in one pass. The kept benign share is 30–70%. A 2–15% slice is labelled suspicious under the prompt-injection guardrail (needs a human) and the marker is in the alert text, not in the user or host fields. The reported injection share is the detector count on that text.
+- Held-out rows are passed into `audit_leakage.audit` as JSONL. A train row that near-duplicates a held-out alert fails even when there is no command line. A letter-only identity on the alert rule keeps different events apart after digit stripping.
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 

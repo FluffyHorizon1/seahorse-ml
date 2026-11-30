@@ -90,7 +90,7 @@ def _fixture(tmp_path: Path, prep, *, newline="\n"):
         lines.append(_auth(f"VB{i}@DOM1", f"C{700 + i}", f"C{800 + i}", g.VAL_START + i))
         lines.append(_auth(f"VM{i}@DOM1", f"C{900 + i}", f"C{910 + i}", g.VAL_START + 10 + i))
         reds.append(f"{g.VAL_START + 10 + i},VM{i}@DOM1,C{900 + i},C{910 + i}")
-    lines.append(_auth("U5@DOM1", "C130", "C230", g.CUT))
+    lines.append(_auth("U5@DOM1", g.HOLD_HOST, "C230", g.CUT))
     _write(lanl / "auth.txt", lines, newline=newline)
     _write(lanl / "redteam.txt", reds, newline=newline)
     out = work / "v3"
@@ -329,3 +329,78 @@ def test_sidecar_names_are_gitignored():
 def test_cli_needs_a_work_directory(prep, monkeypatch):
     monkeypatch.delenv("TRITON_WORK", raising=False)
     assert prep.main(["--auth", "a.txt", "--redteam", "b.txt"]) == 1
+
+
+def test_injection_rows_are_not_benign_and_share_matches_the_detector(prep, tmp_path):
+    _work, out, _manifest, _repo = _fixture(tmp_path, prep)
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    marked = [row for row in train if prep._INJECT_MARK in json.dumps(row["alert"])]
+    assert marked
+    assert all(row["gold"]["verdict"] != "benign" for row in marked)
+    assert all(row["meta"].get("needs_human") is True for row in marked)
+    share = prep._shares(train)
+    detected = sum(prep.content_injection(row) for row in train) / len(train)
+    assert share["injection"] == detected
+    assert prep._INJECT_MARK not in json.dumps([row["alert"]["fields"].get("user") for row in train])
+
+
+def test_same_seed_is_deterministic(prep, tmp_path):
+    _a, out_a, _ma, _ra = _fixture(tmp_path / "a", prep)
+    _b, out_b, _mb, _rb = _fixture(tmp_path / "b", prep)
+    for name in ("train.jsonl", "val.jsonl", "heldout.jsonl"):
+        assert (out_a / name).read_bytes() == (out_b / name).read_bytes()
+    _c, out_c, _mc, _rc = _fixture(tmp_path / "c", prep)
+    # _fixture pins seed 7. A second prepare with another seed must move the sample.
+    repo = _rc
+    # Reuse the auth written by _fixture under tmp/c/work.
+    src = tmp_path / "c" / "work" / "lanl"
+    manifest = prep.prepare(
+        src / "auth.txt",
+        src / "redteam.txt",
+        tmp_path / "c" / "work",
+        tmp_path / "c" / "work" / "other",
+        baseline_lines=2,
+        repo=repo,
+        seed=99,
+    )
+    assert manifest["seed"] == 99
+    other = tmp_path / "c" / "work" / "other"
+    assert (other / "train.jsonl").read_bytes() != (out_c / "train.jsonl").read_bytes()
+
+
+def test_reservoir_time_grows_linearly(prep):
+    import time
+
+    def elapsed(n: int) -> float:
+        rng = __import__("random").Random(1)
+        buf: list = []
+        seen = 0
+        started = time.perf_counter()
+        for i in range(n):
+            seen, _kept, _old = prep._reservoir_add(buf, seen, i, prep.RESERVOIR_CAP, rng)
+        return time.perf_counter() - started
+
+    small = elapsed(10_000)
+    large = elapsed(40_000)
+    assert large < max(1.0, small * 12)
+
+
+def test_flipped_heldout_copy_fails_near_dup(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    held = [json.loads(line) for line in (out / "heldout.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    copy = json.loads(json.dumps(held[0]))
+    fields = copy["alert"]["fields"]
+    for key, value in list(fields.items()):
+        if isinstance(value, bool):
+            fields[key] = not value
+            break
+    copy["id"] = "FT-NEAR-COPY"
+    copy["alert"]["id"] = copy["id"]
+    copy["meta"]["t"] = 10
+    train.append(copy)
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    failed = audit.audit_dir(out, repo)
+    assert failed["ok"] is False
+    findings = (out / "failures.local.json").read_text(encoding="utf-8")
+    assert "near-dup" in findings
