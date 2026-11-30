@@ -47,7 +47,7 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 
 | `seahorse-product-docs` | Apache-2.0 | allow | product-docs | https://github.com/FluffyHorizon1/seahorse-ml | n/a: knowledge-base pack is not committed yet |
 
-| `unsw-nb15` | copyright, commercial use only with written author permission | deny | unsw-nb15 | https://research.unsw.edu.au/projects/unsw-nb15-dataset | n/a: excluded until written evidence is filed |
+| `unsw-nb15` | copyright, commercial use only with written author permission | deny | unsw-nb15 | https://research.unsw.edu.au/projects/unsw-nb15-dataset | n/a: excluded pending licence review |
 
 | `cic-ids2017` | UNB dataset terms, citation required | allow | 2017 | https://www.unb.ca/cic/datasets/ids-2017.html | n/a: dataset files are not in this repository |
 
@@ -66,8 +66,8 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 - `malware-analysis-eval-seed` (deny): Eval-only items ma-01 through ma-06. Provenance is unknown. Do not train on them.
 - `customer-siem-telemetry` (deny): Excluded from training until a GDPR data-protection impact assessment is complete.
 - `seahorse-product-docs` (allow): First-party product text.
-- `unsw-nb15` (deny): Owner reports author permission; excluded until Legal files written evidence. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020.
-  Permission: owner reports author permission; excluded until Legal files written evidence
+- `unsw-nb15` (deny): excluded pending licence review. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020.
+  Permission: excluded pending licence review
 - `cic-ids2017` (allow): Cite Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018.
 - `cse-cic-ids2018` (allow): Cite the CSE-CIC-IDS2018 dataset and Sharafaldin, Lashkari, and Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018. Link the AWS registry at https://registry.opendata.aws/cse-cic-ids2018/.
 - `nsl-kdd` (allow): Cite Mahbod Tavallaee, Ebrahim Bagheri, Wei Lu, and Ali A. Ghorbani, A Detailed Analysis of the KDD CUP 99 Data Set, IEEE CISDA, 2009. Credit the KDD Cup 99 data set that NSL-KDD is derived from.

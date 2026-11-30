@@ -676,8 +676,8 @@ def audit(
     pairs = _near_pairs(learn_items, hold_items)
     for lid, rid in pairs:
         hard.append(f"near-dup {lid} ~ {rid}")
-    if held_hashes and not prepared.get("heldout"):
-        hard.append("near-dup was not run: held-out input is hash-only")
+    if held_hashes:
+        hard.append("near-dup was not run: a held-out input is hash-only")
     for lid, rid in _within_pairs(learn_items):
         warnings.append(f"near-dup within train {lid} ~ {rid}")
 
@@ -732,6 +732,8 @@ def main(argv: list[str] | None = None) -> int:
     for path in args.heldout:
         files[f"heldout:{path}"] = _sha_file(path)
         rows, hashes = _read_rows(path)
+        # A hash-only file contributes no rows. Keep its hashes even when another
+        # --heldout file is JSONL, so near-dup cannot pass on the text file alone.
         groups["heldout"].extend(rows)
         held_hashes |= hashes
     report = audit(

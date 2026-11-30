@@ -137,11 +137,11 @@
       "licence_url": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
       "origin_url": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
       "version": "unsw-nb15",
-      "sha256": "n/a: excluded until written evidence is filed",
-      "permission": "owner reports author permission; excluded until Legal files written evidence",
+      "sha256": "n/a: excluded pending licence review",
+      "permission": "excluded pending licence review",
       "fine_tune": "deny",
       "verdict": "exclude",
-      "attribution": "Owner reports author permission; excluded until Legal files written evidence. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020."
+      "attribution": "excluded pending licence review. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020."
     },
     {
       "id": "cic-ids2017",

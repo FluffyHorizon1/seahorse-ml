@@ -176,6 +176,15 @@ def test_cmd_body_strips_wrappers():
     assert "<u>" in a and "bob" not in a
 
 
+def test_minhash_keeps_every_text_for_one_id():
+    pytest.importorskip("numpy")
+    cmd = "reg save hklm\\sam c:\\temp\\sam.save && reg save hklm\\system c:\\temp\\system.save"
+    noise = "z" * 80
+    items = [("t", noise), ("t", G.cmd_body(cmd)), ("h", "q" * 80), ("h", G.cmd_body(cmd))]
+    pairs = G.minhash_pairs(items, thr=0.85)
+    assert ("h", "t") in {(a, b) for a, b, _ in pairs}
+
+
 def test_minhash_finds_near_duplicates():
     pytest.importorskip("numpy")
     base = "reg save hklm\\sam c:\\temp\\sam.save && reg save hklm\\system c:\\temp\\system.save"
