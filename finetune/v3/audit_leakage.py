@@ -308,7 +308,6 @@ def _labels(row: dict, rid: str) -> tuple[list[str], list[str]]:
 
 
 EXACT_PAIR_CAP = 5000
-REGISTER_CANDIDATES = ("docs/data-sources.md", "docs/data-sources.json")
 _PROV = ("origin_url", "version", "sha256")
 
 
@@ -517,7 +516,10 @@ def audit(
             excl_lists = merged
         except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
             hard.append(f"DO_NOT_TRAIN exclusion list: {exc}")
-    checked = excl_lists is not None
+    lanl_heldout_loaded = bool(excl_lists) and any(item[0].get("kind") == "lanl-cyber1-v1" for item in excl_lists)
+    checked = lanl_heldout_loaded
+    if excl_lists is not None and not lanl_heldout_loaded:
+        hard.append("LANL held-out key list was not loaded")
 
     reg = register
     reg_sha = None
@@ -674,6 +676,8 @@ def audit(
     pairs = _near_pairs(learn_items, hold_items)
     for lid, rid in pairs:
         hard.append(f"near-dup {lid} ~ {rid}")
+    if held_hashes and not prepared.get("heldout"):
+        hard.append("near-dup was not run: held-out input is hash-only")
     for lid, rid in _within_pairs(learn_items):
         warnings.append(f"near-dup within train {lid} ~ {rid}")
 

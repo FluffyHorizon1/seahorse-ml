@@ -42,10 +42,13 @@ def row(rid, verdict="benign", fields=None, meta=None, gold_extra=None, source="
     }
 
 
-def write_excl(tmp_path, ids=("unused-row-id",)):
+def write_excl(tmp_path, ids=("unused-row-id",), lanl_keys=("cd" * 32,)):
     list_path = tmp_path / "ids.txt"
     list_path.write_text("".join(f"{i}\n" for i in ids), encoding="utf-8")
     digest = hashlib.sha256(list_path.read_bytes()).hexdigest()
+    key_path = tmp_path / "v3_test_redteam_keys.txt"
+    key_path.write_text("".join(f"{k}\n" for k in lanl_keys), encoding="utf-8")
+    key_sha = hashlib.sha256(key_path.read_bytes()).hexdigest()
     cfg = {
         "lists": [
             {
@@ -55,7 +58,15 @@ def write_excl(tmp_path, ids=("unused-row-id",)):
                 "n_keys": len(ids),
                 "sha256": digest,
                 "scope": ["train", "val"],
-            }
+            },
+            {
+                "name": "lanl-heldout-keys",
+                "kind": "lanl-cyber1-v1",
+                "path": key_path.name,
+                "n_keys": len(lanl_keys),
+                "sha256": key_sha,
+                "scope": ["train", "val"],
+            },
         ]
     }
     path = tmp_path / "exclusions.json"
@@ -446,6 +457,25 @@ def test_unsw_nb15_is_excluded_until_written_evidence(tmp_path):
     report = run(mod, {"train": [train], "heldout": [row("h", "benign", {"note": "other"})]}, write_excl(tmp_path))
     assert report["ok"] is False
     assert any("denied source" in h and "unsw-nb15" in h for h in report["hard"])
+
+
+def test_hash_only_heldout_does_not_skip_near_dup(tmp_path):
+    mod = load()
+    train = row("t", "benign", {"note": "unique-body"})
+    report = run(mod, {"train": [train], "heldout": []}, write_excl(tmp_path), heldout_hashes={"ab" * 32})
+    assert report["ok"] is False
+    assert any("hash-only" in h for h in report["hard"])
+
+
+def test_minhash_path_keeps_command_lines(tmp_path, monkeypatch):
+    pytest.importorskip("numpy")
+    mod = load()
+    monkeypatch.setattr(mod, "EXACT_PAIR_CAP", 0)
+    cmd = "reg save hklm\\sam c:\\temp\\sam.save && reg save hklm\\system c:\\temp\\system.save"
+    train = row("t", "malicious", {"note": "n" * 80, "command_line": cmd})
+    held = row("h", "benign", {"note": "q" * 80, "command_line": cmd})
+    report = run(mod, {"train": [train], "heldout": [held]}, write_excl(tmp_path))
+    assert any("near-dup" in h and "t" in h and "h" in h for h in report["hard"])
 
 
 def test_non_integer_time_is_a_finding(tmp_path):

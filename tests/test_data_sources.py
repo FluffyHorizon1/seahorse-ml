@@ -29,8 +29,10 @@ def test_data_sources_view_matches_the_register():
     assert view == mod.render(reg)
     unsw = next(src for src in reg["sources"] if src["id"] == "unsw-nb15")
     assert unsw["fine_tune"] == "deny" and unsw["verdict"] == "exclude"
-    assert unsw["permission"] == "owner reports author permission; excluded until Legal files written evidence"
     assert _audit().register_errors(reg) == []
+    for sid in ("cic-ids2017", "cse-cic-ids2018", "nsl-kdd", "sigmahq-rules", "mitre-attack"):
+        src = next(item for item in reg["sources"] if item["id"] == sid)
+        assert src["fine_tune"] == "allow" and src["status"] != "watchlist"
     for src in reg["sources"]:
         for key in ("origin_url", "version", "sha256", "licence", "licence_url", "attribution", "verdict"):
             assert str(src.get(key) or "").strip(), (src["id"], key)
