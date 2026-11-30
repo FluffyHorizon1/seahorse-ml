@@ -187,3 +187,9 @@ def test_minhash_finds_near_duplicates():
     for a, b, _ in pairs:
         uf.u(a, b)
     assert uf.f("b") == uf.f("a") == "a"
+
+
+def test_registered_row_id_fails_without_marker_in_text(registry):
+    lists, ent, *_ = registry
+    fails = G.hard_fail_checks({"train": [other_row("MA-EVAL-0007", "benign looking command")]}, lists, ent)
+    assert any("malware-eval" in f for f in fails)

@@ -17,3 +17,16 @@ def test_flags_weights_data_and_big_files():
 def test_small_fixtures_allowed():
     sizes = {"tests/fixtures/mini.jsonl": 2000, "tests/fixtures/mini-attack.json": 5000}
     assert hyg.problems(list(sizes), size_of=sizes.get) == []
+
+
+def test_tracked_handles_unusual_filenames(tmp_path, monkeypatch):
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    name = "we\tird.safetensors"
+    (tmp_path / name).write_bytes(b"x")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    monkeypatch.chdir(tmp_path)
+    paths = hyg.tracked(None)
+    assert name in paths
+    assert any("weights" in b for b in hyg.problems(paths, size_of=lambda p: 1))

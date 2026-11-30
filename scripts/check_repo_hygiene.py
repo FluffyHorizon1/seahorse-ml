@@ -35,10 +35,12 @@ ALLOWED_DATA_MAX = 256 * 1024  # small fixtures/examples only
 
 def tracked(base: str | None) -> list[str]:
     if base:
-        cmd = ["git", "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"]
+        cmd = ["git", "diff", "-z", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD"]
     else:
-        cmd = ["git", "ls-files"]
-    return [p for p in subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.splitlines() if p]
+        cmd = ["git", "ls-files", "-z"]
+    # NUL-delimited: git quotes/escapes unusual filenames (tabs, newlines, non-ASCII) in line output, which would hide them
+    out = subprocess.run(cmd, check=True, capture_output=True).stdout.decode("utf-8", "surrogateescape")
+    return [p for p in out.split("\0") if p]
 
 
 def blob_size(path: str) -> int:

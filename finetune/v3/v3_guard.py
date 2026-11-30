@@ -77,7 +77,7 @@ def load_exclusions(cfg_path, base_dir=None):
             n = len(ks)
         elif L["kind"] == "content-json":
             o = json.load(open(p, encoding="utf-8"))
-            ks = {"markers": set(o["ids"]) | set(o["strings"]), "hashes": set(o["files_sha256"].values())}
+            ks = {"markers": set(o["ids"]) | set(o["strings"]), "ids": set(o["ids"]), "hashes": set(o["files_sha256"].values())}
             n = len(o["ids"]) + len(o["strings"])
         elif L["kind"] == "row-ids":
             ks = {line.strip() for line in open(p, encoding="utf-8") if line.strip()}
@@ -109,7 +109,8 @@ def row_violations(split: str, row: dict, lists, ent_re) -> list[str]:
         elif kind == "row-ids":
             hit = rid in ks
         else:  # content-json
-            hit = any(s in text for s in ks["markers"]) or bool(canon & ks["hashes"])
+            ids = {x for x in (row.get("id"), alert.get("id")) if x}
+            hit = bool(ids & ks["ids"]) or any(s in text for s in ks["markers"]) or bool(canon & ks["hashes"])
         if hit:
             v.append(f"{split} {rid} in DO_NOT_TRAIN list {L['name']}")
     if split in ("train", "val"):
