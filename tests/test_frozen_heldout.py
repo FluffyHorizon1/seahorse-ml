@@ -102,6 +102,11 @@ def test_lanl_pin_matches_guard_and_is_not_committed():
     assert man["held_out_host"] == G.HOLD_HOST
     assert man["n_keys"] == 315
     assert man["keys_sha256"] == "875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52"
+    assert man["generator"] == "triton_eval.lanl_eval_sets.build_v3_heldout"
+    assert man["generator_ref"] == "main"
+    assert man["generator_commit"] == "efbae318bb1ed51e939c7542f4ae0adcfc6095c0"
+    assert man["redteam_txt_lines"] == 749
+    assert man["redteam_txt_sha256"] == "6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532"
     assert not (ROOT / man["keys_relpath"]).exists()
     status = lanl_heldout_status(ROOT)
     assert status["present"] is False

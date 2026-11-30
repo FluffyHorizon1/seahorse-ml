@@ -103,7 +103,8 @@ and capture day, with a sha256 manifest. The labels are AI-drafted by `bc-df8e05
 review. `finetune/v3/exclusions.public.json` makes the v3 leakage guard reject those row ids and alert-body
 hashes in train and val. The labelling rules are in `eval/docs/public_heldout_labelling.md`. LANL events are
 not in this set. The LANL v3 definition (test is t >= 1078024; C22409 before that cut is dropped, not labelled
-test; checksum of the gitignored key list) is `eval/frozen/lanl-cyber1-v3.json`.
+test; checksum of the gitignored key list; `build_v3_heldout` on main and the decompressed redteam.txt sha256)
+is `eval/frozen/lanl-cyber1-v3.json`.
 
 The harness itself is documented in `eval/README.md`.
 
