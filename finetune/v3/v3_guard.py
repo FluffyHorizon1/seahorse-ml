@@ -62,13 +62,25 @@ def _keys(path) -> set[str]:
     return {line.strip() for line in open(path, encoding="utf-8") if HEX64.fullmatch(line.strip())}
 
 
-def load_exclusions(cfg_path, base_dir=None):
-    """Load and sha256-verify every DO_NOT_TRAIN list. base_dir (tests) resolves list files by basename.
-    Returns (lists, entity_re, cfg). Raises ValueError on any mismatch (hard fail)."""
+def load_exclusions(cfg_path, base_dir=None, root=None):
+    """Load and sha256-verify every DO_NOT_TRAIN list.
+
+    base_dir (tests) resolves each list file by its basename. root resolves paths from a
+    repository root (``eval/frozen/...``). Pass one of them, not both. With neither, paths
+    are used as given. Returns (lists, entity_re, cfg). Raises ValueError on any mismatch.
+    """
+    if base_dir and root:
+        raise ValueError("HARD FAIL: pass base_dir or root, not both")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     out = []
     for L in cfg["lists"]:
-        p = Path(base_dir) / Path(L["path"].replace("\\", "/")).name if base_dir else Path(L["path"])
+        rel = Path(str(L["path"]).replace("\\", "/"))
+        if base_dir:
+            p = Path(base_dir) / rel.name
+        elif root:
+            p = Path(root) / rel
+        else:
+            p = rel
         got = sha256_file(p)
         if got != L["sha256"]:
             raise ValueError(f"HARD FAIL: exclusion list {L['name']} sha256 {got} != expected {L['sha256']}")

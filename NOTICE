@@ -3,6 +3,74 @@ Copyright 2026 Secured Cyber Solutions Ltd
 
 This product is licensed under the Apache License, Version 2.0.
 
-This product can use data from MITRE ATT&CK(R), (c) The MITRE Corporation, downloaded at setup time and used
-under the ATT&CK Terms of Use (https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
-ATT&CK data is not redistributed in this repository.
+The training-data register is docs/audits/dataset_sources.json. docs/data-sources.md is generated
+from that file. Base-weight names are not recorded in this repository.
+
+MITRE ATT&CK
+------------
+MITRE ATT&CK data is downloaded at setup time and is not redistributed in this repository.
+It is used under the ATT&CK Terms of Use:
+https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+
+The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use
+ATT&CK for research, development, and commercial purposes. Any copy you make for such purposes
+is authorized provided that you reproduce MITRE's copyright designation and this license in any
+such copy.
+
+(c) 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of
+The MITRE Corporation.
+
+Training may use a technique ID, its name, and a short rationale. Do not train on long verbatim
+technique text.
+
+Sigma rules
+-----------
+SigmaHQ rules, if used, are under the Detection Rule License 1.1:
+https://github.com/SigmaHQ/Detection-Rule-License/blob/main/LICENSE.Detection.Rules.md
+
+For each rule used, keep the author, a link to the rule, and the DRL notice. The rule checkout
+is not committed here.
+
+LANL cyber1
+-----------
+Comprehensive, Multi-Source Cyber-Security Events, Alexander D. Kent, Los Alamos National
+Laboratory, 2015, doi:10.17021/1179829.
+https://csr.lanl.gov/data/cyber1/
+
+The download page shows a CC0 1.0 mark (https://i.creativecommons.org/p/zero/1.0/) and this
+dedication: "To the extent possible under law, Los Alamos National Laboratory has waived all
+copyright and related or neighboring rights to Comprehensive, Multi-Source Cyber-Security Events.
+This work is published from: United States." Public release LA-UR-15-23810. The files are not
+in this repository. Cite Kent 2015 when the corpus is described.
+
+UNSW-NB15
+---------
+https://research.unsw.edu.au/projects/unsw-nb15-dataset
+Written permission from authors, held by owner, 30 Nov 2026 (Dr Nour Moustafa).
+Cite Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A
+Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al.,
+Data Analytics and Decision Support for Cybersecurity, Springer, 2017; Sarhan, Layeghy, Moustafa,
+and Portmann, BDTA/WiCON 2020.
+
+CIC-IDS2017
+-----------
+https://www.unb.ca/cic/datasets/ids-2017.html
+Cite Sharafaldin, Lashkari, and Ghorbani, ICISSP, 2018.
+
+CSE-CIC-IDS2018
+---------------
+https://www.unb.ca/cic/datasets/ids-2018.html
+https://registry.opendata.aws/cse-cic-ids2018/
+Cite the dataset and Sharafaldin, Lashkari, and Ghorbani, ICISSP, 2018.
+
+NSL-KDD
+-------
+https://www.unb.ca/cic/datasets/nsl.html
+Cite Tavallaee, Bagheri, Lu, and Ghorbani, A Detailed Analysis of the KDD CUP 99 Data Set,
+IEEE CISDA, 2009. Credit the KDD Cup 99 data set.
+
+Not for training
+----------------
+Customer or live SIEM telemetry is excluded until a GDPR data-protection impact assessment is
+complete. Malware-analysis eval items ma-01 through ma-06 are eval-only. Their provenance is
+unknown.

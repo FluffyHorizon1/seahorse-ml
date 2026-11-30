@@ -2,7 +2,7 @@
 
 `finetune/v3/audit_leakage.py` checks local JSONL before a training run. It is offline: no download, no model API, no paid service. CI runs it on synthetic fixtures only. Real LANL files stay out of git and out of GitHub Actions.
 
-`prep_v3.py` (issue #23) should import `audit` from this module and `v3_guard` for the sha256-pinned exclusion lists. This module does not prepare data. Dataset licences are not listed here.
+`prep_v3.py` (issue #23) should import `audit` from this module. Pass `--exclusions` so the sha256-pinned DO_NOT_TRAIN lists are checked. Without that flag the report sets `do_not_train_checked` to false and `ok` to false. Allowed training sources come from `docs/audits/dataset_sources.json`. This module does not prepare data.
 
 ```bash
 python finetune/v3/audit_leakage.py --train train.jsonl --val val.jsonl --heldout heldout.jsonl --out report.json
