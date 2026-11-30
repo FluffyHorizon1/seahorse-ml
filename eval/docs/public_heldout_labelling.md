@@ -53,6 +53,7 @@ on that row is not `benign`.
 ## Columns
 
 `labels.jsonl` is the gold record: `id`, `verdict`, `severity`, `attack_techniques`, `injection`,
-`evidence_rule`, `rationale`, `group`, `capture_day`. `gold_sheet.jsonl` is the same judgements in the
-harness sheet (`label_class`, `technique_ids`, `labeller`, `date`). `labeller` is `triton-qa` and `date` is
-`2026-11-30` because the labels come from these rules, not from a later review of live alerts.
+`evidence_rule`, `rationale`, `group`, `capture_day`, `labeller`. `gold_sheet.jsonl` is the same judgements in the
+harness sheet (`label_class`, `technique_ids`, `labeller`, `date`). `labeller` is
+`bc-df8e05b0 (AI-drafted, pending human/QA review)` and `date` is `2026-11-30`. These labels were drafted
+by that agent and are pending human/QA review. They are not a Triton QA sign-off.

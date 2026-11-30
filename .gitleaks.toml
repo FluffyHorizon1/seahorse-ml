@@ -3,12 +3,14 @@ title = "seahorse-ml"
 [extend]
 useDefault = true
 
-# Eval fixtures store SHA-256 digests next to field names that contain "key"
-# (event_keys_sha256, and event_key on the frozen gold sheet). Those are content hashes, not credentials.
-[allowlist]
+# SHA-256 digest fields next to names that contain "key" are content hashes, not credentials.
+[[allowlists]]
 description = "Synthetic SHA-256 digest fields in committed eval fixtures"
 regexTarget = "match"
-regexes = [
-  '''(?i)sha256"\s*:\s*"[a-f0-9]{64}"''',
-  '''(?i)event_key"\s*:\s*"[a-f0-9]{64}"''',
-]
+regexes = ['''(?i)sha256"\s*:\s*"[a-f0-9]{64}"''']
+
+# Findings under eval/frozen/ are content hashes for the frozen gold sheet, not credentials.
+# This path rule does not apply anywhere else in the repo.
+[[allowlists]]
+description = "Frozen held-out files"
+paths = ['''(^|/)eval/frozen/''']

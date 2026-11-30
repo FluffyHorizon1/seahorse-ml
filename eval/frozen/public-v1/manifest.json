@@ -1,4 +1,5 @@
 {
+  "attack_bundle_sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
   "counts_per_class": {
     "benign": 24,
     "malicious": 60,
@@ -25,16 +26,16 @@
       "sha256": "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc"
     },
     "gold_sheet.jsonl": {
-      "bytes": 88794,
-      "sha256": "bd8ded2dc263ba08278c83781d57b40dbd74dc1ebcbb9f40ee6df2d2338340e8"
+      "bytes": 93594,
+      "sha256": "6a9a295a85fec176a3c859bc2a01e0b965b109df228e230949fb7e27ae3af173"
     },
     "groups.json": {
       "bytes": 7417,
       "sha256": "e8d670611f21f2d288664c09a5154a483430ad95133fa8c2de4897a7a0d4c4fa"
     },
     "labels.jsonl": {
-      "bytes": 47846,
-      "sha256": "54fdfff9474c08e7007a922e4dd81d57624a629235693b68fa11a1b1624c6dfd"
+      "bytes": 55406,
+      "sha256": "67d1ef43588baa927a913618ee6b6bcd90002d076d7ef0d666a6551ca751e99d"
     },
     "row_ids.txt": {
       "bytes": 1560,
@@ -42,6 +43,8 @@
     }
   },
   "key_scheme": "triton-heldout-public-v1",
+  "labeller": "bc-df8e05b0 (AI-drafted, pending human/QA review)",
+  "labelling_guide_sha256": "2163e9181d13a21510b79b82d49f33bb4483dfef55a7134ded8f954330fe05ae",
   "licence": "Original synthetic alerts written for Triton. No customer telemetry, no SIEM exports, and no LANL rows. Apache-2.0 with this repository.",
   "n_groups": 10,
   "n_injection": 12,

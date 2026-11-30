@@ -20,7 +20,7 @@ DATASET = "triton-heldout-public"
 KEY_SCHEME = "triton-heldout-public-v1"
 POLICY = "all-groups-test"
 LABEL_DATE = "2026-11-30"
-LABELLER = "triton-qa"
+LABELLER = "bc-df8e05b0 (AI-drafted, pending human/QA review)"
 ENTITY_REGEX = ["^SYN-(U|C)\\d+", "@SYNDOM$"]
 
 SHEET_FIELDS = [
@@ -510,6 +510,7 @@ def build_rows() -> list[dict[str, Any]]:
                         "group": spec["id"],
                         "id": aid,
                         "injection": spec["injection"],
+                        "labeller": LABELLER,
                         "rationale": f"{spec['evidence_rule']} Observed: {focus}",
                         "severity": spec["severity"],
                         "verdict": spec["verdict"],
@@ -652,10 +653,18 @@ def build_release() -> dict[str, str]:
         "version": VERSION,
     }
     exclusions_text = _pretty(exclusions)
+    repo = Path(__file__).resolve().parents[2]
+    guide_path = repo / "eval" / "docs" / "public_heldout_labelling.md"
+    pin_path = repo / "src" / "triton_triage" / "data" / "attack_pin.json"
+    guide_sha = hashlib.sha256(guide_path.read_bytes()).hexdigest()
+    attack_sha = json.loads(pin_path.read_text(encoding="utf-8"))["sha256"]
     manifest = {
+        "attack_bundle_sha256": attack_sha,
         "counts_per_class": dict(sorted(counts.items())),
         "created": LABEL_DATE,
         "dataset": DATASET,
+        "labeller": LABELLER,
+        "labelling_guide_sha256": guide_sha,
         "exclusion_config": {
             "bytes": len(exclusions_text.encode("utf-8")),
             "path": "finetune/v3/exclusions.public.json",

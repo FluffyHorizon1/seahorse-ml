@@ -99,10 +99,11 @@ ruff check . && ruff format --check . && pytest
 ## Evaluation
 
 `eval/frozen/public-v1/` is a frozen synthetic held-out set: 120 labelled alerts, split by technique family
-and capture day, with a sha256 manifest. `finetune/v3/exclusions.public.json` makes the v3 leakage guard
-reject those row ids and alert-body hashes in train and val. The labelling rules are in
-`eval/docs/public_heldout_labelling.md`. LANL events are not in this set. The LANL v3 held-out definition
-(time cut, host C22409, and the checksum of the gitignored key list) is `eval/frozen/lanl-cyber1-v3.json`.
+and capture day, with a sha256 manifest. The labels are AI-drafted by `bc-df8e05b0` and pending human/QA
+review. `finetune/v3/exclusions.public.json` makes the v3 leakage guard reject those row ids and alert-body
+hashes in train and val. The labelling rules are in `eval/docs/public_heldout_labelling.md`. LANL events are
+not in this set. The LANL v3 definition (test is t >= 1078024; C22409 before that cut is dropped, not labelled
+test; checksum of the gitignored key list) is `eval/frozen/lanl-cyber1-v3.json`.
 
 The harness itself is documented in `eval/README.md`.
 

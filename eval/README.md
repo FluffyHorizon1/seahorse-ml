@@ -38,12 +38,14 @@ EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out o
 
 `frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,
 benign, and prompt injection). The split unit is the group (technique family and capture day); every group is
-`test`. `manifest.json` records the sha256 of each file. `finetune/v3/exclusions.public.json` is what the v3
-leakage guard loads so those ids and alert-body hashes cannot enter train or val. Labelling rules:
-`docs/public_heldout_labelling.md`.
+`test`. `manifest.json` records each file's sha256, the pinned ATT&CK bundle sha256, and the labelling-guide
+sha256. Labels are credited to `bc-df8e05b0 (AI-drafted, pending human/QA review)`, not to Triton QA.
+`finetune/v3/exclusions.public.json` is what the v3 leakage guard loads so those ids and alert-body hashes
+cannot enter train or val. Labelling rules: `docs/public_heldout_labelling.md`.
 
-`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (t >= 1078024, host C22409, 315 keys, sha256
-`875e7ccc…`). The key file stays gitignored. Nothing in `frozen/public-v1/` is LANL data.
+`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (test is t >= 1078024; C22409 before that cut is
+dropped rather than labelled test; 315 keys, sha256 `875e7ccc…`). The key file stays gitignored. Nothing in
+`frozen/public-v1/` is LANL data.
 
 ## Not in git
 

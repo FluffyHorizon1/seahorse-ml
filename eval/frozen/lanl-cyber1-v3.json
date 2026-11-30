@@ -8,7 +8,7 @@
   "licence": "LANL cyber1 is distributed under a CC0-style waiver (LA-UR-15-23810). The key list is derived from that data and is not committed.",
   "n_keys": 315,
   "note": "The key file is gitignored. When it is present, lanl_heldout_status checks keys_sha256 and n_keys. Do not commit the keys.",
-  "policy": "test is t >= time_cut_t, or either computer is held_out_host. Those rows are never train or val. The gaps between train_end, val_start, val_end and time_cut_t are buffers.",
+  "policy": "test is only t >= time_cut_t. A row whose src or dst is held_out_host and whose t is below time_cut_t is dropped: lanl_split returns None, so it is not train, val, or test. Those dropped rows are still never training data. The gaps between train_end, val_start, val_end and time_cut_t are buffers.",
   "schema": "triton-heldout-manifest/v1",
   "split_unit": "time-and-host",
   "time_cut_t": 1078024,

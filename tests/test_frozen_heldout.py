@@ -1,5 +1,6 @@
 """The frozen public held-out set is checksummed and rejected from train/val. No network, no LANL rows."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -29,6 +30,11 @@ def _jsonl(name):
 def test_manifest_matches_bytes_and_policy():
     man = verify_manifest(ROOT)
     assert man["n_rows"] >= 100
+    assert man["labeller"] == "bc-df8e05b0 (AI-drafted, pending human/QA review)"
+    pin = json.loads((ROOT / "src/triton_triage/data/attack_pin.json").read_text(encoding="utf-8"))
+    guide = (ROOT / "eval/docs/public_heldout_labelling.md").read_bytes()
+    assert man["attack_bundle_sha256"] == pin["sha256"]
+    assert man["labelling_guide_sha256"] == hashlib.sha256(guide).hexdigest()
     assert man["n_injection"] >= 1
     assert set(man["counts_per_class"]) == {"malicious", "suspicious", "benign"}
     assert sum(man["counts_per_class"].values()) == man["n_rows"]
