@@ -440,12 +440,12 @@ def test_lanl_gap_boundaries(tmp_path, split, t, ok_window):
     assert window_hit is (not ok_window)
 
 
-def test_unsw_nb15_is_approved_for_training(tmp_path):
+def test_unsw_nb15_is_excluded_until_written_evidence(tmp_path):
     mod = load()
     train = row("u", "benign", {"note": "flow"}, meta={"source": "unsw-nb15"})
     report = run(mod, {"train": [train], "heldout": [row("h", "benign", {"note": "other"})]}, write_excl(tmp_path))
-    assert report["ok"] is True, report["hard"]
-    assert not any("denied source" in h for h in report["hard"])
+    assert report["ok"] is False
+    assert any("denied source" in h and "unsw-nb15" in h for h in report["hard"])
 
 
 def test_non_integer_time_is_a_finding(tmp_path):

@@ -132,16 +132,16 @@
       "id": "unsw-nb15",
       "aliases": [],
       "name": "UNSW-NB15",
-      "status": "in-use",
-      "licence": "copyright, commercial use by written permission",
+      "status": "watchlist",
+      "licence": "copyright, commercial use only with written author permission",
       "licence_url": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
       "origin_url": "https://research.unsw.edu.au/projects/unsw-nb15-dataset",
       "version": "unsw-nb15",
-      "sha256": "n/a: dataset files are not in this repository",
-      "permission": "written permission from authors, held by owner, 30 Nov 2026",
-      "fine_tune": "allow",
-      "verdict": "ok",
-      "attribution": "Written permission from the authors (Dr Nour Moustafa), held by the owner, 30 Nov 2026. Cite Moustafa and Slay, UNSW-NB15: a comprehensive data set for network intrusion detection systems, MilCIS, IEEE, 2015; Moustafa and Slay, The evaluation of Network Anomaly Detection Systems: Statistical analysis of the UNSW-NB15 dataset and the comparison with the KDD99 dataset, Information Security Journal: A Global Perspective, 2016; Moustafa et al., Novel geometric area analysis technique for anomaly detection using trapezoidal area estimation on large-scale networks, IEEE Transactions on Big Data, 2017; Moustafa et al., Big data analytics for intrusion detection system: statistical decision-making using finite dirichlet mixture models, in Data Analytics and Decision Support for Cybersecurity, Springer, 2017; Sarhan, Layeghy, Moustafa, and Portmann, NetFlow Datasets for Machine Learning-Based Network Intrusion Detection Systems, BDTA/WiCON 2020."
+      "sha256": "n/a: excluded until written evidence is filed",
+      "permission": "owner reports author permission; excluded until Legal files written evidence",
+      "fine_tune": "deny",
+      "verdict": "exclude",
+      "attribution": "Owner reports author permission; excluded until Legal files written evidence. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020."
     },
     {
       "id": "cic-ids2017",

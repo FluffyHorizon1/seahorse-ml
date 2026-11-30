@@ -375,7 +375,7 @@ def _within_pairs(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 
 def load_register(path: str | Path) -> dict:
-    """The one licence register is docs/data-sources.md from #29. A ```json block or a .json file."""
+    """Load the licence register. The source of truth is docs/audits/dataset_sources.json."""
     file = Path(path)
     text = file.read_text(encoding="utf-8")
     if file.suffix == ".json":
@@ -405,8 +405,20 @@ def register_errors(reg: dict) -> list[str]:
         url = str(src.get("origin_url") or "")
         if url and not url.startswith(("https://", "http://")):
             bad.append(f"licence record {sid} origin_url is not a URL")
-        if src.get("fine_tune") not in {"allow", "deny", "review"}:
+        tune, verdict = src.get("fine_tune"), src.get("verdict")
+        if tune not in {"allow", "deny", "review"}:
             bad.append(f"licence record {sid} fine_tune must be allow, deny, or review")
+        if verdict == "exclude" and tune != "deny":
+            bad.append(f"licence record {sid} verdict exclude requires fine_tune deny")
+        if verdict == "ok" and tune not in {"allow", "review"}:
+            bad.append(f"licence record {sid} verdict ok requires fine_tune allow or review")
+        if tune == "allow":
+            for key in ("licence", "licence_url", "attribution"):
+                if not str(src.get(key) or "").strip():
+                    bad.append(f"licence record {sid} missing {key}")
+            licence_url = str(src.get("licence_url") or "")
+            if licence_url and not licence_url.startswith(("https://", "http://")):
+                bad.append(f"licence record {sid} licence_url is not a URL")
     return bad
 
 
