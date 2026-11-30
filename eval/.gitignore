@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Generated runs, datasets, catalogs, and held-out artifacts. Never commit these.
+data/
+results/
+heldout/
+synthgen/out/
+pilot/raw/
+pilot/bundle/
+*.gz
+
+# Local synthetic LANL trees produced by make_fixture (tests build these under tmp).
+fixtures/lanl_synthetic/

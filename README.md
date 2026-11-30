@@ -26,8 +26,8 @@ Early development (v0.1). Interfaces may change.
 
 ## Quick start
 
-Requires Python 3.10+ and a local model server that speaks either the local model runtime's chat API (`/api/chat`) or the
-standard chat-completions API (`/v1/chat/completions`). The model is configuration: use any local model you have
+Requires Python 3.10+ and a local model server that speaks either the local model runtime's chat API (`/api/chat`) or a
+compatible chat API (`/v1/chat/completions`). The model is configuration: use any local model you have
 evaluated for this task.
 
 ```bash
@@ -40,9 +40,9 @@ triton-triage triage examples/alerts/shadow-copy-deletion.json \
 ```
 
 Configuration can also be set through environment variables: `TRITON_BASE_URL`, `TRITON_MODEL`,
-`TRITON_PROTOCOL` (`ollama` for the local model runtime's `/api/chat` API, or `openai` for the standard
-chat-completions API), `TRITON_THINK`, `TRITON_ATTACK_INDEX` and, if a gateway in front of the
-server needs it, `TRITON_API_KEY`.
+`TRITON_PROTOCOL` (local model runtime chat API at `/api/chat`, or the compatible chat API at
+`/v1/chat/completions`; values are listed by `triton-triage triage --help`), `TRITON_THINK`,
+`TRITON_ATTACK_INDEX` and, if a gateway in front of the server needs it, `TRITON_API_KEY`.
 
 Other commands:
 
@@ -81,7 +81,8 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `src/triton_triage/data/triage-v1.schema.json` | Triage result JSON Schema |
 | `src/triton_triage/data/system_prompt.txt` | System prompt |
 | `src/triton_triage/attack.py` | ATT&CK index, retrieval (BM25) and ID validation |
-| `src/triton_triage/client.py` | Generic local model client (local model runtime or standard chat-completions API) |
+| `src/triton_triage/client.py` | Generic local model client (local model runtime or compatible chat API) |
+| `eval/` | QA evaluation harness (CPU-only tests; datasets stay out of git) |
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `examples/alerts/` | Generic example alerts |
 | `docs/architecture.md` | How Triton fits with the SIEM |

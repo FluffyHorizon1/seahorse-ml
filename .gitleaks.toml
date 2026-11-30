@@ -1,0 +1,11 @@
+title = "seahorse-ml"
+
+[extend]
+useDefault = true
+
+# Eval fixtures store SHA-256 digests next to field names that contain "key"
+# (for example event_keys_sha256). Those are content hashes, not credentials.
+[allowlist]
+description = "Synthetic SHA-256 digest fields in committed eval fixtures"
+regexTarget = "match"
+regexes = ['''(?i)sha256"\s*:\s*"[a-f0-9]{64}"''']

@@ -31,3 +31,66 @@ jobs:
         run: |
           triton-triage build-index --stix tests/fixtures/mini-attack.json --out /tmp/idx.json
           triton-triage validate-ids --attack-index /tmp/idx.json T1086 T1064
+
+  eval:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e '.[dev,sigma]'
+      - run: pip install -e 'eval/[dev]'
+      - run: ruff check eval
+      - run: ruff format --check eval
+      - name: pip-audit
+        run: pip install pip-audit && pip-audit
+      - name: gitleaks
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks detect --source . --redact --no-banner --exit-code 1
+      - name: no large files
+        run: |
+          python - << 'PY'
+          import os
+          limit = 500 * 1024
+          bad = []
+          for root, dirs, files in os.walk("."):
+              dirs[:] = [d for d in dirs if d != ".git"]
+              for name in files:
+                  path = os.path.join(root, name)
+                  if os.path.islink(path):
+                      continue
+                  size = os.path.getsize(path)
+                  if size > limit:
+                      bad.append(f"{size} {path}")
+          if bad:
+              print("files over 500KB:")
+              print("\n".join(bad))
+              raise SystemExit(1)
+          PY
+      - name: pytest (no network)
+        working-directory: eval
+        # Hosted runners reject unprivileged user namespaces, so `unshare -n -r`
+        # fails writing uid_map before pytest starts. A root network namespace
+        # needs no uid map and has no outbound interfaces.
+        run: sudo unshare -n "$(command -v python)" -m pytest -q
+      - name: validate fixture eval_summary.json
+        run: |
+          python - << 'PY'
+          import json
+          from pathlib import Path
+          import jsonschema
+          schema_path = Path("eval/schemas/eval_summary.v1.schema.json")
+          fixture_path = Path("eval/examples/eval_summary.example.json")
+          schema = json.loads(schema_path.read_text(encoding="utf-8"))
+          fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+          jsonschema.Draft202012Validator.check_schema(schema)
+          jsonschema.Draft202012Validator(schema).validate(fixture)
+          print(f"validated {fixture_path} against {schema_path}")
+          PY

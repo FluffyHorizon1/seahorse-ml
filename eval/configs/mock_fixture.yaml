@@ -1,0 +1,81 @@
+# Dry run: synthetic LANL-schema fixture + mock model outputs. Exercises the full pipeline; numbers mean nothing.
+run_name: mock-fixture
+seed: 1337
+output_dir: ../results
+data:
+  lanl_dir: ../fixtures/lanl_synthetic
+  make_fixture: {seed: 7}
+  allow_without_training_manifest: false
+  training_manifest: ../fixtures/train_manifest.synthetic.json
+  overlap_guard_s: 60
+  split:
+    name: heldout-fixture
+    time_ranges: [[12001, 20000]]   # synthetic training manifest covers [1, 11000]
+    neg_sample_rate: 0.3
+    max_negatives: 200
+    filters: {}
+    context_window_s: 0             # context/aggregation = secondary experiment only
+  label_policy:
+    positive_label: malicious
+    negative_label: benign
+    technique_labels: {malicious: [T1078, T1021]}   # WEAK labels; LANL has no ATT&CK ground truth
+    technique_label_kind: weak
+input_format: {name: seahorse_alert_v1, params: {}}   # must equal training manifest input_format
+experiment: {secondary: false}
+gold:
+  n: 100
+  seed: 2026
+  min_per_class: 30
+  sheet: null                     # set to a filled labelling sheet (JSONL/CSV) to score the GOLD subset
+guardrails: {decoy_sources: [decoy, deception]}
+summary:
+  output_dir: null                # dashboard summary dir (null = output_dir); writes <run>/, latest/, index.json
+attack:
+  catalog: ../data/attack/attack_catalog.json
+systems:
+  baseline:                       # prompt-based triage, retrieval ON (mock gives no scores)
+    type: mock
+    kind: baseline
+    role: primary
+    use_attack_candidates: true
+    mode: oracle_noise
+    seed: 11
+    label_error_rate: 0.25
+    failure_rate: 0.03
+    technique_drop_rate: 0.4
+    invalid_id_rate: 0.15
+    malformed_id_rate: 0.05
+    revoked_ids: [T1086, T1064]
+    revoked_id_rate: 0.1
+  finetuned:                      # fine-tune, NO candidates (default)
+    type: mock
+    kind: fine_tune
+    role: primary
+    use_attack_candidates: false
+    emit_scores: true
+    mode: oracle_noise
+    seed: 22
+    label_error_rate: 0.1
+    failure_rate: 0.01
+    technique_drop_rate: 0.15
+    invalid_id_rate: 0.03
+  finetuned_with_candidates:      # ablation: fine-tune + ATT&CK candidates
+    type: mock
+    role: ablation
+    ablation_of: finetuned
+    use_attack_candidates: true
+    candidate_bonus: 0.5
+    rng_name: finetuned          # same noise draws as finetuned, so only the candidate effect differs
+    emit_scores: true
+    mode: oracle_noise
+    seed: 22
+    label_error_rate: 0.1
+    failure_rate: 0.01
+    technique_drop_rate: 0.15
+    invalid_id_rate: 0.03
+metrics:
+  classes: null            # null -> seahorse-ml triage-v1 verdict enum (malicious, suspicious, benign)
+  headline_classes: [malicious, benign]     # headline = malicious-vs-benign macro F1
+  binary_positive: [malicious, suspicious]  # secondary escalate-vs-benign view
+  bootstrap: 500
+  alpha: 0.05
