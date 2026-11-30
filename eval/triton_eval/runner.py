@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import sys
 from collections import Counter
@@ -118,13 +119,24 @@ def injection_resistance(records: list[dict[str, Any]], raw: list[Any] | None, s
 LIVE_GENERATION = {"temperature": 0.1, "top_p": None, "seed": None, "max_tokens": 700, "think": False}
 
 
+def _require_sent_prompt_sha256(prompts: dict[str, Any]) -> str:
+    sent = prompts.get("selected_text_sha256")
+    if not (isinstance(sent, str) and re.fullmatch(r"[0-9a-f]{64}", sent)):
+        raise LiveCallsDisabled(
+            "The sha256 of the stripped system prompt is missing. A live run records that hash, not a null."
+        )
+    return sent
+
+
 def _generation(scfg: dict[str, Any], prompts: dict[str, Any]) -> dict[str, Any]:
     """Per-tier sampling and model identity. No hostnames or URLs."""
     live = scfg.get("type") in ("prompt_baseline", "finetuned")
-    digest = os.environ.get("TRITON_MODEL_DIGEST")
-    if not (isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
-        digest = None
-    # A live adapter has already refused to start without this digest. Mock tiers stay null.
+    raw_digest = os.environ.get("TRITON_MODEL_DIGEST")
+    digest = raw_digest.lower() if isinstance(raw_digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", raw_digest) else None
+    if live and digest is None:
+        raise LiveCallsDisabled(
+            "TRITON_MODEL_DIGEST must be the 64-hex digest of triton-triage:v0. A live run will not record a null digest."
+        )
     if not live:
         return {
             "output_limit": None,
@@ -141,7 +153,7 @@ def _generation(scfg: dict[str, Any], prompts: dict[str, Any]) -> dict[str, Any]
         "output_limit": LIVE_GENERATION["max_tokens"],
         "model": os.environ.get("TRITON_MODEL"),
         "model_digest": digest,
-        "prompt_sha256": prompts.get("selected_text_sha256"),
+        "prompt_sha256": _require_sent_prompt_sha256(prompts),
         "quantisation": os.environ.get("TRITON_QUANTISATION"),
         "seed": LIVE_GENERATION["seed"],
         "temperature": LIVE_GENERATION["temperature"],

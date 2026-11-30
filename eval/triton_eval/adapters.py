@@ -258,11 +258,11 @@ class TritonEndpointAdapter(Adapter):
 
     @staticmethod
     def _require_digest(value: str | None) -> str:
-        if not (isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)):
+        if not (isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value)):
             raise LiveCallsDisabled(
                 "TRITON_MODEL_DIGEST must be the 64-hex digest of triton-triage:v0. A live run will not start without it."
             )
-        return value
+        return value.lower()
 
     def describe(self) -> dict[str, Any]:  # never includes secrets
         return {
