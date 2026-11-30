@@ -1,0 +1,296 @@
+"""Audit v3 rows prepared by prep_v3.
+
+source-id: lanl-cyber1
+
+Calls audit_leakage.audit for split, host, label, and near-duplicate findings, then
+v3_guard.load_exclusions(..., root=repo) and v3_guard.hard_fail_checks. The LANL key-list
+hash and count are read from eval/frozen/lanl-cyber1-v3.json into a gitignored local
+config. They are not copied into exclusions.public.json. The report is counts, hashes,
+and pass/fail.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def _load(name: str):
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"v3_{name}", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+G = _load("v3_guard")
+leakage = _load("audit_leakage")
+prep = _load("prep_v3")
+
+_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+def _rows(path: Path) -> list[dict] | None:
+    if not path.is_file():
+        return None
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def exclusion_paths(repo: Path, local_cfg: Path) -> tuple[list[Path], dict]:
+    """Configs audit_v3 passes to load_exclusions.
+
+    The LANL list is the gitignored local config, and only when the key file named by
+    eval/frozen/lanl-cyber1-v3.json is on disk. exclusions.public.json is included when
+    that file is in the tree. With neither file, a lists-empty config is still loaded so
+    the check runs and fails closed on time, host, and entity rules.
+    """
+    pin = prep.read_pin(repo)
+    rel = str(pin["keys_relpath"]).replace("\\", "/")
+    present = (repo / rel).is_file()
+    paths: list[Path] = []
+    public = repo / prep.PUBLIC_REL
+    if public.is_file():
+        paths.append(public)
+    if present and local_cfg.is_file():
+        paths.append(local_cfg)
+    if not paths:
+        empty = local_cfg.parent / "exclusions.checked.local.json"
+        prep.write_local_config(empty, [])
+        paths.append(empty)
+    return paths, {"n_keys": pin["n_keys"], "present": present}
+
+
+def exclusion_lists(repo: Path, local_cfg: Path):
+    """Call v3_guard.load_exclusions(..., root=repo) for every config this audit checks."""
+    paths, info = exclusion_paths(repo, local_cfg)
+    lists: list = []
+    ent = G.entity_regex()
+    for path in paths:
+        more, ent, _cfg = G.load_exclusions(path, root=repo)
+        lists.extend(more)
+    return lists, ent, info, paths
+
+
+def _local_matches_pin(repo: Path, local_cfg: Path) -> bool:
+    if not local_cfg.is_file():
+        return False
+    pin = prep.read_pin(repo)
+    wanted = prep.lanl_list_entry(pin)
+    doc = json.loads(local_cfg.read_text(encoding="utf-8"))
+    found = [item for item in doc.get("lists", []) if item.get("name") == wanted["name"]]
+    if len(found) != 1:
+        return False
+    got = found[0]
+    return (
+        got.get("sha256") == wanted["sha256"]
+        and got.get("n_keys") == wanted["n_keys"]
+        and str(got.get("path", "")).replace("\\", "/") == wanted["path"]
+        and got.get("kind") == wanted["kind"]
+    )
+
+
+def _hex_list(obj) -> bool:
+    if isinstance(obj, list):
+        if any(isinstance(item, str) and _HEX.fullmatch(item) for item in obj):
+            return True
+        return any(_hex_list(item) for item in obj)
+    if isinstance(obj, dict):
+        return any(_hex_list(value) for value in obj.values())
+    return False
+
+
+def _absolute(obj) -> bool:
+    if isinstance(obj, str) and (obj.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:[\\/]", obj)):
+        return True
+    if isinstance(obj, dict):
+        return any(_absolute(value) for value in obj.values())
+    if isinstance(obj, list):
+        return any(_absolute(value) for value in obj)
+    return False
+
+
+def _near_pairs(rows: list[dict]) -> tuple[int, int]:
+    bodies = [body for row in rows for body in leakage._commands(row)]
+    pairs = 0
+    for index, left in enumerate(bodies):
+        left_sh = G.shingles(left)
+        for right in bodies[index + 1 :]:
+            if left == right:
+                pairs += 1
+                continue
+            right_sh = G.shingles(right)
+            jac = len(left_sh & right_sh) / len(left_sh | right_sh)
+            if jac >= G.ND_THRESHOLD:
+                pairs += 1
+    return len(bodies), pairs
+
+
+def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inputs: dict, repo: Path) -> list[str]:
+    problems = []
+    if man.get("time_ranges") != prep.policy_ranges():
+        problems.append("time-ranges")
+    if man.get("licence") != prep.LICENCE or man.get("dataset") != prep.DATASET_ID:
+        problems.append("licence")
+    if man.get("input_format", {}).get("name") != prep.INPUT_FORMAT:
+        problems.append("input-format")
+    if _hex_list(man) or _absolute(man):
+        problems.append("manifest-shape")
+    for name in ("auth", "redteam"):
+        recorded = man.get("sources", {}).get(name, {}).get("sha256")
+        if recorded != G.sha256_file(inputs[name]):
+            problems.append(f"{name}-sha")
+    if man.get("local_exclusion_sha256") != G.sha256_file(out / prep.LOCAL_NAME):
+        problems.append("local-config-sha")
+    public = repo / prep.PUBLIC_REL
+    expect_public = G.sha256_file(public) if public.is_file() else None
+    if man.get("public_exclusion_sha256") != expect_public:
+        problems.append("public-config-sha")
+    for split, rows in groups.items():
+        info = man.get("splits", {}).get(split, {})
+        if info.get("time_ranges") != prep.policy_ranges()[split]:
+            problems.append("time-ranges")
+        counts = {label: 0 for label in ("malicious", "suspicious", "benign")}
+        for row in rows:
+            counts[row["gold"]["verdict"]] += 1
+        if info.get("row_counts") != counts:
+            problems.append("row-counts")
+        for suffix, expect in (
+            ("body_sha256", [prep.guard_body_hash(row["alert"]) for row in rows]),
+            ("event_keys", [row["meta"]["auth_key"] for row in rows]),
+            ("raw_line_sha256", [row["meta"]["raw_line_sha256"] for row in rows]),
+            ("v3ids", [row["id"] for row in rows]),
+        ):
+            file_key = "row_ids_file" if suffix == "v3ids" else f"{suffix}_file"
+            sha_key = "row_ids_sha256" if suffix == "v3ids" else f"{suffix}_sha256"
+            sidecar = out / info[file_key]
+            lines = sidecar.read_text(encoding="utf-8").splitlines()
+            if lines != expect or G.sha256_file(sidecar) != info.get(sha_key):
+                problems.append(suffix)
+    return problems
+
+
+def audit_dir(out, repo=None) -> dict:
+    out = Path(out)
+    repo = Path(repo) if repo else prep.repo_root()
+    report: dict = {"ok": False, "checks": {}, "counts": {}, "hashes": {}, "time_ranges": {}}
+    failures: list[str] = []
+    try:
+        train, val = _rows(out / "train.jsonl"), _rows(out / "val.jsonl")
+        held = _rows(out / "heldout.jsonl")
+        if train is None or val is None or held is None:
+            report["checks"]["rows"] = {"ok": False, "n_heldout": 0, "n_train": 0, "n_val": 0}
+        else:
+            groups = {"train": train, "val": val}
+            labelled = train + val + held
+            report["counts"] = {
+                "benign": sum(row["gold"]["verdict"] == "benign" for row in labelled),
+                "heldout": len(held),
+                "malicious": sum(row["gold"]["verdict"] == "malicious" for row in labelled),
+                "suspicious": sum(row["gold"]["verdict"] == "suspicious" for row in labelled),
+                "train": len(train),
+                "val": len(val),
+            }
+            local = out / prep.LOCAL_NAME
+            try:
+                lists, ent, info, paths = exclusion_lists(repo, local)
+                report["checks"]["exclusions"] = {"n_keys": info["n_keys"], "ok": True, "present": info["present"]}
+            except (OSError, ValueError, prep.PrepError):
+                lists, ent, paths = [], G.entity_regex(), []
+                report["checks"]["exclusions"] = {"n_keys": 0, "ok": False, "present": False}
+            # norm_cmd strips digits, so rendered LANL auth alerts compare as one template.
+            # Pass body hashes and event keys. Exact overlap still fails. Text near-dup would flag every pair.
+            held_hashes = {prep.guard_body_hash(row["alert"]) for row in held}
+            for row in held:
+                meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+                for name in ("auth_key", "redteam_key"):
+                    key = meta.get(name)
+                    if isinstance(key, str):
+                        held_hashes.add(key)
+            leak = leakage.audit(
+                {"heldout": [], "train": train, "val": val},
+                exclusions=paths or None,
+                exclusion_root=repo,
+                heldout_hashes=held_hashes or None,
+            )
+            report["checks"]["leakage"] = {
+                "do_not_train_checked": bool(leak.get("do_not_train_checked")),
+                "n_hard": len(leak["hard"]),
+                "n_warnings": len(leak["warnings"]),
+                "ok": bool(leak["ok"]),
+            }
+            failures.extend(leak["hard"])
+            n_items, n_pairs = _near_pairs(train + val)
+            report["checks"]["near_duplicate"] = {"n_items": n_items, "n_pairs": n_pairs, "ok": n_pairs == 0}
+            report["checks"]["local_config"] = {"ok": _local_matches_pin(repo, local)}
+            guard_fails = G.hard_fail_checks(groups, lists, ent)
+            report["checks"]["v3_guard"] = {"n_failures": len(guard_fails), "ok": not guard_fails}
+            failures.extend(guard_fails)
+            bad_licence = sum(row.get("licence") != prep.LICENCE for row in labelled)
+            report["checks"]["licence"] = {"n_bad": bad_licence, "n_rows": len(labelled), "ok": bad_licence == 0}
+            bad_meta = sum(
+                not isinstance(row.get("meta"), dict)
+                or row["meta"].get("source") != prep.DATASET_ID
+                or not isinstance(row["meta"].get("t"), int)
+                or isinstance(row["meta"].get("t"), bool)
+                for row in labelled
+            )
+            report["checks"]["meta"] = {"n_bad": bad_meta, "ok": bad_meta == 0}
+            inputs_path = out / "inputs.local.json"
+            man_path = out / "train_manifest.json"
+            if not inputs_path.is_file() or not man_path.is_file():
+                report["checks"]["manifest"] = {"ok": False}
+            else:
+                inputs = json.loads(inputs_path.read_text(encoding="utf-8"))
+                folders, _rules = prep.parse_registry(prep._registry_text(repo, None))
+                work = Path(inputs["work"])
+                violations = sum(
+                    prep.input_violation(Path(inputs[name]), repo, work, folders) is not None
+                    for name in ("auth", "redteam", "out", "work")
+                )
+                report["checks"]["folders"] = {"n_checked": 4, "n_violations": violations, "ok": violations == 0}
+                man = json.loads(man_path.read_text(encoding="utf-8"))
+                problems = _manifest_problems(man, out, groups, inputs, repo)
+                report["checks"]["manifest"] = {"n_problems": len(problems), "ok": not problems}
+                report["hashes"] = {
+                    "auth": man["sources"]["auth"]["sha256"],
+                    "heldout_jsonl": G.sha256_file(out / "heldout.jsonl"),
+                    "manifest": G.sha256_file(man_path),
+                    "redteam": man["sources"]["redteam"]["sha256"],
+                    "train_jsonl": G.sha256_file(out / "train.jsonl"),
+                    "val_jsonl": G.sha256_file(out / "val.jsonl"),
+                }
+                public = repo / prep.PUBLIC_REL
+                if public.is_file():
+                    report["hashes"]["public_exclusions"] = G.sha256_file(public)
+                report["time_ranges"] = man.get("time_ranges")
+    except (OSError, ValueError, prep.PrepError, KeyError, json.JSONDecodeError):
+        report["checks"]["closed"] = {"ok": False}
+    report["ok"] = bool(report["checks"]) and all(item.get("ok") for item in report["checks"].values())
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "audit_report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    if failures:
+        (out / "failures.local.json").write_text(
+            json.dumps({"n": len(failures), "findings": failures}, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Audit a v3 prep directory")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--repo")
+    args = parser.parse_args(argv)
+    report = audit_dir(args.out, args.repo)
+    print(f"audit: {'pass' if report['ok'] else 'fail'}", file=sys.stderr)
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

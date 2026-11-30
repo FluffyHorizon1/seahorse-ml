@@ -35,11 +35,12 @@ pip install -e .
 python scripts/fetch_attack.py --dir data   # downloads ATT&CK STIX and builds data/attack_index.json
 
 triton-triage triage examples/alerts/shadow-copy-deletion.json \
-  --base-url http://127.0.0.1:11434 --protocol ollama --model <your-local-model> \
+  --base-url "$TRITON_BASE_URL" --protocol ollama --model <your-local-model> \
   --attack-index data/attack_index.json
 ```
 
-Configuration can also be set through environment variables: `TRITON_BASE_URL`, `TRITON_MODEL`,
+`TRITON_BASE_URL` or `--base-url` is required. The client has no built-in host or port.
+Other environment variables: `TRITON_MODEL`,
 `TRITON_PROTOCOL` (local model runtime chat API at `/api/chat`, or the compatible chat API at
 `/v1/chat/completions`; values are listed by `triton-triage triage --help`), `TRITON_THINK`,
 `TRITON_ATTACK_INDEX` and, if a gateway in front of the server needs it, `TRITON_API_KEY`.

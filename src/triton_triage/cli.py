@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
 
     t = sub.add_parser("triage", help="triage one alert JSON file ('-' for stdin)")
     t.add_argument("alert")
-    t.add_argument("--base-url", default=os.environ.get("TRITON_BASE_URL", "http://127.0.0.1:11434"))
+    t.add_argument("--base-url", default=None, help="model server base URL; else TRITON_BASE_URL. There is no built-in host")
     t.add_argument("--model", default=os.environ.get("TRITON_MODEL", "triton-triage"))
     t.add_argument(
         "--protocol",
@@ -60,8 +60,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"kept": kept, "report": [vars(r) for r in rep]}, indent=2))
         return 0
     alert = json.load(sys.stdin if a.alert == "-" else open(a.alert, encoding="utf-8"))
+    base_url = a.base_url or os.environ.get("TRITON_BASE_URL")
+    if not base_url:
+        print("triage: set TRITON_BASE_URL or pass --base-url", file=sys.stderr)
+        return 2
     cfg = ModelConfig(
-        base_url=a.base_url,
+        base_url=base_url,
         model=a.model,
         protocol=a.protocol,
         timeout_s=a.timeout,

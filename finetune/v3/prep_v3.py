@@ -1,0 +1,652 @@
+"""Build LANL cyber1 alert-to-triage-v1 rows for the v3 fine-tune.
+
+source-id: lanl-cyber1
+
+Inputs and outputs stay under the work directory (--work or $TRITON_WORK), never in this
+repo. Key and id lists are sidecar files. The LANL held-out entry is written to a
+gitignored local exclusion config; its hash and count are read from
+eval/frozen/lanl-cyber1-v3.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import gzip
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+# source-id: lanl-cyber1
+DATASET_ID = "lanl-cyber1"
+LICENCE = "CC0-1.0"
+PIN_REL = "eval/frozen/lanl-cyber1-v3.json"
+PUBLIC_REL = "finetune/v3/exclusions.public.json"
+LOCAL_NAME = "exclusions.lanl.local.json"
+INPUT_FORMAT = "triton_lanl_auth_features_v1"
+OUTPUT_NAMES = (
+    "train.jsonl",
+    "val.jsonl",
+    "train_manifest.json",
+    "train.event_keys.txt",
+    "val.event_keys.txt",
+    "train.raw_line_sha256.txt",
+    "val.raw_line_sha256.txt",
+    "train.body_sha256.txt",
+    "val.body_sha256.txt",
+    "train.v3ids.txt",
+    "val.v3ids.txt",
+    LOCAL_NAME,
+    "inputs.local.json",
+)
+
+
+class PrepError(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _load_guard():
+    path = Path(__file__).resolve().parent / "v3_guard.py"
+    spec = importlib.util.spec_from_file_location("v3_guard_prep", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+G = _load_guard()
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def guard_body_hash(alert: dict) -> str:
+    """Same digest v3_guard.row_violations uses for text-sha256 lists."""
+    payload = {key: alert.get(key) for key in ("source", "rule", "fields")}
+    return G.H(json.dumps(payload, sort_keys=True))
+
+
+@dataclass(frozen=True)
+class FolderRule:
+    where: str
+    rel: str
+    raw: str
+
+
+@dataclass(frozen=True)
+class KeyRule:
+    name: str
+    rel: str
+    sha256: str
+    n_keys: int | None
+    kind: str
+
+
+def _split_root(path: str) -> tuple[str, str]:
+    norm = re.sub(r"\s*\(whole tree\)\s*", "", path.replace("\\", "/"), flags=re.I).strip()
+    prefix = "$TRITON_WORK"
+    if norm.startswith(prefix):
+        return "work", norm[len(prefix) :].lstrip("/").rstrip("/")
+    return "repo", norm.rstrip("/")
+
+
+def _list_kind(contents: str) -> str | None:
+    text = contents.lower()
+    if "row id" in text:
+        return "row-ids"
+    if "body hash" in text:
+        return "text-sha256"
+    if "key" in text:
+        return "lanl-cyber1-v1"
+    return None
+
+
+def parse_registry(text: str) -> tuple[list[FolderRule], list[KeyRule]]:
+    folders: list[FolderRule] = []
+    keys: list[KeyRule] = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) != 4:
+            continue
+        _added, path, contents, sha = cells
+        if not path or path.lower() == "path" or set(path) <= set("-: "):
+            continue
+        directory = path.endswith(("/", "\\")) or "whole tree" in path.lower()
+        where, rel = _split_root(path)
+        if directory:
+            if rel:
+                folders.append(FolderRule(where, rel, path))
+            continue
+        digest = sha.strip().lower()
+        kind = _list_kind(contents)
+        if kind is None or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            continue
+        found = re.search(r"\((\d+)\)", contents)
+        keys.append(KeyRule(Path(rel).name, rel, digest, int(found.group(1)) if found else None, kind))
+    if not folders:
+        raise PrepError("registry")
+    return folders, keys
+
+
+def _rule_path(rule: FolderRule, repo: Path, work: Path) -> Path:
+    base = work if rule.where == "work" else repo
+    return (base / rule.rel).resolve()
+
+
+def input_violation(path: Path, repo: Path, work: Path, folders: list[FolderRule]) -> str | None:
+    resolved, repo_r, work_r = path.resolve(), repo.resolve(), work.resolve()
+    if work_r == repo_r or repo_r in work_r.parents:
+        return "repository"
+    if resolved == repo_r or repo_r in resolved.parents:
+        return "repository"
+    if resolved != work_r and work_r not in resolved.parents:
+        return "outside-work"
+    for rule in folders:
+        base = _rule_path(rule, repo_r, work_r)
+        if resolved == base or base in resolved.parents:
+            return "excluded-folder"
+    return None
+
+
+def read_pin(repo: Path) -> dict:
+    path = repo / PIN_REL
+    if not path.is_file():
+        raise PrepError("registry")
+    pin = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("keys_relpath", "keys_sha256", "n_keys"):
+        if key not in pin:
+            raise PrepError("registry")
+    return pin
+
+
+def lanl_list_entry(pin: dict) -> dict:
+    return {
+        "kind": "lanl-cyber1-v1",
+        "n_keys": pin["n_keys"],
+        "name": "lanl-cyber1-v3-heldout",
+        "path": str(pin["keys_relpath"]).replace("\\", "/"),
+        "scope": ["train", "val"],
+        "sha256": pin["keys_sha256"],
+    }
+
+
+def _registry_text(repo: Path, registry: Path | None) -> str:
+    path = registry or (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md")
+    if not path.is_file():
+        raise PrepError("registry")
+    return path.read_text(encoding="utf-8")
+
+
+def _agree_with_pin(keys: list[KeyRule], pin: dict) -> None:
+    rel = str(pin["keys_relpath"]).replace("\\", "/")
+    for rule in keys:
+        if rule.rel.replace("\\", "/") != rel:
+            continue
+        if rule.sha256 != pin["keys_sha256"] or (rule.n_keys is not None and rule.n_keys != pin["n_keys"]):
+            raise PrepError("registry")
+
+
+def _public_config_sha(keys_text: str, repo: Path) -> None:
+    """If the registry publishes a full sha256 for the public config, it has to match."""
+    for line in keys_text.splitlines():
+        if PUBLIC_REL not in line or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) != 4:
+            continue
+        digest = cells[3].lower()
+        target = repo / PUBLIC_REL
+        if re.fullmatch(r"[0-9a-f]{64}", digest) and (not target.is_file() or digest != G.sha256_file(target)):
+            raise PrepError("exclusion-hash")
+
+
+def write_local_config(path: Path, lists: list[dict]) -> None:
+    doc = {"entity_regex": list(G.DEFAULT_ENTITY_RE), "lists": lists}
+    path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+
+
+def _load_cfg(path: Path, repo: Path):
+    try:
+        return G.load_exclusions(path, root=repo)
+    except ValueError as exc:
+        raise PrepError("exclusion-hash") from exc
+
+
+def load_public(repo: Path):
+    """Load exclusions.public.json when that file is in the tree. Absence is not a failure."""
+    path = repo / PUBLIC_REL
+    if not path.is_file():
+        return [], G.entity_regex(), {"lists": []}
+    return _load_cfg(path, repo)
+
+
+class Baseline:
+    def __init__(self, pairs, user_dst, src_seen, lines_read: int):
+        self.pairs, self.user_dst, self.src_seen, self.lines_read = pairs, user_dst, src_seen, lines_read
+
+    def feats(self, user: str, src: str, dst: str) -> dict:
+        known = self.user_dst.get(user, ())
+        return {
+            "user": user,
+            "src_computer": src,
+            "dst_computer": dst,
+            "pair_seen_in_baseline": (user, src, dst) in self.pairs,
+            "user_known_dst_count": len(known),
+            "dst_new_for_user": dst not in known,
+            "src_activity_baseline": int(self.src_seen.get(src, 0)),
+        }
+
+
+def _open_text(path: Path):
+    if path.suffix.lower() == ".gz":
+        return gzip.open(path, "rt", encoding="utf-8", newline=None)
+    return open(path, encoding="utf-8", newline=None)
+
+
+def build_baseline(path: Path, baseline_lines: int) -> Baseline:
+    """First N physical lines, matching eval FeatureBaseline.build (machine accounts skipped)."""
+    if baseline_lines < 1:
+        raise PrepError("baseline")
+    pairs: set = set()
+    user_dst: dict = collections.defaultdict(set)
+    src_seen: collections.Counter = collections.Counter()
+    read = 0
+    complete = False
+    with _open_text(path) as handle:
+        for index, line in enumerate(handle):
+            parts = line.rstrip("\n").split(",")
+            if len(parts) < 9:
+                continue
+            _time, user, _dst_user, src, dst = parts[:5]
+            if user.startswith("C") and "$" in user:
+                continue
+            if index < baseline_lines:
+                pairs.add((user, src, dst))
+                user_dst[user].add(dst)
+                src_seen[src] += 1
+                read = index + 1
+            else:
+                complete = True
+                break
+    if not complete:
+        raise PrepError("baseline")
+    return Baseline(pairs, {key: set(value) for key, value in user_dst.items()}, src_seen, read)
+
+
+def _eval():
+    root = repo_root()
+    entry = str(root / "eval")
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+    import triton_eval.lanl as lanl
+    import triton_eval.lanl_features as features
+    import triton_eval.render as render
+
+    return lanl, features, render
+
+
+def _gold(malicious: bool) -> dict:
+    if malicious:
+        gold = {
+            "verdict": "malicious",
+            "severity": "high",
+            "confidence": 0.7,
+            "attack_techniques": ["T1078", "T1021"],
+            "summary": "Authentication matches a LANL red-team event.",
+            "evidence": ["red-team list match on time, user, source and destination"],
+            "next_steps": ["Review the account with the responder"],
+        }
+    else:
+        gold = {
+            "verdict": "benign",
+            "severity": "low",
+            "confidence": 0.65,
+            "attack_techniques": [],
+            "summary": "Authentication has no LANL red-team match.",
+            "evidence": ["no red-team match for this event"],
+            "next_steps": ["No immediate action from this automatic label"],
+        }
+    from triton_triage.schema import validate
+
+    if validate(gold):
+        raise PrepError("schema")
+    return gold
+
+
+def _placement(fields: dict, malicious: bool) -> str:
+    user = str(fields["src_user"])
+    if user.startswith("C") and "$" in user:
+        return "machine"
+    when = int(fields["time"])
+    src, dst = str(fields["src_computer"]), str(fields["dst_computer"])
+    split = G.lanl_split(when, src, dst)
+    if split == "test":
+        return "test"
+    if split not in ("train", "val"):
+        if G.HOLD_HOST in (src, dst) and when < G.CUT:
+            return "held-host"
+        return "outside-window"
+    if malicious:
+        return split
+    if fields["logon_type"] != "Network" or fields["outcome"] != "Success" or src == dst:
+        return "not-eligible"
+    return split
+
+
+def _fail_code(message: str) -> str:
+    if "synthgen" in message:
+        return "entity"
+    if "DO_NOT_TRAIN" in message:
+        return "exclusion"
+    if "held-out host" in message:
+        return "held-host"
+    if "t>=cut" in message or "time window" in message:
+        return "window"
+    if "duplicate" in message:
+        return "duplicate"
+    return "guard"
+
+
+def _key_hit(keys: list[str], lists) -> bool:
+    wanted = {key for key in keys if key}
+    for entry, known in lists:
+        if entry["kind"] == "lanl-cyber1-v1" and wanted & known:
+            return True
+    return False
+
+
+def policy_ranges() -> dict[str, list[list[int]]]:
+    return {"train": [[1, G.TRAIN_END - 1]], "val": [[G.VAL_START, G.VAL_END - 1]]}
+
+
+def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[str]) -> list[dict]:
+    pin_rel = str(pin["keys_relpath"]).replace("\\", "/")
+    found = []
+    for rule in rules:
+        rel = rule.rel.replace("\\", "/")
+        if rel == pin_rel or rel in public_paths:
+            continue
+        if not (repo / rel).is_file():
+            continue
+        entry = {
+            "kind": rule.kind,
+            "name": rule.name,
+            "path": rel,
+            "scope": ["train", "val"],
+            "sha256": rule.sha256,
+        }
+        if rule.n_keys is not None:
+            entry["n_keys"] = rule.n_keys
+        found.append(entry)
+    return found
+
+
+def _unlink(paths: list[Path]) -> None:
+    for path in paths:
+        if path.is_file():
+            path.unlink()
+
+
+def prepare(
+    auth,
+    redteam,
+    work,
+    out=None,
+    *,
+    repo=None,
+    registry=None,
+    baseline_lines: int | None = None,
+    seed: int = 42,
+    replace: bool = False,
+) -> dict:
+    repo = Path(repo) if repo else repo_root()
+    work = Path(work)
+    out = Path(out) if out else work / "v3"
+    auth, redteam = Path(auth), Path(redteam)
+    text = _registry_text(repo, Path(registry) if registry else None)
+    folders, key_rules = parse_registry(text)
+    pin = read_pin(repo)
+    _agree_with_pin(key_rules, pin)
+    _public_config_sha(text, repo)
+    work_problem = input_violation(work, repo, work, folders)
+    if work_problem:
+        raise PrepError(work_problem)
+    for path in (auth, redteam, out):
+        problem = input_violation(path, repo, work, folders)
+        if problem:
+            raise PrepError(problem)
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "train_manifest.json").exists() and not replace:
+        raise PrepError("exists")
+    lanl, features, render = _eval()
+    if baseline_lines is None:
+        baseline_lines = features.BASELINE_LINES
+    public_lists, ent, public_cfg = load_public(repo)
+    public_paths = {str(item["path"]).replace("\\", "/") for item in public_cfg["lists"]}
+    local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths)
+    local_path = out / LOCAL_NAME
+    written: list[Path] = []
+    lists = list(public_lists)
+    write_local_config(local_path, local_lists)
+    written.append(local_path)
+    key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
+    if key_file.is_file():
+        lanl_only = out / ".lanl-only.json"
+        write_local_config(lanl_only, [lanl_list_entry(pin)])
+        try:
+            extra, _ent, _cfg = _load_cfg(lanl_only, repo)
+        finally:
+            if lanl_only.is_file():
+                lanl_only.unlink()
+        lists.extend(extra)
+    present_extra = [item for item in local_lists if item["name"] != "lanl-cyber1-v3-heldout"]
+    if present_extra:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
+            json.dump({"entity_regex": list(G.DEFAULT_ENTITY_RE), "lists": present_extra}, handle)
+            tmp_name = handle.name
+        try:
+            extra, _ent, _cfg = _load_cfg(Path(tmp_name), repo)
+        finally:
+            os.unlink(tmp_name)
+        lists.extend(extra)
+    try:
+        baseline = build_baseline(auth, baseline_lines)
+        redteam_keys: dict[tuple, list[str]] = {}
+        for row in lanl.iter_rows(redteam, "redteam"):
+            fields = row.fields
+            ident = (int(fields["time"]), fields["user"], fields["src_computer"], fields["dst_computer"])
+            redteam_keys.setdefault(ident, []).append(row.key)
+        spec = {"name": INPUT_FORMAT, "params": {}}
+        buckets = {name: [] for name in ("train", "val", "test")}
+        skipped = collections.Counter()
+        seen: set[str] = set()
+        for row in lanl.iter_rows(auth, "auth"):
+            fields = row.fields
+            ident = (int(fields["time"]), str(fields["src_user"]), str(fields["src_computer"]), str(fields["dst_computer"]))
+            red_keys = redteam_keys.get(ident, [])
+            split = _placement(fields, bool(red_keys))
+            if split not in buckets:
+                skipped[split] += 1
+                continue
+            if _key_hit([row.key, *red_keys], lists):
+                raise PrepError("exclusion")
+            record = {
+                "event_key": row.key,
+                "alert_id": "FT" + row.key[:16].upper(),
+                "features": baseline.feats(str(fields["src_user"]), str(fields["src_computer"]), str(fields["dst_computer"])),
+            }
+            alert = render.render_all([record], spec)[0]["alert"]
+            made = {
+                "id": alert["id"],
+                "alert": alert,
+                "gold": _gold(bool(red_keys)),
+                "meta": {
+                    "source": DATASET_ID,
+                    "t": int(fields["time"]),
+                    "auth_key": row.key,
+                    "redteam_key": red_keys[0] if red_keys else None,
+                    "raw_line_sha256": lanl.raw_line_hash("auth", row.raw),
+                },
+                "licence": LICENCE,
+            }
+            problems = G.row_violations(split, made, lists, ent)
+            if problems:
+                raise PrepError(_fail_code(problems[0]))
+            if made["id"] in seen:
+                raise PrepError("duplicate")
+            seen.add(made["id"])
+            buckets[split].append((made, row.key, made["meta"]["raw_line_sha256"], guard_body_hash(alert)))
+        if not buckets["train"] or not buckets["val"]:
+            raise PrepError("empty-split")
+        names = {"train": "train", "val": "val", "test": "heldout"}
+        for split, rows in buckets.items():
+            jsonl = out / f"{names[split]}.jsonl"
+            written.append(jsonl)
+            lines = [json.dumps(made, ensure_ascii=False, separators=(",", ":")) for made, *_rest in rows]
+            jsonl.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            for suffix, index in (("event_keys", 1), ("raw_line_sha256", 2), ("body_sha256", 3), ("v3ids", 0)):
+                sidecar = out / f"{names[split]}.{suffix}.txt"
+                if suffix == "v3ids":
+                    payload = [item[0]["id"] for item in rows]
+                else:
+                    payload = [item[index] for item in rows]
+                sidecar.write_text("".join(f"{value}\n" for value in payload), encoding="utf-8", newline="\n")
+                written.append(sidecar)
+        manifest = _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin)
+        man_path = out / "train_manifest.json"
+        man_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+        written.append(man_path)
+        inputs = out / "inputs.local.json"
+        inputs.write_text(
+            json.dumps(
+                {
+                    "auth": str(auth.resolve()),
+                    "out": str(out.resolve()),
+                    "redteam": str(redteam.resolve()),
+                    "work": str(work.resolve()),
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        written.append(inputs)
+    except Exception:
+        _unlink(written)
+        raise
+    return manifest
+
+
+def _counts(rows: list) -> dict[str, int]:
+    counts = {name: 0 for name in ("malicious", "suspicious", "benign")}
+    for made, *_rest in rows:
+        counts[made["gold"]["verdict"]] += 1
+    return counts
+
+
+def _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin) -> dict:
+    ranges = policy_ranges()
+    splits = {}
+    for split in ("train", "val"):
+        rows = buckets[split]
+        splits[split] = {
+            "body_sha256_file": f"{split}.body_sha256.txt",
+            "body_sha256_sha256": G.sha256_file(out / f"{split}.body_sha256.txt"),
+            "event_keys_file": f"{split}.event_keys.txt",
+            "event_keys_sha256": G.sha256_file(out / f"{split}.event_keys.txt"),
+            "raw_line_sha256_file": f"{split}.raw_line_sha256.txt",
+            "raw_line_sha256_sha256": G.sha256_file(out / f"{split}.raw_line_sha256.txt"),
+            "row_counts": _counts(rows),
+            "row_ids_file": f"{split}.v3ids.txt",
+            "row_ids_sha256": G.sha256_file(out / f"{split}.v3ids.txt"),
+            "time_ranges": ranges[split],
+        }
+    observed = {}
+    for split in ("train", "val"):
+        times = [item[0]["meta"]["t"] for item in buckets[split]]
+        observed[split] = [min(times), max(times)]
+    public = repo / PUBLIC_REL
+    return {
+        "counts": {
+            "baseline_lines": baseline_lines,
+            "heldout": len(buckets["test"]),
+            "skipped_held_host": skipped["held-host"],
+            "skipped_machine": skipped["machine"],
+            "skipped_window": skipped["outside-window"] + skipped["not-eligible"],
+            "train": len(buckets["train"]),
+            "val": len(buckets["val"]),
+        },
+        "dataset": DATASET_ID,
+        "input_format": {"context_window_s": 0, "name": INPUT_FORMAT, "params": {}},
+        "key_scheme": "lanl-cyber1-v1",
+        "label_classes": ["malicious", "suspicious", "benign"],
+        "lanl_pin": {
+            "keys_sha256": pin["keys_sha256"],
+            "n_keys": pin["n_keys"],
+            "present": (repo / str(pin["keys_relpath"]).replace("\\", "/")).is_file(),
+        },
+        "licence": LICENCE,
+        "local_exclusion_config": LOCAL_NAME,
+        "local_exclusion_sha256": G.sha256_file(out / LOCAL_NAME),
+        "manifest_schema": "triton-train-manifest/v1",
+        "observed_time": observed,
+        "public_exclusion_sha256": G.sha256_file(public) if public.is_file() else None,
+        "seed": seed,
+        "sources": {
+            "auth": {"file": auth.name, "sha256": G.sha256_file(auth)},
+            "redteam": {"file": redteam.name, "sha256": G.sha256_file(redteam)},
+        },
+        "splits": splits,
+        "target_schema": "triage-v1",
+        "time_ranges": ranges,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Prepare v3 LANL train/val rows outside the repo")
+    parser.add_argument("--auth", required=True)
+    parser.add_argument("--redteam", required=True)
+    parser.add_argument("--work", default=os.environ.get("TRITON_WORK"))
+    parser.add_argument("--out")
+    parser.add_argument("--baseline-lines", type=int)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--registry")
+    parser.add_argument("--replace", action="store_true")
+    args = parser.parse_args(argv)
+    if not args.work:
+        print("PREP FAIL: work-dir", file=sys.stderr)
+        return 1
+    try:
+        prepare(
+            args.auth,
+            args.redteam,
+            args.work,
+            args.out,
+            registry=args.registry,
+            baseline_lines=args.baseline_lines,
+            seed=args.seed,
+            replace=args.replace,
+        )
+    except PrepError as exc:
+        print(f"PREP FAIL: {exc.code}", file=sys.stderr)
+        return 1
+    print("prep: wrote train.jsonl, val.jsonl and train_manifest.json", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

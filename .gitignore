@@ -4,3 +4,13 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /data/
+
+# v3 prep sidecars. Key and id lists stay in the work directory.
+*.event_keys.txt
+*.raw_line_sha256.txt
+*.body_sha256.txt
+*.v3ids.txt
+inputs.local.json
+failures.local.json
+exclusions.lanl.local.json
+exclusions.checked.local.json
