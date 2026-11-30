@@ -7,9 +7,10 @@ import json
 import os
 import sys
 
+from .alert_json import AlertShapeError, load_alert
 from .attack import AttackIndex, build_sigma_titles
 from .client import LocalModelClient, ModelConfig
-from .triage import triage
+from .triage import TriageResult, triage
 
 
 def _think(v: str | None):
@@ -59,7 +60,16 @@ def main(argv: list[str] | None = None) -> int:
         kept, rep = idx.validate(a.ids, max_items=len(a.ids))
         print(json.dumps({"kept": kept, "report": [vars(r) for r in rep]}, indent=2))
         return 0
-    alert = json.load(sys.stdin if a.alert == "-" else open(a.alert, encoding="utf-8"))
+    try:
+        if a.alert == "-":
+            alert = load_alert(sys.stdin)
+        else:
+            with open(a.alert, encoding="utf-8") as fh:
+                alert = load_alert(fh)
+    except (OSError, UnicodeError, json.JSONDecodeError, AlertShapeError) as e:
+        failed = TriageResult(False, None, [f"alert could not be read: {e}"])
+        print(json.dumps(failed.to_dict(), indent=2, ensure_ascii=False))
+        return 2
     cfg = ModelConfig(
         base_url=a.base_url,
         model=a.model,
