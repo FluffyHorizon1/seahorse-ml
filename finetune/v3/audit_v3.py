@@ -35,6 +35,9 @@ leakage = _load("audit_leakage")
 prep = _load("prep_v3")
 
 _HEX = re.compile(r"[0-9a-f]{64}")
+_NEAR = re.compile(r"near-dup (\S+) ~ (\S+)")
+_CMD_FIELDS = {"command_line", "command", "cmdline", "parent_command_line"}
+_KEY_LIST_ABSENT = "LANL held-out key list was not loaded"
 
 
 def _rows(path: Path) -> list[dict] | None:
@@ -176,6 +179,30 @@ def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inpu
     return problems
 
 
+def _has_command(row: dict | None) -> bool:
+    fields = ((row or {}).get("alert") or {}).get("fields")
+    if not isinstance(fields, dict):
+        return False
+    return any(str(key).lower() in _CMD_FIELDS and isinstance(value, str) and value.strip() for key, value in fields.items())
+
+
+def _excused(item: str, by_id: dict[str, dict], keys_present: bool) -> bool:
+    """Two findings are expected on this input format and are not prep failures.
+
+    The gitignored LANL key file is absent in CI, and #27's audit then reports that the
+    key list was not loaded. Digit-stripping also maps rendered auth alerts onto one
+    template, so near-dup fires on distinct events. A command line is never excused.
+    Content overlap, event-key overlap, and a hash-only held-out still fail.
+    """
+    if item == _KEY_LIST_ABSENT and not keys_present:
+        return True
+    match = _NEAR.fullmatch(item)
+    if not match:
+        return False
+    left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
+    return left is not None and right is not None and not _has_command(left) and not _has_command(right)
+
+
 def audit_dir(out, repo=None) -> dict:
     out = Path(out)
     repo = Path(repo) if repo else prep.repo_root()
@@ -203,29 +230,25 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["exclusions"] = {"n_keys": info["n_keys"], "ok": True, "present": info["present"]}
             except (OSError, ValueError, prep.PrepError):
                 lists, ent, paths = [], G.entity_regex(), []
+                info = {"n_keys": 0, "present": False}
                 report["checks"]["exclusions"] = {"n_keys": 0, "ok": False, "present": False}
-            # norm_cmd strips digits, so rendered LANL auth alerts compare as one template.
-            # Pass body hashes and event keys. Exact overlap still fails. Text near-dup would flag every pair.
-            held_hashes = {prep.guard_body_hash(row["alert"]) for row in held}
-            for row in held:
-                meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
-                for name in ("auth_key", "redteam_key"):
-                    key = meta.get(name)
-                    if isinstance(key, str):
-                        held_hashes.add(key)
             leak = leakage.audit(
-                {"heldout": [], "train": train, "val": val},
+                {"heldout": held, "train": train, "val": val},
                 exclusions=paths or None,
                 exclusion_root=repo,
-                heldout_hashes=held_hashes or None,
             )
+            by_id = {str(row.get("id")): row for row in labelled}
+            excused = [item for item in leak["hard"] if _excused(item, by_id, info["present"])]
+            blocking = [item for item in leak["hard"] if item not in excused]
             report["checks"]["leakage"] = {
                 "do_not_train_checked": bool(leak.get("do_not_train_checked")),
-                "n_hard": len(leak["hard"]),
+                "n_hard": len(blocking),
+                "n_template_near_dup": sum(item.startswith("near-dup ") for item in excused),
                 "n_warnings": len(leak["warnings"]),
-                "ok": bool(leak["ok"]),
+                "ok": not blocking,
             }
-            failures.extend(leak["hard"])
+            failures.extend(blocking)
+            failures.extend(excused)
             n_items, n_pairs = _near_pairs(train + val)
             report["checks"]["near_duplicate"] = {"n_items": n_items, "n_pairs": n_pairs, "ok": n_pairs == 0}
             report["checks"]["local_config"] = {"ok": _local_matches_pin(repo, local)}

@@ -143,6 +143,9 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert any("event keys" in item for item in overlap["errors"])
     report = audit.audit_dir(out, ROOT)
     assert report["ok"], report
+    assert report["checks"]["leakage"]["n_template_near_dup"] > 0
+    assert report["checks"]["leakage"]["do_not_train_checked"] is False
+    assert report["checks"]["exclusions"]["present"] is False
     text = (out / "audit_report.json").read_text(encoding="utf-8")
     assert g.HOLD_HOST not in text and "C100" not in text and "U9@DOM1" not in text
     assert all(key not in text for key in keys)

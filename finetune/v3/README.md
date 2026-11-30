@@ -34,7 +34,8 @@ Assumptions the owner should check against the real LANL files:
 - Alert ids are `FT` plus 16 hex characters of the lanl-cyber1-v1 key. The renderer default of 5 hex characters collides at this size. Fields, source, and rule come from `triton_lanl_auth_features_v1`.
 - Every row has `meta.source` `lanl-cyber1`, integer `meta.t`, and `licence` `CC0-1.0`.
 - Train is `t < 950400` and val is `1036800 <= t < 1070824`. Rows with `t >= 1078024` are written to `heldout.jsonl` for the audit and are not a training split. Host `C22409` below that cut is omitted. Both train and val must be non-empty.
-- The gitignored LANL key file is enforced only when it is present. A present file with the wrong hash or count fails the run. Absence is reported and is not itself a failure, so CI does not need the download. Put `eval/heldout/v3_test_redteam_keys.txt` in place before a real prep.
+- The gitignored LANL key file is enforced only when it is present. A present file with the wrong hash or count fails the run. Absence is reported. `#27` marks the audit unchecked until that list loads; this wrapper records that finding and does not fail CI for it. Put `eval/heldout/v3_test_redteam_keys.txt` in place before a real prep.
+- Held-out rows are passed into `audit_leakage.audit` (a hash-only held-out fails closed). `norm_cmd` strips digits, so distinct auth alerts near-dup as one template. Those pairs are counted and written to `failures.local.json`. A shared command line is not excused. Identical bodies and event keys still fail the run.
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 
