@@ -61,18 +61,26 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     idx = AttackIndex.from_stix(stix)
-    out = d / "attack_index.json"
-    idx.to_json(out)
-    print(f"verified sha256 {digest}")
-    print(f"ATT&CK {idx.version}: {len(idx.t)} techniques -> {out}")
     if url == pin["url"] and idx.version != pin["version"]:
+        # Do not write an index triage could load. The downloaded bundle stays for inspection.
         print(
-            f"index version {idx.version!r} does not match pin {pin['version']!r}",
+            f"index version {idx.version!r} does not match pin {pin['version']!r}; not writing an index",
             file=sys.stderr,
         )
         return 1
-    # Keep the pin next to the index so a later triage log can be tied to the file that was hashed.
-    (d / "attack_pin.json").write_text(json.dumps(pin, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    out = d / "attack_index.json"
+    idx.to_json(out)
+    # Record the URL, version and checksum that were actually used, not a copy of the shipped pin.
+    provenance = {
+        "bytes": stix.stat().st_size,
+        "digest": digest,
+        "sha256": expect,
+        "url": url,
+        "version": idx.version,
+    }
+    (d / "attack_pin.json").write_text(json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"verified sha256 {digest}")
+    print(f"ATT&CK {idx.version}: {len(idx.t)} techniques -> {out}")
     return 0
 
 

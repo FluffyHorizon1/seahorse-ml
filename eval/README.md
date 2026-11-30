@@ -30,7 +30,7 @@ docs/gold_labelling.md               hand-labelling guide (class + ATT&CK mappin
 schemas/eval_summary.v1.schema.json, schemas/eval_index.v1.schema.json   dashboard contract
 examples/eval_summary.example.json   generated from the mock run (the committed eval_summary fixture)
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
-tests/                               pytest (83 tests; 2 skip without LANL redteam or v2 key lists)
+tests/                               pytest (84 tests; 2 skip without LANL redteam or v2 key lists)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 

@@ -99,3 +99,93 @@ def test_fetch_script_builds_index_when_checksum_matches(tmp_path, monkeypatch):
 def test_url_override_without_checksum_is_refused(tmp_path):
     fetch = _fetch()
     assert fetch.main(["--dir", str(tmp_path), "--url", "https://example.invalid/other.json"]) == 2
+
+
+def _bundle(version: str) -> bytes:
+    return json.dumps(
+        {
+            "type": "bundle",
+            "id": "bundle--pin-test",
+            "objects": [
+                {"type": "x-mitre-collection", "id": "x-mitre-collection--pin", "x_mitre_version": version},
+                {
+                    "type": "attack-pattern",
+                    "id": "attack-pattern--pin",
+                    "name": "PowerShell",
+                    "external_references": [{"source_name": "mitre-attack", "external_id": "T1059.001"}],
+                },
+            ],
+        }
+    ).encode()
+
+
+def test_version_mismatch_does_not_write_an_index(tmp_path, monkeypatch):
+    fetch = _fetch()
+    blob = _bundle("9.9")
+    digest = hashlib.sha256(blob).hexdigest()
+    url = "https://example.invalid/enterprise-attack-0.1.json"
+    pin = {"version": "0.1", "url": url, "sha256": digest, "bytes": len(blob)}
+    pin_file = tmp_path / "pin.json"
+    pin_file.write_text(json.dumps(pin), encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    previous = out / "attack_index.json"
+    previous.write_text('{"version":"keep-me"}', encoding="utf-8")
+
+    def fake_retrieve(got_url, dest):
+        assert got_url == url
+        Path(dest).write_bytes(blob)
+
+    monkeypatch.setattr(fetch.urllib.request, "urlretrieve", fake_retrieve)
+    assert fetch.main(["--dir", str(out), "--pin", str(pin_file)]) == 1
+    assert previous.read_text(encoding="utf-8") == '{"version":"keep-me"}'
+    assert not (out / "attack_pin.json").exists()
+
+
+def test_provenance_records_the_override_not_the_shipped_pin(tmp_path, monkeypatch):
+    fetch = _fetch()
+    blob = _bundle("0.2")
+    digest = hashlib.sha256(blob).hexdigest()
+    used_url = "https://example.invalid/v0.2/enterprise-attack-0.2.json"
+    pin = {
+        "version": "0.1",
+        "url": "https://example.invalid/v0.1/enterprise-attack-0.1.json",
+        "sha256": "ab" * 32,
+        "bytes": 1,
+    }
+    pin_file = tmp_path / "pin.json"
+    pin_file.write_text(json.dumps(pin), encoding="utf-8")
+
+    def fake_retrieve(got_url, dest):
+        assert got_url == used_url
+        Path(dest).write_bytes(blob)
+
+    monkeypatch.setattr(fetch.urllib.request, "urlretrieve", fake_retrieve)
+    out = tmp_path / "out"
+    assert fetch.main(["--dir", str(out), "--pin", str(pin_file), "--url", used_url, "--sha256", digest]) == 0
+    recorded = json.loads((out / "attack_pin.json").read_text(encoding="utf-8"))
+    assert recorded["url"] == used_url
+    assert recorded["version"] == "0.2"
+    assert recorded["sha256"] == digest
+    assert recorded["digest"] == digest
+    assert pin["url"] not in json.dumps(recorded)
+    assert pin["sha256"] not in json.dumps(recorded)
+
+
+def test_url_matching_the_pin_does_not_need_a_separate_checksum(tmp_path, monkeypatch):
+    fetch = _fetch()
+    blob = _bundle("0.1")
+    digest = hashlib.sha256(blob).hexdigest()
+    url = "https://example.invalid/v0.1/enterprise-attack-0.1.json"
+    pin = {"version": "0.1", "url": url, "sha256": digest, "bytes": len(blob)}
+    pin_file = tmp_path / "pin.json"
+    pin_file.write_text(json.dumps(pin), encoding="utf-8")
+
+    def fake_retrieve(got_url, dest):
+        Path(dest).write_bytes(blob)
+
+    monkeypatch.setattr(fetch.urllib.request, "urlretrieve", fake_retrieve)
+    out = tmp_path / "out"
+    assert fetch.main(["--dir", str(out), "--pin", str(pin_file), "--url", url]) == 0
+    recorded = json.loads((out / "attack_pin.json").read_text(encoding="utf-8"))
+    assert recorded["url"] == url and recorded["digest"] == digest and recorded["version"] == "0.1"

@@ -104,17 +104,28 @@ def latest_enterprise_version(index_url: str = INDEX_URL) -> str:
     return coll["versions"][0]["version"]
 
 
-def load_attack_pin() -> dict:
-    """The same pin ``scripts/fetch_attack.py`` verifies. Raises if the package data is missing."""
+def attack_pin_module():
+    """Import ``triton_triage.attack_pin``, falling back to this checkout if the package is not installed.
+
+    seahorse-ml is optional for the eval package. The fallback has to run before any bare import of
+    ``triton_triage``, or ``fetch-attack`` fails on a machine that only installed triton-eval.
+    """
     try:
-        from triton_triage.attack_pin import load_pin
+        from triton_triage import attack_pin as mod
     except ImportError:
         import sys
 
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-        from triton_triage.attack_pin import load_pin
+        src = str(Path(__file__).resolve().parents[2] / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from triton_triage import attack_pin as mod
 
-    return load_pin()
+    return mod
+
+
+def load_attack_pin() -> dict:
+    """The same pin ``scripts/fetch_attack.py`` verifies. Raises if the package data is missing."""
+    return attack_pin_module().load_pin()
 
 
 def fetch_target(version: str | None = None, sha256: str | None = None, url: str | None = None) -> dict[str, str]:
@@ -140,9 +151,8 @@ def fetch_catalog(
     out_dir: str | Path, version: str | None = None, sha256: str | None = None, url: str | None = None
 ) -> AttackCatalog:
     """Download the pinned Enterprise bundle (checksum verified), then write attack_catalog.json beside it."""
-    from triton_triage.attack_pin import verify_file
-
     target = fetch_target(version, sha256, url)
+    verify_file = attack_pin_module().verify_file
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stix = out / f"enterprise-attack-{target['version'] or 'custom'}.json"
