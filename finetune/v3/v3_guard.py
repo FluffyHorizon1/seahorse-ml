@@ -1,0 +1,226 @@
+"""Triton v3 leakage guard (internal). Pure-Python, CPU-only, no network: the hard-fail rules shared by prep_v3.py,
+audit_v3.py and the unit tests. Anything listed in QA's DO_NOT_TRAIN registry, any LANL record at t >= CUT, and any record
+touching the held-out host C22409 must never reach train/val."""
+
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+import re
+from pathlib import Path
+
+# QA-agreed LANL slice (29 Nov 2026)
+CUT, TRAIN_END, VAL_START, VAL_END = 1078024, 950400, 1036800, 1070824
+HOLD_HOST = "C22409"
+DEFAULT_ENTITY_RE = ("^SYN-(U|C)\\d+", "@SYNDOM$")
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def H(*parts) -> str:
+    return hashlib.sha256("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()
+
+
+def sha256_file(p, chunk: int = 1 << 22) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(chunk), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def lanl_key(source: str, raw_line: str, occurrence: int) -> str:
+    """lanl-cyber1-v1 key scheme shared with QA."""
+    return H("lanl-cyber1", source, raw_line, occurrence)
+
+
+def lanl_split(t: int, src: str, dst: str) -> str | None:
+    if t >= CUT:
+        return "test"
+    if HOLD_HOST in (src, dst):
+        return None
+    if t < TRAIN_END:
+        return "train"
+    if VAL_START <= t < VAL_END:
+        return "val"
+    return None  # buffer gaps
+
+
+def flat(o) -> str:
+    if isinstance(o, dict):
+        return "\n".join(flat(v) for v in o.values())
+    if isinstance(o, list):
+        return "\n".join(flat(v) for v in o)
+    return str(o)
+
+
+def entity_regex(patterns=DEFAULT_ENTITY_RE) -> re.Pattern:
+    return re.compile("|".join(p.lstrip("^").rstrip("$") for p in patterns), re.I)
+
+
+def _keys(path) -> set[str]:
+    return {line.strip() for line in open(path, encoding="utf-8") if HEX64.fullmatch(line.strip())}
+
+
+def load_exclusions(cfg_path, base_dir=None):
+    """Load and sha256-verify every DO_NOT_TRAIN list. base_dir (tests) resolves list files by basename.
+    Returns (lists, entity_re, cfg). Raises ValueError on any mismatch (hard fail)."""
+    cfg = json.load(open(cfg_path, encoding="utf-8"))
+    out = []
+    for L in cfg["lists"]:
+        p = Path(base_dir) / Path(L["path"].replace("\\", "/")).name if base_dir else Path(L["path"])
+        got = sha256_file(p)
+        if got != L["sha256"]:
+            raise ValueError(f"HARD FAIL: exclusion list {L['name']} sha256 {got} != expected {L['sha256']}")
+        if L["kind"] in ("lanl-cyber1-v1", "text-sha256"):
+            ks = _keys(p)
+            n = len(ks)
+        elif L["kind"] == "content-json":
+            o = json.load(open(p, encoding="utf-8"))
+            ks = {"markers": set(o["ids"]) | set(o["strings"]), "hashes": set(o["files_sha256"].values())}
+            n = len(o["ids"]) + len(o["strings"])
+        elif L["kind"] == "row-ids":
+            ks = {line.strip() for line in open(p, encoding="utf-8") if line.strip()}
+            n = len(ks)
+        else:
+            raise ValueError(f"HARD FAIL: unknown exclusion kind {L['kind']} in {L['name']}")
+        if L.get("n_keys") is not None and n != L["n_keys"]:
+            raise ValueError(f"HARD FAIL: {L['name']} has {n} entries, expected {L['n_keys']}")
+        out.append((L, ks))
+    return out, entity_regex(cfg.get("entity_regex") or DEFAULT_ENTITY_RE), cfg
+
+
+def row_violations(split: str, row: dict, lists, ent_re) -> list[str]:
+    """row = {"id", "alert": {...}, "gold": {...}, "meta": {...}} as written by prep_v3 (alert may or may not carry id)."""
+    v = []
+    m, alert = row["meta"], row["alert"]
+    rid = row.get("id") or alert.get("id")
+    text = flat({k: x for k, x in alert.items() if k != "id"}) + "\n" + flat(row.get("gold", {}))
+    body_h = H(json.dumps({x: alert.get(x) for x in ("source", "rule", "fields")}, sort_keys=True))
+    canon = {H(json.dumps(x, sort_keys=True, separators=(",", ":"), ensure_ascii=False)) for x in (alert, alert.get("fields"))}
+    for L, ks in lists:
+        if split not in (L.get("scope") or ["train", "val"]):
+            continue
+        kind = L["kind"]
+        if kind == "lanl-cyber1-v1":
+            hit = any(k and k in ks for k in (m.get("auth_key"), m.get("redteam_key")))
+        elif kind == "text-sha256":
+            hit = body_h in ks
+        elif kind == "row-ids":
+            hit = rid in ks
+        else:  # content-json
+            hit = any(s in text for s in ks["markers"]) or bool(canon & ks["hashes"])
+        if hit:
+            v.append(f"{split} {rid} in DO_NOT_TRAIN list {L['name']}")
+    if split in ("train", "val"):
+        if ent_re.search(text):
+            v.append(f"{split} {rid} synthgen entity")
+        if m.get("source") == "lanl-cyber1":
+            f = alert.get("fields", {})
+            if m.get("t") is None or m["t"] >= CUT:
+                v.append(f"{split} {rid} LANL t>=cut ({m.get('t')})")
+            if HOLD_HOST in (f.get("src_computer"), f.get("dst_computer")):
+                v.append(f"{split} {rid} held-out host {HOLD_HOST}")
+            if lanl_split(m.get("t", CUT), f.get("src_computer"), f.get("dst_computer")) != split:
+                v.append(f"{split} {rid} LANL time window mismatch (t={m.get('t')})")
+    return v
+
+
+def hard_fail_checks(rows_by_split: dict, lists, ent_re) -> list[str]:
+    fails = []
+    for sp, rows in rows_by_split.items():
+        for r in rows:
+            fails += row_violations(sp, r, lists, ent_re)
+    ids = collections.Counter((r.get("id") or r["alert"].get("id")) for rows in rows_by_split.values() for r in rows)
+    fails += [f"duplicate id {i}" for i, n in ids.items() if n > 1]
+    return fails
+
+
+# ---------------- command-line normalisation + near-duplicate detection ----------------
+GUID = re.compile(r"\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?")
+HEXR = re.compile(r"\b(0x)?[0-9a-f]{8,}\b")
+NUM = re.compile(r"\d+")
+USERDIR = re.compile(r"(\\users\\|/home/)[^\\/\s\"']+")
+WRAP = re.compile(
+    r"^\s*(c:\\windows\\system0\\windowspowershell\\v0\.0\\)?(powershell(\.exe)?|pwsh(\.exe)?)\s*(&\s*\{)?"
+    r"|^\s*(c:\\windows\\system0\\)?cmd(\.exe)?\s*/c|^\s*/bin/(ba)?sh\s*-c"
+)
+ND_MIN_LEN = 30
+ND_THRESHOLD = 0.85
+SEED = 1337
+
+
+def norm_cmd(c: str) -> str:
+    c = (c or "").lower().replace('"', " ").replace("'", " ")
+    c = GUID.sub("<g>", c)
+    c = USERDIR.sub(r"\1<u>", c)
+    c = HEXR.sub("<h>", c)
+    c = NUM.sub("0", c)
+    return re.sub(r"\s+", " ", c).strip()
+
+
+def cmd_body(c: str) -> str:
+    b = WRAP.sub("", norm_cmd(c)).strip()
+    return b[:-1].strip() if b.endswith("}") else b
+
+
+def shingles(s: str, n: int = 5) -> set[str]:
+    return {s[i : i + n] for i in range(max(1, len(s) - n + 1))}
+
+
+class UF:
+    def __init__(self):
+        self.p = {}
+
+    def f(self, x):
+        self.p.setdefault(x, x)
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]
+            x = self.p[x]
+        return x
+
+    def u(self, a, b):
+        a, b = self.f(a), self.f(b)
+        if a != b:
+            if b < a:
+                a, b = b, a
+            self.p[b] = a
+
+
+def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
+    """items: [(id, text)] -> [(id_a, id_b, jaccard)], exact 5-gram Jaccard >= thr (LSH candidates, exact verify)."""
+    import zlib
+
+    import numpy as np
+
+    rng = np.random.RandomState(SEED)
+    P = (1 << 61) - 1
+    a = rng.randint(1, 1 << 31, size=perms).astype(np.uint64)
+    b = rng.randint(0, 1 << 31, size=perms).astype(np.uint64)
+    sh, sigs = {}, {}
+    for iid, txt in items:
+        s = shingles(txt)
+        sh[iid] = s
+        x = np.array(sorted(zlib.crc32(g.encode()) for g in s), dtype=np.uint64)
+        sigs[iid] = ((x[None, :] * a[:, None] + b[:, None]) % np.uint64(P)).min(axis=1)
+    r = perms // bands
+    buckets = collections.defaultdict(list)
+    for iid, sg in sigs.items():
+        for bi in range(bands):
+            buckets[(bi, sg[bi * r : (bi + 1) * r].tobytes())].append(iid)
+    seen, out = set(), []
+    for ids in buckets.values():
+        if len(ids) < 2:
+            continue
+        ids = sorted(set(ids))
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                pr = (ids[i], ids[j])
+                if pr in seen:
+                    continue
+                seen.add(pr)
+                A, B = sh[pr[0]], sh[pr[1]]
+                jac = len(A & B) / max(1, len(A | B))
+                if jac >= thr:
+                    out.append((pr[0], pr[1], round(jac, 3)))
+    return out
