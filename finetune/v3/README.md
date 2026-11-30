@@ -12,10 +12,10 @@ with no data, network or GPU:
 
 Datasets, key lists and checkpoints are never committed (see `scripts/check_repo_hygiene.py`).
 
-`audit_leakage.py` is the offline leakage and data-quality audit. It reads local JSONL only:
+`audit_leakage.py` is a small offline leakage check that `prep_v3.py` (issue #23) can import. It does not prepare rows and it does not keep a licence register.
 
 ```bash
 python finetune/v3/audit_leakage.py --train train.jsonl --heldout heldout.jsonl --out report.json
 ```
 
-It fails on train/held-out duplication, command-line near-duplicates, LANL window mistakes, synthgen entities in train or val, broken labels, and secrets or clear identifiers. See `docs/audits/data-quality.md`. The dataset licence inventory is `docs/audits/dataset_sources.json`; a new file under `finetune/` has to name a source that inventory clears for fine-tuning.
+It fails on train/held-out duplication, command-line near-duplicates, LANL window mistakes, synthgen entities in train or val, broken labels, and secrets or clear identifiers. The report is counts, hashes, and pass/fail. See `docs/audits/data-quality.md`.

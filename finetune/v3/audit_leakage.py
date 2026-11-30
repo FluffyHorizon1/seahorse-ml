@@ -1,8 +1,11 @@
-"""Offline leakage and data-quality audit for Triton training rows.
+"""Minimal leakage audit for Triton v3 rows.
 
-Compares train/val JSONL with held-out JSONL: exact ids, exact alert bodies, event keys,
-command-line near-duplicates (the v3 normaliser), LANL window placement, synthgen entities,
-label sanity, and a local PII/secret scan. No network and no model API.
+`prep_v3.py` (issue #23) should import `audit` from here and keep using `v3_guard` for the
+sha256-pinned DO_NOT_TRAIN lists. This file does not prepare data and it does not keep a
+dataset-licence register.
+
+The JSON report is pass/fail, counts, and hashes. A finding names a row id and a kind. It
+does not include alert text or secret values. No network and no model API.
 
   python finetune/v3/audit_leakage.py --train train.jsonl --heldout heldout.jsonl --out report.json
 """
@@ -342,8 +345,9 @@ def audit(groups: dict[str, list[dict]]) -> dict:
             verdict = _verdict(row)
             by_hash[digest].append((group, rid, verdict if isinstance(verdict, str) else ""))
     exact = 0
+    overlap_sha: list[str] = []
     learn = {"train", "val"}
-    for _digest, hits in by_hash.items():
+    for digest, hits in by_hash.items():
         verdicts = {item[2] for item in hits}
         if len(verdicts) > 1:
             names = ", ".join(sorted({item[1] for item in hits}))
@@ -352,6 +356,7 @@ def audit(groups: dict[str, list[dict]]) -> dict:
         hold_hits = [item for item in hits if item[0] == "heldout"]
         if learn_hits and hold_hits:
             exact += 1
+            overlap_sha.append(digest)
             hard.append(f"content overlap {learn_hits[0][1]} ~ {hold_hits[0][1]}")
         elif len(hits) > 1 and not hold_hits:
             warnings.append(f"duplicate content in {hits[0][0]} ({', '.join(item[1] for item in hits)})")
@@ -386,6 +391,7 @@ def audit(groups: dict[str, list[dict]]) -> dict:
             "benign_share": benign_share,
             "injection_share": injection_share,
             "exact_overlap": exact,
+            "overlap_sha256": overlap_sha,
             "near_dup_pairs": len(pairs),
             "secrets": secrets,
             "pii": pii,
