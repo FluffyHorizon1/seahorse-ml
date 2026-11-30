@@ -14,10 +14,12 @@
   "model": {
     "default": null,
     "env": "TRITON_MODEL",
-    "pinned_tag": "triton-triage:v0"
+    "pinned_tag": "triton-triage:v0",
+    "digest_env": "TRITON_MODEL_DIGEST",
+    "tiers": "v0 only"
   },
   "live_config": "configs/prompt_baseline_public_v1.live.yaml",
-  "live_config_sha256": "6d08ced9cc2cd210369027c96afe1140a2e9c7827b15582118d8944b094a575b",
+  "live_config_sha256": "3ff25123729b14cfe86cb24915e25009f896add2f548face5b830905c5b49f45",
   "live_prerequisites": [
     "python scripts/fetch_attack.py --dir data",
     "python -m triton_eval fetch-attack --out data/attack"

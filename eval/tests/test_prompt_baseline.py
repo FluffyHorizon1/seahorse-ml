@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from triton_eval.adapters import LiveCallsDisabled, make_adapter
+from triton_eval.adapters import LiveCallsDisabled, make_adapter, read_prompt_file
 from triton_eval.runner import run
 
 EVAL = Path(__file__).resolve().parents[1]
@@ -37,7 +37,8 @@ def test_mock_baseline_run_is_reproducible(tmp_path):
     assert prompts["candidates"]["system_prompt.txt"]["opening"] == "You are Triton"
     assert prompts["candidates"]["modelfile"]["opening"] == "You are SeaHorse Triage"
     assert prompts["candidates"]["modelfile"]["sha256"] is None
-    assert prompts["selected_sha256"] is None
+    assert prompts["selected_text_sha256"] is None
+    assert prompts["selected_file_sha256"] is None
     generation = metrics["systems"]["baseline"]["generation"]
     assert generation == {
         "output_limit": None,
@@ -87,7 +88,7 @@ def test_run_definition_matches_the_frozen_files():
         assert "c3p0" not in path.read_text(encoding="utf-8"), path
 
 
-def test_live_config_stays_locked(monkeypatch):
+def test_live_config_stays_locked(monkeypatch, tmp_path):
     cfg = yaml.safe_load((EVAL / "configs" / "prompt_baseline_public_v1.live.yaml").read_text(encoding="utf-8"))
     monkeypatch.delenv("TRITON_EVAL_ALLOW_LIVE", raising=False)
     adapter = make_adapter("baseline", cfg["systems"]["baseline"], ["malicious", "suspicious", "benign"], 0)
@@ -116,5 +117,19 @@ def test_live_config_stays_locked(monkeypatch):
     with pytest.raises(LiveCallsDisabled, match="latest"):
         adapter.predict(record)
     monkeypatch.setenv("TRITON_MODEL", "triton-triage:v0")
+    monkeypatch.delenv("TRITON_MODEL_DIGEST", raising=False)
+    with pytest.raises(LiveCallsDisabled, match="TRITON_MODEL_DIGEST"):
+        adapter.predict(record)
+    monkeypatch.setenv("TRITON_MODEL_DIGEST", "ab" * 32)
     with pytest.raises(LiveCallsDisabled, match="TRITON_SYSTEM_PROMPT_FILE"):
         adapter.predict(record)
+    export = tmp_path / "modelfile-export.txt"
+    export.write_text("FROM scratch\nPARAMETER temperature 0.1\nSYSTEM You are SeaHorse Triage\n", encoding="utf-8")
+    monkeypatch.setenv("TRITON_SYSTEM_PROMPT_FILE", str(export))
+    with pytest.raises(LiveCallsDisabled, match="Modelfile"):
+        adapter.predict(record)
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("You are SeaHorse Triage.\n\n", encoding="utf-8")
+    sent, text_sha, file_sha = read_prompt_file(prompt)
+    assert sent == "You are SeaHorse Triage."
+    assert text_sha != file_sha

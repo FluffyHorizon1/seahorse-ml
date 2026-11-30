@@ -9,9 +9,11 @@ allow_live: true AND the environment has TRITON_EVAL_ALLOW_LIVE=1. Tests never s
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
+import re
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -20,6 +22,26 @@ from typing import Any
 from .util import redact, sha256_text
 
 LIVE_ENV = "TRITON_EVAL_ALLOW_LIVE"
+_MODEFILE_EXPORT = re.compile(r"(?m)^\s*(FROM|PARAMETER|TEMPLATE|SYSTEM|LICENSE|MESSAGE)\b")
+
+
+def read_prompt_file(path: str | Path) -> tuple[str, str, str]:
+    """Return (text sent as the system prompt, sha256 of that text, sha256 of the file bytes).
+
+    A full Modelfile export (FROM / PARAMETER / SYSTEM lines) is rejected. Pass the prompt text only.
+    """
+    raw = Path(path).read_bytes()
+    file_sha = hashlib.sha256(raw).hexdigest()
+    text = raw.decode("utf-8")
+    if _MODEFILE_EXPORT.search(text):
+        raise LiveCallsDisabled(
+            "TRITON_SYSTEM_PROMPT_FILE looks like a Modelfile export (FROM, PARAMETER, or SYSTEM lines). "
+            "Pass the system prompt text only, not the output of a Modelfile dump."
+        )
+    sent = text.strip()
+    if not sent:
+        raise LiveCallsDisabled("TRITON_SYSTEM_PROMPT_FILE is empty.")
+    return sent, hashlib.sha256(sent.encode("utf-8")).hexdigest(), file_sha
 
 
 class LiveCallsDisabled(RuntimeError):
@@ -228,10 +250,19 @@ class TritonEndpointAdapter(Adapter):
         if not path or not Path(path).is_file():
             raise LiveCallsDisabled(
                 "TRITON_SYSTEM_PROMPT_FILE is not set to a prompt file. "
-                "Choose the packaged system_prompt.txt (You are Triton) or the live Modelfile (You are SeaHorse Triage). "
-                "This run does not assume which one production uses."
+                "Choose the packaged system_prompt.txt (You are Triton) or the system text from the live Modelfile "
+                "(You are SeaHorse Triage), not a full Modelfile export. This run does not assume which one production uses."
             )
-        return Path(path).read_text(encoding="utf-8").strip()
+        sent, self._prompt_text_sha256, self._prompt_file_sha256 = read_prompt_file(path)
+        return sent
+
+    @staticmethod
+    def _require_digest(value: str | None) -> str:
+        if not (isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value)):
+            raise LiveCallsDisabled(
+                "TRITON_MODEL_DIGEST must be the 64-hex digest of triton-triage:v0. A live run will not start without it."
+            )
+        return value
 
     def describe(self) -> dict[str, Any]:  # never includes secrets
         return {
@@ -268,6 +299,7 @@ class TritonEndpointAdapter(Adapter):
                     "Set it to the model server base URL. There is no default endpoint."
                 )
             model = self._require_model(os.environ.get("TRITON_MODEL"))
+            self._model_digest = self._require_digest(os.environ.get("TRITON_MODEL_DIGEST"))
             self._system_prompt = self._require_prompt()
             self._client = LocalModelClient(
                 ModelConfig(

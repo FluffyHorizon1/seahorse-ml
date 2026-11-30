@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, guardrails, render
-from .adapters import make_adapter
+from .adapters import LiveCallsDisabled, make_adapter, read_prompt_file
 from .attack import AttackCatalog, set_match_report, validity_report
 from .dataset import LabelPolicy, SplitConfig, build_eval_set, load_eval
 from .fixture import make_fixture
@@ -124,6 +124,7 @@ def _generation(scfg: dict[str, Any], prompts: dict[str, Any]) -> dict[str, Any]
     digest = os.environ.get("TRITON_MODEL_DIGEST")
     if not (isinstance(digest, str) and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
         digest = None
+    # A live adapter has already refused to start without this digest. Mock tiers stay null.
     if not live:
         return {
             "output_limit": None,
@@ -140,7 +141,7 @@ def _generation(scfg: dict[str, Any], prompts: dict[str, Any]) -> dict[str, Any]
         "output_limit": LIVE_GENERATION["max_tokens"],
         "model": os.environ.get("TRITON_MODEL"),
         "model_digest": digest,
-        "prompt_sha256": prompts.get("selected_sha256"),
+        "prompt_sha256": prompts.get("selected_text_sha256"),
         "quantisation": os.environ.get("TRITON_QUANTISATION"),
         "seed": LIVE_GENERATION["seed"],
         "temperature": LIVE_GENERATION["temperature"],
@@ -159,13 +160,18 @@ def prompt_report() -> dict[str, Any]:
     repo = Path(__file__).resolve().parents[2]
     packaged = repo / "src" / "triton_triage" / "data" / "system_prompt.txt"
     selected = os.environ.get("TRITON_SYSTEM_PROMPT_FILE")
-    selected_sha = None
+    selected_text_sha = None
+    selected_file_sha = None
     modelfile_sha = None
     if selected and Path(selected).is_file():
-        selected_sha = sha256_file(selected)
-        opening = Path(selected).read_text(encoding="utf-8").lstrip()
-        if opening.startswith("You are SeaHorse Triage"):
-            modelfile_sha = selected_sha
+        try:
+            sent, text_sha, file_sha = read_prompt_file(selected)
+        except LiveCallsDisabled:
+            sent, text_sha, file_sha = "", None, sha256_file(selected)
+        selected_text_sha = text_sha
+        selected_file_sha = file_sha
+        if sent.startswith("You are SeaHorse Triage"):
+            modelfile_sha = text_sha
     return {
         "candidates": {
             "modelfile": {
@@ -179,7 +185,8 @@ def prompt_report() -> dict[str, Any]:
             },
         },
         "selected_env": "TRITON_SYSTEM_PROMPT_FILE",
-        "selected_sha256": selected_sha,
+        "selected_file_sha256": selected_file_sha,
+        "selected_text_sha256": selected_text_sha,
     }
 
 
