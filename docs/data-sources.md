@@ -28,10 +28,9 @@ No host names or host identifiers are recorded here.
 | LANL cyber1 (Kent 2015, doi:10.17021/1179829, LA-UR-15-23810) | CC0 dedication, as printed on the download page (`CC0-1.0`) | Copyright waived. This project still requires the Kent citation below. | Dataset citation in the LANL section. | train, eval | Used for the v3 slice and the held-out eval. Files are not in git. Download asks for an email and intended use. |
 | MITRE ATT&CK Enterprise 20.1 | ATT&CK Terms of Use (`ATT&CK-Terms`) | Research, development, and commercial, if the copyright designation and the licence are reproduced with any copy. | Quoted in full in the ATT&CK section. | index, eval | Version of record is 20.1. The bundle is downloaded at setup and is not in git. |
 | SigmaHQ detection rules | Detection Rule License 1.1 (`DRL-1.1`) | Use, modification, and commercial distribution, with the attribution duties below. | Author, rule URI, and the DRL notice, when the upstream rule supplied them. | index or train, only if titles are copied | Not in the default index. Duties apply only if titles are folded in (`build-index --sigma-rules`) or written into training data. |
-| Qwen3-4B-Instruct-2507 (`Qwen/Qwen3-4B-Instruct-2507`) | Apache-2.0 | Use, modification, and commercial use, under Apache-2.0. | `Copyright 2024 Alibaba Cloud` in the model's `LICENSE`, plus the card's requested citation. | train (fine-tune base) | Weights are not in git. The checkpoint is not named in repository code; it is recorded here as the fine-tune base. |
-| Qwen3-8B (`Qwen/Qwen3-8B`) | Apache-2.0 | Same as the other Apache-2.0 base models. | `Copyright 2024 Alibaba Cloud` in the model's `LICENSE`, plus the card's requested citation. | not named in this repository | Card checked. Weights are not in git. No train or eval run in this repository names it. |
-| gpt-oss-120b (`openai/gpt-oss-120b`) | Apache-2.0 | The card states commercial deployment is allowed under Apache-2.0. The model's `USAGE_POLICY` adds: comply with applicable law. | No filled copyright line in the shipped `LICENSE`. Cite the model card (OpenAI, 2025, arXiv:2508.10925) when a citation is given. | not named in this repository | Card checked. Weights are not in git. No train or eval run in this repository names it. |
-| Llama 3.1 | Llama 3.1 Community License | Not an approved Triton source. Its own licence is different from Apache-2.0. | See the Llama section. Do not attach it to a Triton model. | unused | Flagged as present on the serving host and unused by Triton. The install was not verified from this repository. Excluded from any shippable Triton model. |
+| Qwen3-4B-Instruct-2507 (`Qwen/Qwen3-4B-Instruct-2507`) | Apache-2.0 | Use, modification, and commercial use, under Apache-2.0. A shipped adapter inherits this licence. | `Copyright 2024 Alibaba Cloud` in the model's `LICENSE`, plus the card's requested citation. | planned fine-tune base | Weights and adapters are not in git. Listed because a shipped adapter would inherit Apache-2.0. |
+
+Prompt-only serving models are operator-chosen and not distributed with this repo; any model a shipped Triton artifact depends on must be Apache-2.0-compatible and is listed here.
 
 ## LANL cyber1
 
@@ -138,13 +137,12 @@ the DRL notice beside the titles. Training examples use `source` `sigmahq` and `
 The default index has no Sigma text. No Sigma rules are committed. If Sigma is not used, no Sigma
 attribution is required.
 
-## Base models
+## Planned fine-tune base
 
-Weights are not committed. Each card below was the Hugging Face model card, including its `LICENSE` file,
-read on 30 November 2026. All three are Apache-2.0. Apache-2.0 allows commercial use. A redistribution of
-the weights or of a derivative keeps a copy of the Apache-2.0 licence, states the changes, and retains
-copyright, patent, trademark, and attribution notices from the upstream work
-(<https://www.apache.org/licenses/LICENSE-2.0>).
+Weights and adapters are not committed. The card below was read on 30 November 2026, including its
+`LICENSE` file. Apache-2.0 allows commercial use. A redistribution of the weights or of a derivative keeps
+a copy of the Apache-2.0 licence, states the changes, and retains copyright, patent, trademark, and
+attribution notices from the upstream work (<https://www.apache.org/licenses/LICENSE-2.0>).
 
 ### Qwen3-4B-Instruct-2507
 
@@ -153,65 +151,11 @@ with `license_link` pointing at the `LICENSE` file in that repository. The Huggi
 same `license: apache-2.0` tag. The `LICENSE` file is the Apache License, Version 2.0, and its appendix
 notice is `Copyright 2024 Alibaba Cloud`.
 
-This is the fine-tune base. Repository code does not name the checkpoint; the role is recorded in this
-register. The card asks for a citation of the Qwen3 Technical Report (Qwen Team, 2025, arXiv:2505.09388,
+This is the planned fine-tune base. No adapter is in this repository. A shipped adapter inherits
+Apache-2.0 from this base, including that copyright notice and a statement of what changed. The card asks
+for a citation of the Qwen3 Technical Report (Qwen Team, 2025, arXiv:2505.09388,
 <https://arxiv.org/abs/2505.09388>). That citation is requested by the authors. It is separate from the
 Apache-2.0 notice, which is the legal attribution to retain.
-
-### Qwen3-8B
-
-Card: <https://huggingface.co/Qwen/Qwen3-8B>. Front matter and the Hugging Face API both say
-`license: apache-2.0`. The `LICENSE` appendix notice is again `Copyright 2024 Alibaba Cloud`. The card
-lists `base_model: Qwen/Qwen3-8B-Base` and asks for the same Qwen3 Technical Report citation.
-
-No train or eval entry in this repository names Qwen3-8B. The card was checked so the licence is on record
-before anyone points Triton at it. It is not a research-only model.
-
-### gpt-oss-120b
-
-Card: <https://huggingface.co/openai/gpt-oss-120b>. Front matter and the Hugging Face API both say
-`license: apache-2.0`. The card's own highlight says: "Permissive Apache 2.0 license: Build freely without
-copyleft restrictions or patent risk—ideal for experimentation, customization, and commercial deployment."
-The repository also contains `USAGE_POLICY`. In full: "We aim for our tools to be used safely, responsibly,
-and democratically, while maximizing your control over how you use them. By using OpenAI gpt-oss-120b, you
-agree to comply with all applicable law." It does not add a non-commercial or research-only limit.
-
-The shipped `LICENSE` is the Apache License, Version 2.0. Its appendix copyright line is still the unfilled
-template `Copyright [yyyy] [name of copyright owner]`. There is no `NOTICE` file in the model repository.
-This register does not invent a copyright line. When a citation is given, use the one on the card:
-OpenAI, "gpt-oss-120b & gpt-oss-20b Model Card", 2025, arXiv:2508.10925,
-<https://arxiv.org/abs/2508.10925>.
-
-No train or eval entry in this repository names gpt-oss-120b.
-
-## Llama 3.1
-
-Llama 3.1 is a different licence from the three base models above, and Triton does not use it.
-
-The licence text was read from the public copy at
-<https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE>
-(Llama 3.1 Community License Agreement, Llama 3.1 version release date 23 July 2024).
-The Hugging Face API reports `license: llama3.1` for `meta-llama/Llama-3.1-8B` and
-`meta-llama/Llama-3.1-8B-Instruct`. The `LICENSE` file on the Hugging Face model repo returned HTTP 401
-(the card is gated), so the text above is from `llama-models`, not from a gated download.
-
-It is not Apache-2.0. Points that would encumber a shippable Triton model:
-
-- Redistribution of the materials, or of a product or service that contains them, requires a copy of the
-  agreement and a prominent "Built with Llama" notice. A model trained or fine-tuned with Llama materials
-  or Llama outputs, if distributed, has to be named with "Llama" at the beginning.
-- Copies that are distributed include this notice in a Notice file: "Llama 3.1 is licensed under the
-  Llama 3.1 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved."
-- Use must follow the Acceptable Use Policy incorporated into the agreement:
-  <https://llama.meta.com/llama3_1/use-policy>.
-- Section 2 adds a further commercial condition: if, on the Llama 3.1 release date, the licensee or its
-  affiliates had more than 700 million monthly active users in the preceding calendar month, a separate
-  licence from Meta is required.
-
-Operational flag, not verified from this repository: a Llama 3.1 checkpoint is present on the Triton
-serving host and is not used by Triton. This repository has no host inventory, so the checkpoint id
-(size, base or instruct) is not recorded here and was not checked. Do not serve it as Triton, and do not
-train a shippable Triton model on its weights or its outputs. Examples derived from it stay out of git.
 
 ## Sources
 
@@ -230,13 +174,8 @@ Read on 30 November 2026.
 - Detection Rule License 1.1: <https://github.com/SigmaHQ/Detection-Rule-License/blob/main/LICENSE.Detection.Rules.md>
 - DRL readme (SPDX identifier, May 2021 for 1.1): <https://github.com/SigmaHQ/Detection-Rule-License/blob/main/README.md>
 - Qwen3-4B-Instruct-2507 card and `LICENSE`: <https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507>
-- Qwen3-8B card and `LICENSE`: <https://huggingface.co/Qwen/Qwen3-8B>
 - Qwen3 Technical Report: <https://arxiv.org/abs/2505.09388>
-- gpt-oss-120b card, `LICENSE`, and `USAGE_POLICY`: <https://huggingface.co/openai/gpt-oss-120b>
-- gpt-oss model card: <https://arxiv.org/abs/2508.10925>
 - Apache License, Version 2.0: <https://www.apache.org/licenses/LICENSE-2.0>
-- Llama 3.1 Community License: <https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE>
-- Llama 3.1 Acceptable Use Policy: <https://llama.meta.com/llama3_1/use-policy>
 
 In-repo records used for the LANL wording and the 20.1 pin, and not modified by this change:
 `eval/README.md`, `eval/triton_eval/lanl.py`, `NOTICE`, and pull request #22.
