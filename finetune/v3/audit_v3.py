@@ -285,6 +285,12 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["exclusions"]["ok"] = False
                 failures.append("public exclusion hash or count")
             try:
+                pentest_doc = prep.require_pentest(repo, prep._registry_text(repo, None))
+                report["checks"]["pentest"] = {"ok": True, "pinned": pentest_doc is not None}
+            except prep.PrepError as exc:
+                report["checks"]["pentest"] = {"ok": False, "code": exc.code}
+                failures.append(f"pentest {exc.code}")
+            try:
                 guard_fails = G.hard_fail_checks(groups, lists, ent)
             except TypeError:
                 guard_fails = ["non-integer t"]
@@ -327,6 +333,9 @@ def audit_dir(out, repo=None) -> dict:
                 public = repo / prep.PUBLIC_REL
                 if public.is_file():
                     report["hashes"]["public_exclusions"] = G.sha256_file(public)
+                pentest = repo / prep.PENTEST_REL
+                if pentest.is_file():
+                    report["hashes"]["pentest_benchmark"] = G.sha256_file(pentest)
                 report["time_ranges"] = man.get("time_ranges")
     except (OSError, ValueError, prep.PrepError, KeyError, json.JSONDecodeError, TypeError):
         report["checks"]["closed"] = {"ok": False}

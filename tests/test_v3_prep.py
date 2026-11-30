@@ -58,6 +58,7 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     key_path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
     digest = hashlib.sha256(key_path.read_bytes()).hexdigest()
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    text = "\n".join(line for line in text.splitlines() if "pentest_benchmark_v1.json" not in line) + "\n"
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
     (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(text, encoding="utf-8")
