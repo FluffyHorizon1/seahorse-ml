@@ -40,6 +40,7 @@ triton-triage triage examples/alerts/shadow-copy-deletion.json \
 ```
 
 `TRITON_BASE_URL` or `--base-url` is required. The client has no built-in host or port.
+`ModelConfig.base_url` has no default; callers that used `ModelConfig()` must pass a URL.
 Other environment variables: `TRITON_MODEL`,
 `TRITON_PROTOCOL` (local model runtime chat API at `/api/chat`, or the compatible chat API at
 `/v1/chat/completions`; values are listed by `triton-triage triage --help`), `TRITON_THINK`,

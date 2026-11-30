@@ -74,10 +74,12 @@ def exclusion_lists(repo: Path, local_cfg: Path):
     """Call v3_guard.load_exclusions(..., root=repo) for every config this audit checks."""
     paths, info = exclusion_paths(repo, local_cfg)
     lists: list = []
-    ent = G.entity_regex()
+    patterns: list[str] = []
     for path in paths:
-        more, ent, _cfg = G.load_exclusions(path, root=repo)
+        more, _ent, cfg = G.load_exclusions(path, root=repo)
         lists.extend(more)
+        patterns.extend(cfg.get("entity_regex") or list(G.DEFAULT_ENTITY_RE))
+    ent = G.entity_regex(patterns or list(G.DEFAULT_ENTITY_RE))
     return lists, ent, info, paths
 
 
@@ -186,16 +188,13 @@ def _has_command(row: dict | None) -> bool:
     return any(str(key).lower() in _CMD_FIELDS and isinstance(value, str) and value.strip() for key, value in fields.items())
 
 
-def _excused(item: str, by_id: dict[str, dict], keys_present: bool) -> bool:
-    """Two findings are expected on this input format and are not prep failures.
+def _excused(item: str, by_id: dict[str, dict]) -> bool:
+    """Template near-dups are not command-line leakage.
 
-    The gitignored LANL key file is absent in CI, and #27's audit then reports that the
-    key list was not loaded. Digit-stripping also maps rendered auth alerts onto one
-    template, so near-dup fires on distinct events. A command line is never excused.
-    Content overlap, event-key overlap, and a hash-only held-out still fail.
+    norm_cmd strips digits, so distinct LANL auth alerts compare as one template.
+    Event-key, body-hash, time and host checks still fail the run. A command line
+    is never excused. A missing held-out key list is never excused.
     """
-    if item == _KEY_LIST_ABSENT and not keys_present:
-        return True
     match = _NEAR.fullmatch(item)
     if not match:
         return False
@@ -232,27 +231,63 @@ def audit_dir(out, repo=None) -> dict:
                 lists, ent, paths = [], G.entity_regex(), []
                 info = {"n_keys": 0, "present": False}
                 report["checks"]["exclusions"] = {"n_keys": 0, "ok": False, "present": False}
+            # Held-out rows go in as JSONL. The LANL key list is an exclusion config, never a hash-only --heldout.
             leak = leakage.audit(
                 {"heldout": held, "train": train, "val": val},
                 exclusions=paths or None,
                 exclusion_root=repo,
             )
             by_id = {str(row.get("id")): row for row in labelled}
-            excused = [item for item in leak["hard"] if _excused(item, by_id, info["present"])]
+            held_ids = {str(row.get("id")) for row in held}
+            excused = [item for item in leak["hard"] if _excused(item, by_id)]
             blocking = [item for item in leak["hard"] if item not in excused]
+            checked = bool(leak.get("do_not_train_checked")) and info["present"]
+            if not checked:
+                blocking.append(_KEY_LIST_ABSENT)
+            train_ids = {str(row.get("id")) for row in train}
+            n_train_train = 0
+            n_train_held = 0
+            pair = re.compile(r"near-dup(?: within train)? (\S+) ~ (\S+)")
+            for item in list(excused) + [w for w in leak["warnings"] if w.startswith("near-dup ")]:
+                match = pair.search(item)
+                if not match:
+                    continue
+                ids = {match.group(1), match.group(2)}
+                if ids & held_ids and ids & train_ids:
+                    n_train_held += 1
+                elif ids <= train_ids:
+                    n_train_train += 1
             report["checks"]["leakage"] = {
-                "do_not_train_checked": bool(leak.get("do_not_train_checked")),
+                "do_not_train_checked": checked,
                 "n_hard": len(blocking),
-                "n_template_near_dup": sum(item.startswith("near-dup ") for item in excused),
+                "n_template_near_dup_train_heldout": n_train_held,
+                "n_template_near_dup_train_train": n_train_train,
                 "n_warnings": len(leak["warnings"]),
-                "ok": not blocking,
+                "ok": checked and not blocking,
             }
             failures.extend(blocking)
             failures.extend(excused)
+            shares = {
+                "train": prep._shares(train),
+                "val": prep._shares(val),
+            }
+            shares_ok = prep._share_ok(train) and prep._share_ok(val)
+            report["checks"]["shares"] = {"ok": shares_ok, "train": shares["train"], "val": shares["val"]}
+            if not shares_ok:
+                failures.append("share outside 30-70% benign or 2-15% injection")
             n_items, n_pairs = _near_pairs(train + val)
             report["checks"]["near_duplicate"] = {"n_items": n_items, "n_pairs": n_pairs, "ok": n_pairs == 0}
             report["checks"]["local_config"] = {"ok": _local_matches_pin(repo, local)}
-            guard_fails = G.hard_fail_checks(groups, lists, ent)
+            report["checks"]["exclusions"]["ok"] = checked
+            try:
+                prep._public_config_sha(prep._registry_text(repo, None), repo)
+            except prep.PrepError:
+                report["checks"]["exclusions"]["ok"] = False
+                failures.append("public exclusion hash or count")
+            try:
+                guard_fails = G.hard_fail_checks(groups, lists, ent)
+            except TypeError:
+                guard_fails = ["non-integer t"]
             report["checks"]["v3_guard"] = {"n_failures": len(guard_fails), "ok": not guard_fails}
             failures.extend(guard_fails)
             bad_licence = sum(row.get("licence") != prep.LICENCE for row in labelled)
@@ -293,7 +328,7 @@ def audit_dir(out, repo=None) -> dict:
                 if public.is_file():
                     report["hashes"]["public_exclusions"] = G.sha256_file(public)
                 report["time_ranges"] = man.get("time_ranges")
-    except (OSError, ValueError, prep.PrepError, KeyError, json.JSONDecodeError):
+    except (OSError, ValueError, prep.PrepError, KeyError, json.JSONDecodeError, TypeError):
         report["checks"]["closed"] = {"ok": False}
     report["ok"] = bool(report["checks"]) and all(item.get("ok") for item in report["checks"].values())
     out.mkdir(parents=True, exist_ok=True)

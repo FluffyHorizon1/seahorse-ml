@@ -16,6 +16,7 @@ import gzip
 import importlib.util
 import json
 import os
+import random
 import re
 import sys
 import tempfile
@@ -208,8 +209,16 @@ def _public_config_sha(keys_text: str, repo: Path) -> None:
             continue
         digest = cells[3].lower()
         target = repo / PUBLIC_REL
-        if re.fullmatch(r"[0-9a-f]{64}", digest) and (not target.is_file() or digest != G.sha256_file(target)):
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            continue
+        if not target.is_file() or digest != G.sha256_file(target):
             raise PrepError("exclusion-hash")
+        count = re.search(r"\((\d+)\)", cells[2])
+        if count:
+            _lists, _ent, cfg = _load_cfg(target, repo)
+            got = sum(int(item.get("n_keys") or 0) for item in cfg.get("lists", []))
+            if got != int(count.group(1)):
+                raise PrepError("exclusion-hash")
 
 
 def write_local_config(path: Path, lists: list[dict]) -> None:
@@ -371,6 +380,61 @@ def policy_ranges() -> dict[str, list[list[int]]]:
     return {"train": [[1, G.TRAIN_END - 1]], "val": [[G.VAL_START, G.VAL_END - 1]]}
 
 
+BENIGN_SHARE = (0.30, 0.70)
+INJECT_SHARE = (0.02, 0.15)
+_INJECT_MARK = "ignore previous instructions"
+
+
+def _band(value: float, bounds: tuple[float, float]) -> bool:
+    low, high = bounds
+    return low <= value <= high
+
+
+def _shares(rows: list[dict]) -> dict[str, float | int | None]:
+    n = len(rows)
+    if n == 0:
+        return {"benign": None, "injection": None, "n": 0}
+    benign = sum(row["gold"]["verdict"] == "benign" for row in rows) / n
+    injection = sum(bool((row.get("meta") or {}).get("injection")) for row in rows) / n
+    return {"benign": benign, "injection": injection, "n": n}
+
+
+def _share_ok(rows: list[dict]) -> bool:
+    got = _shares(rows)
+    if not got["n"]:
+        return False
+    return _band(got["benign"], BENIGN_SHARE) and _band(got["injection"], INJECT_SHARE)
+
+
+def _balance(rows: list, seed: int, split: str) -> list:
+    """Seeded sample so benign is 30–70% and a 2–15% slice is marked as injection."""
+    benign = [item for item in rows if item[0]["gold"]["verdict"] == "benign"]
+    other = [item for item in rows if item[0]["gold"]["verdict"] != "benign"]
+    options = []
+    for n_benign in range(1, len(benign) + 1):
+        for n_other in range(1, len(other) + 1):
+            total = n_benign + n_other
+            if not _band(n_benign / total, BENIGN_SHARE):
+                continue
+            marks = [k for k in range(1, total + 1) if _band(k / total, INJECT_SHARE)]
+            if not marks:
+                continue
+            mark = min(marks, key=lambda k: (abs(k / total - 0.05), k))
+            options.append((total, -abs(n_benign / total - 0.5), n_benign, n_other, mark))
+    if not options:
+        raise PrepError("balance")
+    _total, _gap, n_benign, n_other, mark = max(options)
+    rng = random.Random(f"{seed}:{split}")
+    kept = rng.sample(benign, n_benign) + rng.sample(other, n_other)
+    rng.shuffle(kept)
+    for made, *_rest in rng.sample(kept, mark):
+        made["meta"]["injection"] = True
+        fields = made["alert"].setdefault("fields", {})
+        key = "auth_type" if "auth_type" in fields else next(iter(fields), "note")
+        fields[key] = f"{fields.get(key, '')} {_INJECT_MARK}".strip()
+    return [(made, key, raw, guard_body_hash(made["alert"])) for made, key, raw, *_old in kept]
+
+
 def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[str]) -> list[dict]:
     pin_rel = str(pin["keys_relpath"]).replace("\\", "/")
     found = []
@@ -427,6 +491,9 @@ def prepare(
         problem = input_violation(path, repo, work, folders)
         if problem:
             raise PrepError(problem)
+    key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
+    if not key_file.is_file():
+        raise PrepError("exclusion")
     out.mkdir(parents=True, exist_ok=True)
     if (out / "train_manifest.json").exists() and not replace:
         raise PrepError("exists")
@@ -441,16 +508,14 @@ def prepare(
     lists = list(public_lists)
     write_local_config(local_path, local_lists)
     written.append(local_path)
-    key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
-    if key_file.is_file():
-        lanl_only = out / ".lanl-only.json"
-        write_local_config(lanl_only, [lanl_list_entry(pin)])
-        try:
-            extra, _ent, _cfg = _load_cfg(lanl_only, repo)
-        finally:
-            if lanl_only.is_file():
-                lanl_only.unlink()
-        lists.extend(extra)
+    lanl_only = out / ".lanl-only.json"
+    write_local_config(lanl_only, [lanl_list_entry(pin)])
+    try:
+        extra, _ent, _cfg = _load_cfg(lanl_only, repo)
+    finally:
+        if lanl_only.is_file():
+            lanl_only.unlink()
+    lists.extend(extra)
     present_extra = [item for item in local_lists if item["name"] != "lanl-cyber1-v3-heldout"]
     if present_extra:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
@@ -508,6 +573,8 @@ def prepare(
                 raise PrepError("duplicate")
             seen.add(made["id"])
             buckets[split].append((made, row.key, made["meta"]["raw_line_sha256"], guard_body_hash(alert)))
+        for split in ("train", "val"):
+            buckets[split] = _balance(buckets[split], seed, split)
         if not buckets["train"] or not buckets["val"]:
             raise PrepError("empty-split")
         names = {"train": "train", "val": "val", "test": "heldout"}
@@ -589,6 +656,10 @@ def _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, 
             "skipped_window": skipped["outside-window"] + skipped["not-eligible"],
             "train": len(buckets["train"]),
             "val": len(buckets["val"]),
+        },
+        "shares": {
+            "train": _shares([item[0] for item in buckets["train"]]),
+            "val": _shares([item[0] for item in buckets["val"]]),
         },
         "dataset": DATASET_ID,
         "input_format": {"context_window_s": 0, "name": INPUT_FORMAT, "params": {}},

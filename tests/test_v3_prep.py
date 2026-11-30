@@ -1,5 +1,6 @@
 """CPU-only tests for v3 prep and audit. Synthetic LANL rows only; no network."""
 
+import hashlib
 import importlib.util
 import json
 import socket
@@ -46,7 +47,29 @@ def _write(path: Path, lines: list[str], newline="\n") -> None:
     path.write_bytes(("".join(line + newline for line in lines)).encode("utf-8"))
 
 
-def _fixture(tmp_path: Path, prep):
+def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
+    """A repo copy whose key file matches its own pin. Independent of the real list."""
+    repo = tmp_path / "repo"
+    (repo / "eval" / "frozen").mkdir(parents=True)
+    keys = keys if keys is not None else ["cd" * 32]
+    rel = "eval/heldout/v3_test_redteam_keys.txt"
+    key_path = repo / rel
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    key_path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
+    digest = hashlib.sha256(key_path.read_bytes()).hexdigest()
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
+    text = text.replace("(315)", f"({len(keys)})")
+    (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(text, encoding="utf-8")
+    pin = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
+    pin["keys_sha256"] = digest
+    pin["n_keys"] = len(keys)
+    (repo / "eval" / "frozen" / "lanl-cyber1-v3.json").write_text(json.dumps(pin, indent=2) + "\n", encoding="utf-8")
+    return repo
+
+
+def _fixture(tmp_path: Path, prep, *, newline="\n"):
+    repo = _isolated_repo(tmp_path)
     work = tmp_path / "work"
     lanl = work / "lanl"
     lanl.mkdir(parents=True)
@@ -54,19 +77,25 @@ def _fixture(tmp_path: Path, prep):
     lines = [
         _auth("U1@DOM1", "C100", "C200", 1),
         _auth("U1@DOM1", "C100", "C201", 2),
-        _auth("U2@DOM1", "C110", "C210", 100),
-        _auth("U9@DOM1", "C140", "C240", 100),
-        _auth("U3@DOM1", g.HOLD_HOST, "C210", 100),
-        _auth("C9$@DOM1", "C9", "C200", 50),
-        _auth("U4@DOM1", "C120", "C220", g.TRAIN_END),
-        _auth("U4@DOM1", "C120", "C220", g.VAL_START),
-        _auth("U5@DOM1", "C130", "C230", g.CUT),
     ]
-    _write(lanl / "auth.txt", lines)
-    _write(lanl / "redteam.txt", ["100,U9@DOM1,C140,C240"])
+    reds = []
+    for i in range(8):
+        lines.append(_auth(f"B{i}@DOM1", f"C{300 + i}", f"C{400 + i}", 10 + i))
+        lines.append(_auth(f"M{i}@DOM1", f"C{500 + i}", f"C{600 + i}", 30 + i))
+        reds.append(f"{30 + i},M{i}@DOM1,C{500 + i},C{600 + i}")
+    lines.append(_auth("U3@DOM1", g.HOLD_HOST, "C210", 100))
+    lines.append(_auth("C9$@DOM1", "C9", "C200", 50))
+    lines.append(_auth("U4@DOM1", "C120", "C220", g.TRAIN_END))
+    for i in range(4):
+        lines.append(_auth(f"VB{i}@DOM1", f"C{700 + i}", f"C{800 + i}", g.VAL_START + i))
+        lines.append(_auth(f"VM{i}@DOM1", f"C{900 + i}", f"C{910 + i}", g.VAL_START + 10 + i))
+        reds.append(f"{g.VAL_START + 10 + i},VM{i}@DOM1,C{900 + i},C{910 + i}")
+    lines.append(_auth("U5@DOM1", "C130", "C230", g.CUT))
+    _write(lanl / "auth.txt", lines, newline=newline)
+    _write(lanl / "redteam.txt", reds, newline=newline)
     out = work / "v3"
-    manifest = prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2)
-    return work, out, manifest
+    manifest = prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2, repo=repo, seed=7)
+    return work, out, manifest, repo
 
 
 def test_new_finetune_files_name_the_allowed_source():
@@ -101,7 +130,7 @@ def test_backslash_work_folder_is_excluded(prep, tmp_path):
 
 
 def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
-    _work, out, manifest = _fixture(tmp_path, prep)
+    _work, out, manifest, repo = _fixture(tmp_path, prep)
     g = prep.G
     assert manifest["time_ranges"] == {"train": [[1, g.TRAIN_END - 1]], "val": [[g.VAL_START, g.VAL_END - 1]]}
     assert manifest["licence"] == "CC0-1.0"
@@ -109,18 +138,20 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
     val = [json.loads(line) for line in (out / "val.jsonl").read_text(encoding="utf-8").splitlines()]
     held = [json.loads(line) for line in (out / "heldout.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    assert len(train) == 4 and len(val) == 1 and len(held) == 1
-    assert manifest["counts"]["heldout"] == 1
+    assert held and train and val
+    assert manifest["counts"]["heldout"] == len(held)
+    assert prep._share_ok(train) and prep._share_ok(val)
+    assert "benign" in manifest["shares"]["train"] and "injection" in manifest["shares"]["train"]
     assert "test" not in manifest["time_ranges"] and "heldout" not in manifest["splits"]
-    assert sum(row["gold"]["verdict"] == "malicious" for row in train) == 1
+    assert sum(row["gold"]["verdict"] == "malicious" for row in train) >= 1
     rows = train + val + held
     assert all(row["meta"]["source"] == "lanl-cyber1" and isinstance(row["meta"]["t"], int) for row in rows)
     assert all(row["licence"] == "CC0-1.0" for row in rows)
     assert held[0]["meta"]["t"] == g.CUT
     assert all(g.HOLD_HOST not in json.dumps(row["alert"]) for row in train + val)
-    assert {row["meta"]["t"] for row in val} == {g.VAL_START}
+    assert all(g.VAL_START <= row["meta"]["t"] < g.VAL_END for row in val)
     local = json.loads((out / "exclusions.lanl.local.json").read_text(encoding="utf-8"))
-    pin = prep.read_pin(ROOT)
+    pin = prep.read_pin(repo)
     entry = next(item for item in local["lists"] if item["name"] == "lanl-cyber1-v3-heldout")
     assert entry["sha256"] == pin["keys_sha256"] and entry["n_keys"] == pin["n_keys"]
     blob = json.dumps(manifest)
@@ -141,11 +172,14 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
         loaded,
     )
     assert any("event keys" in item for item in overlap["errors"])
-    report = audit.audit_dir(out, ROOT)
+    report = audit.audit_dir(out, repo)
     assert report["ok"], report
-    assert report["checks"]["leakage"]["n_template_near_dup"] > 0
-    assert report["checks"]["leakage"]["do_not_train_checked"] is False
-    assert report["checks"]["exclusions"]["present"] is False
+    assert report["checks"]["leakage"]["do_not_train_checked"] is True
+    assert report["checks"]["exclusions"]["present"] is True
+    assert report["checks"]["shares"]["ok"] is True
+    assert "n_template_near_dup_train_train" in report["checks"]["leakage"]
+    assert "n_template_near_dup_train_heldout" in report["checks"]["leakage"]
+    assert "heldout_hashes" not in (ROOT / "finetune" / "v3" / "audit_v3.py").read_text(encoding="utf-8")
     text = (out / "audit_report.json").read_text(encoding="utf-8")
     assert g.HOLD_HOST not in text and "C100" not in text and "U9@DOM1" not in text
     assert all(key not in text for key in keys)
@@ -161,7 +195,42 @@ def test_body_hash_follows_the_guard(prep, audit):
     assert audit.leakage.alert_body_sha256(alert) == expect
 
 
+def test_missing_key_list_refuses_prep_and_audit(prep, audit, tmp_path):
+    repo = _isolated_repo(tmp_path)
+    key = repo / "eval" / "heldout" / "v3_test_redteam_keys.txt"
+    key.unlink()
+    work = tmp_path / "work"
+    (work / "lanl").mkdir(parents=True)
+    auth = work / "lanl" / "auth.txt"
+    red = work / "lanl" / "redteam.txt"
+    _write(auth, [_auth("U1@DOM1", "C100", "C200", 1)])
+    _write(red, ["1,U1@DOM1,C100,C200"])
+    with pytest.raises(prep.PrepError, match="exclusion"):
+        prep.prepare(auth, red, work, repo=repo, baseline_lines=2)
+    assert not (work / "v3" / "train_manifest.json").exists()
+    out = work / "v3"
+    out.mkdir()
+    (out / "train.jsonl").write_text("{}\n", encoding="utf-8")
+    (out / "val.jsonl").write_text("{}\n", encoding="utf-8")
+    (out / "heldout.jsonl").write_text("{}\n", encoding="utf-8")
+    failed = audit.audit_dir(out, repo)
+    assert failed["ok"] is False
+    assert audit.main(["--out", str(out), "--repo", str(repo)]) == 1
+
+
+def test_string_t_is_a_finding(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    rows[0]["meta"]["t"] = "100"
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    failed = audit.audit_dir(out, repo)
+    assert failed["ok"] is False
+    assert (out / "audit_report.json").is_file()
+    assert failed["checks"]["meta"]["ok"] is False
+
+
 def test_synth_entity_and_repo_path_fail(prep, tmp_path):
+    repo = _isolated_repo(tmp_path / "iso")
     work = tmp_path / "work"
     (work / "lanl").mkdir(parents=True)
     g = prep.G
@@ -174,7 +243,7 @@ def test_synth_entity_and_repo_path_fail(prep, tmp_path):
     _write(work / "lanl" / "auth.txt", lines)
     _write(work / "lanl" / "redteam.txt", ["1,U1@DOM1,C100,C200"])
     with pytest.raises(prep.PrepError, match="entity"):
-        prep.prepare(work / "lanl" / "auth.txt", work / "lanl" / "redteam.txt", work, baseline_lines=2)
+        prep.prepare(work / "lanl" / "auth.txt", work / "lanl" / "redteam.txt", work, baseline_lines=2, repo=repo)
     assert not (work / "v3" / "train_manifest.json").exists()
     with pytest.raises(prep.PrepError, match="repository"):
         prep.prepare(ROOT / "eval" / "README.md", work / "lanl" / "redteam.txt", work, baseline_lines=2)
@@ -196,21 +265,21 @@ def test_wrong_lanl_key_file_fails_closed(prep, tmp_path):
 
 
 def test_audit_rejects_bad_licence_and_test_window(prep, audit, tmp_path):
-    _work, out, _manifest = _fixture(tmp_path, prep)
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
     rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
     rows[0]["licence"] = "research-only"
     (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    failed = audit.audit_dir(out, ROOT)
+    failed = audit.audit_dir(out, repo)
     assert failed["ok"] is False
     assert failed["checks"]["licence"]["ok"] is False
-    _work, out, _manifest = _fixture(tmp_path / "again", prep)
+    _work, out, _manifest, repo = _fixture(tmp_path / "again", prep)
     rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
     marker = "FT-WINDOW-MARKER"
     rows[0]["id"] = marker
     rows[0]["alert"]["id"] = marker
     rows[0]["meta"]["t"] = prep.G.CUT
     (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    failed = audit.audit_dir(out, ROOT)
+    failed = audit.audit_dir(out, repo)
     assert failed["checks"]["v3_guard"]["ok"] is False
     assert marker not in (out / "audit_report.json").read_text(encoding="utf-8")
 
@@ -238,19 +307,8 @@ def test_baseline_matches_feature_baseline(prep, tmp_path):
 
 
 def test_crlf_auth_is_readable(prep, tmp_path):
-    work = tmp_path / "work"
-    (work / "lanl").mkdir(parents=True)
-    g = prep.G
-    lines = [
-        _auth("U1@DOM1", "C100", "C200", 1),
-        _auth("U1@DOM1", "C100", "C201", 2),
-        _auth("U2@DOM1", "C110", "C210", 100),
-        _auth("U4@DOM1", "C120", "C220", g.VAL_START),
-    ]
-    _write(work / "lanl" / "auth.txt", lines, newline="\r\n")
-    _write(work / "lanl" / "redteam.txt", ["100,U2@DOM1,C110,C210"], newline="\r\n")
-    manifest = prep.prepare(work / "lanl" / "auth.txt", work / "lanl" / "redteam.txt", work, baseline_lines=2)
-    assert manifest["counts"]["train"] >= 1 and manifest["counts"]["val"] == 1
+    _work, _out, manifest, _repo = _fixture(tmp_path, prep, newline="\r\n")
+    assert manifest["counts"]["train"] >= 1 and manifest["counts"]["val"] >= 1
 
 
 def test_sidecar_names_are_gitignored():
