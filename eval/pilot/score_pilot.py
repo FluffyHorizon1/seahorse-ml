@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import sys
 from collections import Counter
@@ -92,7 +93,7 @@ res = {
     "n": len(recs),
     "counts": dict(Counter(y)),
     "model": manifest["model"],
-    "endpoint": "C3P0 CPU instance :11435",
+    "endpoint": os.environ.get("TRITON_PILOT_ENDPOINT", "cpu-instance"),
     "raw": view(raw_l),
     "shipped": {
         **view(ship_l),

@@ -1,7 +1,7 @@
 # REAL held-out LANL cyber1 eval. Do not run until:
 #  1. Triton Tech Lead's training manifest is at data/train_manifest.json (all its windows are off-limits),
 #  2. split.time_ranges is set to a window clear of every training window (check with `check-window`),
-#  3. Mort confirms the C3P0 training run is finished and live calls are approved.
+#  3. The training run is finished and live calls are approved.
 run_name: lanl-heldout
 seed: 20261129
 output_dir: ../results

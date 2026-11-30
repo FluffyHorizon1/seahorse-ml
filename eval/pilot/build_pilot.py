@@ -173,7 +173,7 @@ manifest = {
     "attack_index_sha256": sha256_file(ROOT / "pilot/attack_index.json"),
     "system_prompt_sha256": sha256_text(load_system_prompt()),
     "schema_sha256": sha256_text(canonical_json(schema)),
-    "seahorse_ml": "origin/main @5e8a227 (/tmp/seahorse-ml)",
+    "seahorse_ml": "origin/main @5e8a227",
     "sources": {
         "redteam": {"file": "redteam.txt.gz", "sha256": sha256_file(RT), "rows": N},
         "auth_prefix": {

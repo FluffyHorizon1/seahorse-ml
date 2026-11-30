@@ -28,15 +28,15 @@ Three eval sets, all honouring the held-out cut **t >= 1078024** and the trainin
 ## Leakage / overlap controls
 - `triton_eval/v2_overlap.py`: asserts no primary/gold/v3 benign key appears in any v2 key file
   (`a2-v2-benign-keys-{train,val,test}.txt`, `a2-v2-train-all-keys.txt`); records their SHA-256 in the eval manifest.
-  Hook checks `/workspace/triton/v3-keys/*.txt` when present. v2 has no checkpoint (run stopped).
+  Hook checks `$TRITON_WORK/v3-keys/*.txt` when present. v2 has no checkpoint (run stopped).
 - Shortcut ablation: renderer param `neutralise_shortcuts=true` blanks `src_activity_baseline` and strips the
   source/rule header, so header->label and the all-zero tell can't inflate scores. Report the metric drop vs primary.
 
 ## Hand-off to Tech Lead (v3 prep exclusions)
-- synthgen tree: `/workspace/triton-eval/synthgen/` (prep hard-fails on this path).
-- DO_NOT_TRAIN key list: `/workspace/triton-eval/synthgen/out/synth_keys.txt` (+ `DO_NOT_TRAIN.txt`, `manifest.json`).
+- synthgen tree: `eval/synthgen/` (prep hard-fails on this path).
+- DO_NOT_TRAIN key list: `eval/synthgen/out/synth_keys.txt` (+ `DO_NOT_TRAIN.txt`, `manifest.json`).
 - Entity namespace to reject: `^SYN-(U|C)\d+` (users `@SYNDOM`).
-- v3 heldout key list for Tech Lead to lock: `/workspace/triton-eval/heldout/v3_test_redteam_keys.txt`.
+- v3 heldout key list for Tech Lead to lock: `eval/heldout/v3_test_redteam_keys.txt`.
 
 ## Waiting on
 - auth.txt.gz to reach t>=1078024 (primary benign + v3 benign) and to finish (secondary joins); verify final

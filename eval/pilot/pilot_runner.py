@@ -1,7 +1,8 @@
 """Triton QA PILOT runner (stdlib only). Posts pre-rendered requests to the CPU local model runtime ONLY.
 
-usage: python pilot_runner.py --stages smoke[,stage1,remainder] [--dir .]
-Resumable: skips alert_ids already in predictions.jsonl. Stop: create a file named STOP in --dir (or kill PID in runner.pid).
+usage: python pilot_runner.py --url <chat-url> --stages smoke[,stage1,remainder] [--dir .]
+The chat URL may also be set with TRITON_PILOT_URL. Resumable: skips alert_ids already in predictions.jsonl.
+Stop: create a file named STOP in --dir (or kill PID in runner.pid).
 RAM guard: checks free physical RAM every 15 s and before each request; < 8 GB -> stop immediately (os._exit).
 """
 
@@ -15,7 +16,6 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-URL = "http://127.0.0.1:11435/api/chat"  # CPU instance; never 11434
 MIN_FREE_GB = 8.0
 CONCURRENCY = 2
 
@@ -48,9 +48,13 @@ def now():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stages", required=True)
+    ap.add_argument("--url", default=os.environ.get("TRITON_PILOT_URL"), help="local model runtime chat URL")
     ap.add_argument("--dir", default=os.path.dirname(os.path.abspath(__file__)))
     ap.add_argument("--timeout", type=float, default=600)
     a = ap.parse_args()
+    if not a.url:
+        ap.error("pass --url or set TRITON_PILOT_URL")
+    url = a.url
     d = a.dir
     stages = set(a.stages.split(","))
     pred_p, log_p, st_p = (os.path.join(d, n) for n in ("predictions.jsonl", "runner.log", "status.json"))
@@ -136,7 +140,7 @@ def main():
                 return
             guard("dispatch")
             data = json.dumps(q["body"]).encode("utf-8")
-            req = urllib.request.Request(URL, data=data, headers={"Content-Type": "application/json"}, method="POST")
+            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
             t0 = time.monotonic()
             rec = {"alert_id": q["alert_id"], "stage": q["stage"], "model": q["body"]["model"], "ts_utc": now()}
             try:

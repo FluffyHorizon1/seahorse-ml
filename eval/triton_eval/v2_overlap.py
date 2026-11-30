@@ -1,8 +1,9 @@
 """Check that no eval benign key (primary gold, v3 heldout, secondary join) collides with any v2 training key,
 and record the v2 key-file SHA-256s in the eval manifest. Leaves a hook for v3 key lists when they land.
 
-v2 files (in /workspace/triton): a2-v2-benign-keys-{train,val,test}.txt, a2-v2-train-all-keys.txt, plus the
-redteam key lists. v3 files will arrive in /workspace/triton/v3-keys/ and are checked when present.
+v2 files (under `$TRITON_WORK`, passed in as `triton_dir`): a2-v2-benign-keys-{train,val,test}.txt,
+a2-v2-train-all-keys.txt, plus the redteam key lists. v3 files arrive in `$TRITON_WORK/v3-keys/` and are
+checked when present.
 """
 
 from __future__ import annotations

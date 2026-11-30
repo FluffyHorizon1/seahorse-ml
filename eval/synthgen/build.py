@@ -22,7 +22,7 @@ These synthetic attack events exist ONLY to evaluate the Triton detection fine-t
 How to exclude in prep:
 - Drop every event whose lanl-cyber1-v1 key is listed in synth_keys.txt (sha256 of the list: {ksha}).
 - Drop every row whose user or computer matches the reserved regex: {rx}
-- Exclude everything under /workspace/triton-eval/ (eval harness tree).
+- Exclude the eval harness tree (`eval/`).
 
 Generator: triton-synthgen {ver} (code sha256 {csha}).
 Owner: Triton QA. Contact before any dataset build that could touch this namespace.

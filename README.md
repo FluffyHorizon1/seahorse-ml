@@ -35,7 +35,7 @@ pip install -e .
 python scripts/fetch_attack.py --dir data   # downloads ATT&CK STIX and builds data/attack_index.json
 
 triton-triage triage examples/alerts/shadow-copy-deletion.json \
-  --base-url http://127.0.0.1:8080 --model <your-local-model> \
+  --base-url http://127.0.0.1:11434 --protocol ollama --model <your-local-model> \
   --attack-index data/attack_index.json
 ```
 

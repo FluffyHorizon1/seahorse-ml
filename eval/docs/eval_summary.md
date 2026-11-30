@@ -30,11 +30,8 @@ results/<run_id>/eval_summary.json            always, next to metrics.json / rep
 ```
 `summary_dir` = config `summary.output_dir` (default: the results root). The index is updated under a file lock.
 
-## Proposed handoff (to agree with Tech Lead)
-- Box publishes ONLY the summary tree (not eval.jsonl, predictions or LANL data) to C3P0 at
-  `/srv/triton-analytics/data/eval/` (owner: the sync user; dashboard service user has read-only access).
-- Transport: one-way push from the box after each run, e.g. `rsync -a --delete-after --include='*/' --include='*.json'
-  --exclude='*' results/ c3p0:/srv/triton-analytics/data/eval/` over the existing Tailscale/SSH path, with
-  `rsync --delay-updates` so `latest/` and `index.json` flip together. Not to be set up until the training run is done.
+## Proposed handoff
+- Publish only the summary tree (not eval.jsonl, predictions or LANL data) to the dashboard host. The push is one-way.
+- Flip `latest/` and `index.json` together so a reader never sees a partial update.
 - Dashboard reads `index.json` for the run list and `latest/eval_summary.json` for the default view; checks
   `schema == "triton-eval-summary"` and `schema_version` major == 1; shows empty states for nulls / missing files.
