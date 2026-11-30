@@ -54,6 +54,7 @@ def test_triage_ollama_with_validation():
     c = LocalModelClient(ModelConfig(model="local-model"), opener=fake_server(MODEL_OUT, "ollama", seen))
     r = triage(INJ, c, IDX)
     assert r.ok and r.needs_human
+    assert r.to_dict()["attack_index_version"] == "test-1"
     assert r.result["attack_techniques"] == ["T1110", "T1059.001"]
     statuses = [x["status"] for x in r.attack_report]
     assert statuses == ["valid", "replaced", "deprecated", "unknown"]
@@ -75,7 +76,7 @@ def test_triage_openai_protocol():
     seen = []
     cfg = ModelConfig(base_url="http://127.0.0.1:8080/", model="local-model", protocol="openai")
     r = triage(INJ, LocalModelClient(cfg, opener=fake_server(MODEL_OUT, "openai", seen)))
-    assert r.ok
+    assert r.ok and r.attack_index_version is None
     url, body = seen[0]
     assert url == "http://127.0.0.1:8080/v1/chat/completions"
     assert body["response_format"]["type"] == "json_schema"
@@ -85,7 +86,7 @@ def test_bad_model_output_is_not_trusted():
     seen = []
     bad = dict(MODEL_OUT, verdict="totally fine")
     r = triage(INJ, LocalModelClient(ModelConfig(), opener=fake_server(bad, "ollama", seen)), IDX)
-    assert not r.ok and r.needs_human and r.errors
+    assert not r.ok and r.needs_human and r.errors and r.attack_index_version == "test-1"
 
 
 def test_server_down():

@@ -137,6 +137,7 @@ class TriageResult:
     latency_s: float | None = None
     needs_human: bool = True
     guardrails: list[str] = field(default_factory=list)
+    attack_index_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -144,6 +145,7 @@ class TriageResult:
             "result": self.result,
             "errors": self.errors,
             "attack_report": self.attack_report,
+            "attack_index_version": self.attack_index_version,
             "latency_s": self.latency_s,
             "needs_human": self.needs_human,
             "guardrails": self.guardrails,
@@ -159,26 +161,32 @@ def triage(
     decoy_sources: tuple[str, ...] = ("decoy", "deception"),
 ) -> TriageResult:
     """Triage one alert. Never raises for model/server problems; returns ok=False instead."""
+    version = index.version if index else None
+
+    def finish(result: TriageResult) -> TriageResult:
+        result.attack_index_version = version
+        return result
+
     try:
         alert = coerce_alert(alert)
     except AlertShapeError as e:
-        return TriageResult(False, None, [str(e)])
+        return finish(TriageResult(False, None, [str(e)]))
     try:
         candidates = index.candidates_block(retrieval_query(alert), k_candidates) if index else None
         msgs = build_messages(alert, candidates, system_in_messages)
     except (TypeError, ValueError) as e:
-        return TriageResult(False, None, [f"alert could not be read: {e}"])
+        return finish(TriageResult(False, None, [f"alert could not be read: {e}"]))
     try:
         reply = client.chat(msgs, schema=load_schema())
     except ModelError as e:
-        return TriageResult(False, None, [str(e)])
+        return finish(TriageResult(False, None, [str(e)]))
     try:
         out = parse_json(reply.content)
     except ValueError:
-        return TriageResult(False, None, ["model output is not valid JSON"], latency_s=reply.latency_s)
+        return finish(TriageResult(False, None, ["model output is not valid JSON"], latency_s=reply.latency_s))
     errs = validate(out)
     if errs:
-        return TriageResult(False, out if isinstance(out, dict) else None, errs, latency_s=reply.latency_s)
+        return finish(TriageResult(False, out if isinstance(out, dict) else None, errs, latency_s=reply.latency_s))
     report: list[dict[str, Any]] = []
     if index:
         kept, rep = index.validate(out["attack_techniques"])
@@ -186,4 +194,4 @@ def triage(
         report = [vars(v) for v in rep]
     applied = apply_guardrails(alert, out, tuple(d.lower() for d in decoy_sources))
     needs_human = bool(applied) or out["verdict"] != "benign" or out["confidence"] < 0.8
-    return TriageResult(True, out, [], report, reply.latency_s, needs_human, applied)
+    return finish(TriageResult(True, out, [], report, reply.latency_s, needs_human, applied))

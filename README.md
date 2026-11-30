@@ -32,7 +32,7 @@ evaluated for this task.
 
 ```bash
 pip install -e .
-python scripts/fetch_attack.py --dir data   # downloads ATT&CK STIX and builds data/attack_index.json
+python scripts/fetch_attack.py --dir data   # pinned ATT&CK STIX (sha256-checked) -> data/attack_index.json
 
 triton-triage triage examples/alerts/shadow-copy-deletion.json \
   --base-url http://127.0.0.1:11434 --protocol ollama --model <your-local-model> \
@@ -69,6 +69,7 @@ retrieval, which helps when your alerts come from Sigma rules.
     "next_steps": ["..."]
   },
   "attack_report": [{"input": "T1490", "status": "valid", "id": "T1490", "name": "Inhibit System Recovery", "note": ""}],
+  "attack_index_version": "20.1",
   "needs_human": true,
   "guardrails": []
 }
@@ -101,3 +102,17 @@ Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 MITRE ATT&CK® is a registered trademark of The MITRE Corporation. ATT&CK data is not bundled. It is downloaded at
 setup time and used under the [ATT&CK Terms of Use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/).
 Sigma rules, if you use them, are licensed separately by their authors under the Detection Rule License.
+
+## ATT&CK pin
+
+`scripts/fetch_attack.py` downloads one published Enterprise STIX release and checks its sha256 against
+[`src/triton_triage/data/attack_pin.json`](src/triton_triage/data/attack_pin.json) before building
+`data/attack_index.json`. The current pin is ATT&CK **20.1** (git tag `v20.1`). The bundle stays out of git.
+
+When an index is loaded, triage JSON includes `attack_index_version`. `build-index` prints the same version, and
+`validate-ids` includes it in its JSON.
+
+To move the pin, pick a **released tag** (not the moving `master` branch), download that tag's
+`enterprise-attack-<version>.json`, and record the version, URL and `sha256sum` in the pin file. A checksum
+mismatch deletes the download and fails. Passing `--url` requires `--sha256`. The eval harness uses the same pin
+(`python -m triton_eval fetch-attack`).

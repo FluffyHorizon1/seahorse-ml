@@ -30,7 +30,7 @@ docs/gold_labelling.md               hand-labelling guide (class + ATT&CK mappin
 schemas/eval_summary.v1.schema.json, schemas/eval_index.v1.schema.json   dashboard contract
 examples/eval_summary.example.json   generated from the mock run (the committed eval_summary fixture)
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
-tests/                               pytest (81 tests; 2 skip without LANL redteam or v2 key lists)
+tests/                               pytest (83 tests; 2 skip without LANL redteam or v2 key lists)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
@@ -50,7 +50,7 @@ Everything else runs CPU-only on synthetic fixtures, with no network.
 python3 -m venv .venv && .venv/bin/pip install numpy pytest pyyaml scikit-learn jsonschema
 .venv/bin/pip install -e /path/to/seahorse-ml        # optional: reuse classes/schema, needed for live adapters
 .venv/bin/python -m pytest -q
-.venv/bin/python -m triton_eval fetch-attack --out data/attack --version 20.1
+.venv/bin/python -m triton_eval fetch-attack --out data/attack   # pinned Enterprise release; checksum verified
 .venv/bin/python -m triton_eval run --config configs/mock_fixture.yaml    # -> results/mock-fixture-<hash>/
 .venv/bin/python -m triton_eval check-window --train-manifest data/train_manifest.json --range START END --guard-s 3600
 .venv/bin/python -m triton_eval check-overlap --eval-dir results/<run>/dataset --train-manifest data/train_manifest.json

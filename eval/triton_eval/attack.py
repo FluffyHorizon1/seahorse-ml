@@ -18,9 +18,8 @@ from typing import Any
 from .util import sha256_file, write_json
 
 INDEX_URL = "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/index.json"
-VERSIONED_URL = (
-    "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack-{v}.json"
-)
+# Tag URL, not the moving master file. fetch_catalog still requires the pinned checksum.
+TAGGED_URL = "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/v{v}/enterprise-attack/enterprise-attack-{v}.json"
 STRICT_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$")
 LOOSE_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?(?!\.?\d)", re.IGNORECASE)  # "T1059.1" is malformed, not T1059
 
@@ -98,22 +97,67 @@ class AttackCatalog:
 
 
 def latest_enterprise_version(index_url: str = INDEX_URL) -> str:
+    """Look up the newest version name. Used only when choosing a new pin, not as the eval default."""
     with urllib.request.urlopen(index_url, timeout=60) as r:
         idx = json.load(r)
     coll = next(c for c in idx["collections"] if "enterprise" in c["name"].lower())
     return coll["versions"][0]["version"]
 
 
-def fetch_catalog(out_dir: str | Path, version: str | None = None) -> AttackCatalog:
-    """Download the (pinned) Enterprise bundle, then write attack_catalog.json beside it."""
+def load_attack_pin() -> dict:
+    """The same pin ``scripts/fetch_attack.py`` verifies. Raises if the package data is missing."""
+    try:
+        from triton_triage.attack_pin import load_pin
+    except ImportError:
+        import sys
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+        from triton_triage.attack_pin import load_pin
+
+    return load_pin()
+
+
+def fetch_target(version: str | None = None, sha256: str | None = None, url: str | None = None) -> dict[str, str]:
+    """Resolve the bundle to download. The default is the pinned release, checksum included.
+
+    Any other version or URL requires an explicit sha256. This function does not touch the network.
+    """
+    pin = load_attack_pin()
+    if version in (None, pin["version"]) and url in (None, pin["url"]):
+        return {"version": pin["version"], "url": pin["url"], "sha256": (sha256 or pin["sha256"]).lower()}
+    if not sha256:
+        raise ValueError(
+            f"a sha256 is required when fetching an ATT&CK bundle other than the pinned release {pin['version']} ({pin['url']})"
+        )
+    version = version or ""
+    resolved = url or (TAGGED_URL.format(v=version) if version else "")
+    if not resolved:
+        raise ValueError("pass a version or a url")
+    return {"version": version, "url": resolved, "sha256": sha256.lower()}
+
+
+def fetch_catalog(
+    out_dir: str | Path, version: str | None = None, sha256: str | None = None, url: str | None = None
+) -> AttackCatalog:
+    """Download the pinned Enterprise bundle (checksum verified), then write attack_catalog.json beside it."""
+    from triton_triage.attack_pin import verify_file
+
+    target = fetch_target(version, sha256, url)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    version = version or latest_enterprise_version()
-    url = VERSIONED_URL.format(v=version)
-    stix = out / f"enterprise-attack-{version}.json"
+    stix = out / f"enterprise-attack-{target['version'] or 'custom'}.json"
     if not stix.exists():
-        urllib.request.urlretrieve(url, stix)
-    cat = AttackCatalog.from_stix(stix, source=url)
+        try:
+            urllib.request.urlretrieve(target["url"], stix)
+        except Exception:
+            stix.unlink(missing_ok=True)
+            raise
+    try:
+        verify_file(stix, target["sha256"])
+    except ValueError:
+        stix.unlink(missing_ok=True)
+        raise
+    cat = AttackCatalog.from_stix(stix, source=target["url"])
     cat.to_json(out / "attack_catalog.json")
     return cat
 

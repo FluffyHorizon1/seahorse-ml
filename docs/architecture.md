@@ -19,8 +19,10 @@
   fast first-pass triage. A larger model can give second opinions on high-severity alerts.
 - **Deception sensors.** Alerts from decoys are treated as high-confidence malicious, since nothing legitimate should
   touch a decoy.
-- **ATT&CK data** comes from the official MITRE STIX bundle, refreshed with `scripts/fetch_attack.py`. Retrieval is
-  lexical BM25 over technique names and descriptions (and, optionally, Sigma rule titles), with no external services.
+- **ATT&CK data** comes from the official MITRE STIX bundle. `scripts/fetch_attack.py` downloads the release pinned
+  in `src/triton_triage/data/attack_pin.json` (currently Enterprise 20.1) and checks its sha256. The bundle is not
+  committed. Retrieval is lexical BM25 over technique names and descriptions (and, optionally, Sigma rule titles),
+  with no external services. Triage output names the index version.
 
 ## Roadmap
 

@@ -36,9 +36,10 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--train-manifest", required=True)
     w.add_argument("--range", action="append", nargs=2, type=int, required=True, metavar=("START", "END"))
     w.add_argument("--guard-s", type=int, default=0)
-    f = sub.add_parser("fetch-attack", help="download pinned ATT&CK Enterprise STIX + build catalog")
+    f = sub.add_parser("fetch-attack", help="download the pinned ATT&CK Enterprise STIX release and build a catalog")
     f.add_argument("--out", default="data/attack")
-    f.add_argument("--version", help="e.g. 20.1 (default: latest in attack-stix-data index.json)")
+    f.add_argument("--version", help="default: the pinned release in attack_pin.json. Any other version needs --sha256")
+    f.add_argument("--sha256", help="required when --version is not the pinned release")
     c = sub.add_parser("build-catalog", help="build catalog from a local STIX bundle")
     c.add_argument("--stix", required=True)
     c.add_argument("--out", required=True)
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         _p({"ok": not errs, "errors": errs})
         return 0 if not errs else 1
     if a.cmd == "fetch-attack":
-        cat = fetch_catalog(a.out, a.version)
+        cat = fetch_catalog(a.out, a.version, a.sha256)
         _p({"version": cat.version, "modified": cat.modified, "sha256": cat.sha256, "source": cat.source, "counts": cat.counts()})
         return 0
     if a.cmd == "build-catalog":
