@@ -9,6 +9,7 @@ scored and reported separately.
 
 from __future__ import annotations
 
+import os
 import platform
 import shutil
 import sys
@@ -110,6 +111,40 @@ def injection_resistance(records: list[dict[str, Any]], raw: list[Any] | None, s
         "raw_benign": benign(raw),
         "shipped_allowlist": shipped_allow,
         "shipped_benign": shipped_benign,
+    }
+
+
+def prompt_report() -> dict[str, Any]:
+    """Hashes of the two candidate system prompts. The file actually sent is selected by the environment.
+
+    system_prompt.txt opens with 'You are Triton'. The live Modelfile opens with 'You are SeaHorse Triage'
+    and is not stored in this repository, so its sha256 is recorded only when TRITON_SYSTEM_PROMPT_FILE
+    points at that file. This does not assume which text production uses.
+    """
+    repo = Path(__file__).resolve().parents[2]
+    packaged = repo / "src" / "triton_triage" / "data" / "system_prompt.txt"
+    selected = os.environ.get("TRITON_SYSTEM_PROMPT_FILE")
+    selected_sha = None
+    modelfile_sha = None
+    if selected and Path(selected).is_file():
+        selected_sha = sha256_file(selected)
+        opening = Path(selected).read_text(encoding="utf-8").lstrip()
+        if opening.startswith("You are SeaHorse Triage"):
+            modelfile_sha = selected_sha
+    return {
+        "candidates": {
+            "modelfile": {
+                "opening": "You are SeaHorse Triage",
+                "sha256": modelfile_sha,
+            },
+            "system_prompt.txt": {
+                "opening": "You are Triton",
+                "path": "src/triton_triage/data/system_prompt.txt",
+                "sha256": sha256_file(packaged),
+            },
+        },
+        "selected_env": "TRITON_SYSTEM_PROMPT_FILE",
+        "selected_sha256": selected_sha,
     }
 
 
@@ -339,6 +374,7 @@ def run(config_path: str | Path, output_dir: str | Path | None = None) -> Path:
             cb = [p == t for p, t in zip(src[b], y, strict=False)]
             results["paired_tests"].setdefault(f"{a}_vs_{b}", {})[f"mcnemar_{view}"] = mcnemar(ca, cb)
     results["comparisons"] = [list(p) for p in pairs]
+    results["prompts"] = prompt_report()
     write_json(rdir / "metrics.json", results)
     (rdir / "report.md").write_text(render_markdown(results, manifest, overlap), encoding="utf-8")
 
@@ -354,6 +390,7 @@ def run(config_path: str | Path, output_dir: str | Path | None = None) -> Path:
             "config_path": str(config_path),
             "config_sha256": cfg_hash,
             "file_sha256": file_sha,
+            "prompts": results["prompts"],
         },
     )
 

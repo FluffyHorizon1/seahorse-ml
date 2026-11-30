@@ -5,14 +5,19 @@
     "default": null,
     "env": "TRITON_ENDPOINT",
     "protocol": "openai",
-    "protocol_note": "Chat-completions API at /v1/chat/completions. Set TRITON_ENDPOINT to the server base URL; there is no default host. TRITON_BASELINE_BASE_URL overrides TRITON_ENDPOINT for this adapter. Set TRITON_BASELINE_PROTOCOL=ollama if the server speaks /api/chat."
+    "protocol_note": "Chat-completions API at /v1/chat/completions. TRITON_ENDPOINT is the only base URL and has no default. Set TRITON_BASELINE_PROTOCOL=ollama if the server speaks /api/chat."
   },
   "frozen_manifest": "frozen/public-v1/manifest.json",
-  "frozen_manifest_sha256": "8ffa0ebff541d5bf97996921d4d843649f69777be8799b44002e4dbfdda8c2fa",
+  "frozen_manifest_sha256": "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
   "frozen_set": "public-v1",
-  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
+  "live_command": "TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml",
+  "model": {
+    "default": null,
+    "env": "TRITON_MODEL",
+    "pinned_tag": "triton-triage:v0"
+  },
   "live_config": "configs/prompt_baseline_public_v1.live.yaml",
-  "live_config_sha256": "efd8f7c6bda8569491d8a78d97e23953486328ecd797dc9ac8674bd690059120",
+  "live_config_sha256": "34424de23f024fc1e17ca14bbf9fe0c2306b59326d8596dac9c7c3365e584d14",
   "live_prerequisites": [
     "python scripts/fetch_attack.py --dir data",
     "python -m triton_eval fetch-attack --out data/attack"
@@ -20,5 +25,16 @@
   "mock_command": "python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml",
   "mock_config": "configs/prompt_baseline_public_v1.mock.yaml",
   "mock_config_sha256": "8fd12065a07db89a853557bd9ce653c534e9252ff885640b10436a76e6752d29",
-  "name": "prompt-baseline-public-v1"
+  "name": "prompt-baseline-public-v1",
+  "prompts": {
+    "modelfile": {
+      "opening": "You are SeaHorse Triage",
+      "sha256": null
+    },
+    "system_prompt.txt": {
+      "opening": "You are Triton",
+      "path": "src/triton_triage/data/system_prompt.txt",
+      "sha256": "c97e42426a7492dcfe9bd83d9205b81dde249d4bf1eb46b390c0614934e1a0ce"
+    }
+  }
 }

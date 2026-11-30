@@ -51,17 +51,19 @@ python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
 
 # Later, against a model server you name. Needs the pinned STIX fetched first
 # (repo root: python scripts/fetch_attack.py --dir data && python -m triton_eval fetch-attack --out data/attack).
-# TRITON_ENDPOINT is required. The repo does not name a host or port.
-TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=http://<model-host>:<port> \
+TRITON_EVAL_ALLOW_LIVE=1 TRITON_ENDPOINT=<model-server-base-url> \
+  TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> \
   python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
 ```
 
-The live config does not contain an endpoint. Set `TRITON_ENDPOINT` to the server base URL or the run fails
-before any request. The wire protocol in the config is the chat-completions API (`openai`, path
-`/v1/chat/completions`). `TRITON_BASELINE_BASE_URL` overrides `TRITON_ENDPOINT` for this adapter.
-`TRITON_BASELINE_MODEL` and `TRITON_BASELINE_PROTOCOL` override the model id and the protocol.
-Set `TRITON_BASELINE_PROTOCOL=ollama` if the server speaks `/api/chat`. Live calls also require
-`TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
+The live config does not contain a host, port, or model name. `TRITON_ENDPOINT` is the only base URL and it
+has no default. `TRITON_MODEL` must be `triton-triage:v0`; a bare name or `:latest` is rejected.
+`TRITON_SYSTEM_PROMPT_FILE` selects the prompt. The run records the sha256 of both candidates:
+`src/triton_triage/data/system_prompt.txt` (opens with "You are Triton") and the live Modelfile (opens with
+"You are SeaHorse Triage"). The Modelfile is not in this repository; its sha256 is filled when that file is
+the one selected. The wire protocol in the config is the chat-completions API (`openai`, path
+`/v1/chat/completions`). Set `TRITON_BASELINE_PROTOCOL=ollama` if the server speaks `/api/chat`. Live calls
+also require `TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
 
 ## Frozen public held-out set
 

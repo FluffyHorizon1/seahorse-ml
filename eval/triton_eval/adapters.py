@@ -205,8 +205,33 @@ class TritonEndpointAdapter(Adapter):
         return os.environ.get(f"{self.env_prefix}_{k}")
 
     def endpoint(self) -> str | None:
-        """Model server base URL. No built-in host: set TRITON_ENDPOINT, or the adapter's own *_BASE_URL."""
-        return self._env("BASE_URL") or os.environ.get("TRITON_ENDPOINT") or None
+        """Base URL from TRITON_ENDPOINT only. There is no default host."""
+        return os.environ.get("TRITON_ENDPOINT") or None
+
+    @staticmethod
+    def _require_model(name: str | None) -> str:
+        if not name:
+            raise LiveCallsDisabled(
+                "TRITON_MODEL is not set. This frozen baseline is pinned to triton-triage:v0. There is no default."
+            )
+        tag = name.rsplit(":", 1)
+        if len(tag) != 2 or not tag[1] or tag[1] == "latest":
+            raise LiveCallsDisabled(
+                f"TRITON_MODEL {name!r} needs an explicit tag such as triton-triage:v0, never a bare name or :latest."
+            )
+        if name != "triton-triage:v0":
+            raise LiveCallsDisabled("TRITON_MODEL for this frozen baseline must be triton-triage:v0.")
+        return name
+
+    def _require_prompt(self) -> str:
+        path = os.environ.get("TRITON_SYSTEM_PROMPT_FILE")
+        if not path or not Path(path).is_file():
+            raise LiveCallsDisabled(
+                "TRITON_SYSTEM_PROMPT_FILE is not set to a prompt file. "
+                "Choose the packaged system_prompt.txt (You are Triton) or the live Modelfile (You are SeaHorse Triage). "
+                "This run does not assume which one production uses."
+            )
+        return Path(path).read_text(encoding="utf-8").strip()
 
     def describe(self) -> dict[str, Any]:  # never includes secrets
         return {
@@ -216,7 +241,8 @@ class TritonEndpointAdapter(Adapter):
             "base_url_env": f"{self.env_prefix}_BASE_URL",
             "endpoint_env": "TRITON_ENDPOINT",
             "base_url": redact(self.endpoint()),
-            "model_env": f"{self.env_prefix}_MODEL",
+            "model_env": "TRITON_MODEL",
+            "model": os.environ.get("TRITON_MODEL") or "<unset>",
             "api_key": redact(self._env("API_KEY")),
             "protocol": self._env("PROTOCOL") or self.protocol or "ollama",
             "use_attack_candidates": self.use_attack_candidates,
@@ -240,10 +266,12 @@ class TritonEndpointAdapter(Adapter):
                 raise LiveCallsDisabled(
                     f"{self.name}: TRITON_ENDPOINT is not set. Set it to the model server base URL. There is no default endpoint."
                 )
+            model = self._require_model(os.environ.get("TRITON_MODEL"))
+            self._system_prompt = self._require_prompt()
             self._client = LocalModelClient(
                 ModelConfig(
                     base_url=base,
-                    model=self._env("MODEL") or self.model_default or "triton-triage",
+                    model=model,
                     protocol=self._env("PROTOCOL") or self.protocol or "ollama",
                     timeout_s=self.timeout_s,
                     api_key=self._env("API_KEY"),
@@ -265,8 +293,14 @@ class TritonEndpointAdapter(Adapter):
         alert = record["alert"]
         aid = alert["id"]
         cands = self._index.candidates_block(retrieval_query(alert)) if self._index else None
+        messages = build_messages(alert, cands, self.system_in_messages)
+        if self.system_in_messages:
+            if messages and messages[0].get("role") == "system":
+                messages[0]["content"] = self._system_prompt
+            else:
+                messages.insert(0, {"role": "system", "content": self._system_prompt})
         try:
-            reply = self._client.chat(build_messages(alert, cands, self.system_in_messages), schema=load_schema())
+            reply = self._client.chat(messages, schema=load_schema())
         except ModelError as e:
             return Prediction(aid, None, [], ok=False, error=str(e))
         try:

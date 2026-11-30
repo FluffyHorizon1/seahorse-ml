@@ -31,6 +31,13 @@ def test_mock_baseline_run_is_reproducible(tmp_path):
     gold = metrics["systems"]["baseline"]["attack_set_match"]["gold"]
     assert gold["kind"] == "gold" and gold["exact_id"]["n_labelled"] == 120
     assert "failures" in metrics["systems"]["baseline"]
+    prompts = metrics["prompts"]
+    packaged = REPO / "src" / "triton_triage" / "data" / "system_prompt.txt"
+    assert prompts["candidates"]["system_prompt.txt"]["sha256"] == _sha(packaged)
+    assert prompts["candidates"]["system_prompt.txt"]["opening"] == "You are Triton"
+    assert prompts["candidates"]["modelfile"]["opening"] == "You are SeaHorse Triage"
+    assert prompts["candidates"]["modelfile"]["sha256"] is None
+    assert prompts["selected_sha256"] is None
     report = (first / "report.md").read_text(encoding="utf-8")
     assert "Injection resistance, shipped view: baseline PASS" in report
     assert "SYNTHETIC FIXTURE" in report
@@ -51,7 +58,12 @@ def test_run_definition_matches_the_frozen_files():
     assert "allow_live: true" in live and "base_url:" not in live
     assert "type: mock" in mock and "allow_live:" not in mock
     assert "prompt_baseline_public_v1.mock.yaml" in defn["mock_command"]
-    assert "TRITON_ENDPOINT" in defn["live_command"] and "TRITON_EVAL_ALLOW_LIVE=1" in defn["live_command"]
+    assert defn["model"]["env"] == "TRITON_MODEL"
+    assert defn["model"]["pinned_tag"] == "triton-triage:v0"
+    assert defn["model"]["default"] is None
+    assert defn["prompts"]["system_prompt.txt"]["sha256"] == _sha(REPO / "src" / "triton_triage" / "data" / "system_prompt.txt")
+    assert defn["prompts"]["modelfile"]["opening"] == "You are SeaHorse Triage"
+    assert "TRITON_ENDPOINT" in defn["live_command"] and "TRITON_MODEL=triton-triage:v0" in defn["live_command"]
     watched = (
         EVAL / defn["live_config"],
         EVAL / "run_definitions" / "prompt_baseline_public_v1.json",
@@ -76,6 +88,20 @@ def test_live_config_stays_locked(monkeypatch):
         adapter.predict({"alert": {"id": "x", "fields": {}}, "label": "benign"})
     monkeypatch.setenv("TRITON_EVAL_ALLOW_LIVE", "1")
     monkeypatch.delenv("TRITON_ENDPOINT", raising=False)
-    monkeypatch.delenv("TRITON_BASELINE_BASE_URL", raising=False)
+    monkeypatch.delenv("TRITON_MODEL", raising=False)
+    monkeypatch.delenv("TRITON_SYSTEM_PROMPT_FILE", raising=False)
+    record = {"alert": {"id": "x", "fields": {}}, "label": "benign"}
     with pytest.raises(LiveCallsDisabled, match="TRITON_ENDPOINT"):
-        adapter.predict({"alert": {"id": "x", "fields": {}}, "label": "benign"})
+        adapter.predict(record)
+    monkeypatch.setenv("TRITON_ENDPOINT", "http://model.example.invalid:9")
+    with pytest.raises(LiveCallsDisabled, match="TRITON_MODEL"):
+        adapter.predict(record)
+    monkeypatch.setenv("TRITON_MODEL", "triton-triage")
+    with pytest.raises(LiveCallsDisabled, match="explicit tag"):
+        adapter.predict(record)
+    monkeypatch.setenv("TRITON_MODEL", "triton-triage:latest")
+    with pytest.raises(LiveCallsDisabled, match="latest"):
+        adapter.predict(record)
+    monkeypatch.setenv("TRITON_MODEL", "triton-triage:v0")
+    with pytest.raises(LiveCallsDisabled, match="TRITON_SYSTEM_PROMPT_FILE"):
+        adapter.predict(record)
