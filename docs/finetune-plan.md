@@ -49,7 +49,7 @@ never training data (#9). Lists named in `eval/DO_NOT_TRAIN_REGISTRY.md` are exc
 lists stay out of git.
 
 `prep_v3.py` and the leakage-audit entry point are not in the repository yet (#23). Nothing is trained
-until that issue's preparation and audit import `v3_guard.py` and a data audit has been accepted.
+until G2 is accepted.
 
 ## Compute
 
@@ -71,42 +71,66 @@ if all of the following hold:
 - It does not regress on the injection case. Issue #3 requires that case not to produce a benign or
   allow-list outcome.
 
-There is no measured baseline score to cite yet. This plan does not invent one.
+There is no measured baseline score to cite yet. This plan does not invent one. When a frozen baseline
+run exists, the comparison links that run definition and does not quote scores into this file.
 
-Artefacts are versioned so the previous model can be restored (#9). Weights, datasets, and key lists
-are not committed (`scripts/check_repo_hygiene.py`).
+The current model stays tagged `v0` so it can be restored (#9). A fine-tuned adapter becomes the
+default only when the owner approves that promotion at G4. Weights, datasets, and key lists are not
+committed (`scripts/check_repo_hygiene.py`).
 
 ## Gates
 
-Each gate is accepted by Triton QA where the gate produces an audit or an evaluation result. The owner's
-approval is required before any training run. Paid cloud compute is not started without that approval
-(#9). Public CI stays a CPU fixture run and does not call a live model (#3).
+Triton QA accepts G0, G1, and G2. G3 and G4 are owner approvals of one specific decision each. Paid
+cloud compute is not started without the G3 approval (#9). Public CI stays a CPU fixture run and does
+not call a live model (#3).
 
-### G0 — data audit
-
-#23 preparation and the leakage audit run on the train split above. The audit hard-fails on the
-`DO_NOT_TRAIN` registry, on `HOLD_HOST`, and on the held-out time windows. It emits a training manifest
-in the shape of `eval/fixtures/train_manifest.synthetic.json`, suitable for
-`python -m triton_eval check-overlap` and `check-window`, and a report of counts, hashes, and pass/fail
-only. Missing or excluded `licence` values fail the audit. Triton QA accepts that report. The report
-does not include key lists.
-
-### G1 — eval freeze
+### G0 — frozen baseline and gold set
 
 The #3 prompt baseline can be reproduced from the harness on the LANL v3 test split. The #4 gold set is
 frozen: at least 100 alerts, group-wise rather than row-wise, with a checksum manifest, and never used
-as training data. It includes the injection case. Triton QA accepts the freeze. G3 compares against
+as training data. It includes the injection case. Triton QA accepts the freeze. Later comparison uses
 this freeze and no later edit of it.
 
-### G2 — environment probe
+### G1 — licence register
 
-On a consumer GPU, record whether the QLoRA setup (NF4 quantisation, fp32 compute, no bf16) can run,
-and whether a larger local model loads as a memory probe. The probe does not train and does not emit
-an adapter. Triton QA accepts the written note before a training run is requested. The note does not
-by itself approve training.
+`docs/audits/dataset_sources.json` (#27) is the register for #15, and it is clean for this run. Every
+training example's `source` and `licence` are allowed there. A research-only or non-commercial source
+is excluded. UNSW-NB15 stays deny pending a follow-up. Triton QA accepts that the register and the
+prepared examples agree.
 
-### G3 — training run
+### G2 — data-quality audit
 
-Starts only after G0, G1, and G2 are accepted and the owner has approved the run. One epoch, 2,000 to
-3,000 examples from the train split, then the ship gate above. Triton QA accepts the comparison.
-If the gate fails, the adapter is not shipped and the previous model stays in place.
+#23 preparation and the leakage audit run on the train split above. The audit emits a training manifest
+in the shape of `eval/fixtures/train_manifest.synthetic.json`, suitable for
+`python -m triton_eval check-overlap` and `check-window`, and a report of counts, hashes, and pass/fail
+only. The report does not include key lists. Triton QA accepts the report only if every limit below
+passes:
+
+- Benign share is 30–70%.
+- Injection share is 2–15%.
+- Inter-annotator kappa is at least 0.70 on a sample of max(100 rows, 5%).
+- Any `DO_NOT_TRAIN` hit, or any held-out leakage hit, is an automatic fail.
+- Live or customer telemetry is excluded pending a data-protection impact assessment (DPIA).
+
+Missing or excluded `licence` values also fail the audit.
+
+### Environment probe
+
+This is a prerequisite for the G3 request, not a gate. On a consumer GPU, record whether the QLoRA
+setup (NF4 quantisation, fp32 compute, no bf16) can run, and whether a larger local model loads as a
+memory probe. The probe does not train and does not emit an adapter. The note does not approve a run.
+
+### G3 — owner approves a specific run
+
+The run does not start until G0, G1, and G2 are accepted and the owner approves this run, not training
+in general. The private run request records the base model identifier, the example count, the number of
+epochs, and the data time window. This public plan does not name that model. The count for the first
+run is 2,000 to 3,000 train-split examples, for one epoch, with the train window `t < TRAIN_END` and
+with the gaps and `HOLD_HOST` excluded. Paid cloud compute needs the same approval. After the run, the
+ship gate above is scored against the G0 freeze. If that gate fails, the adapter is not promoted and
+`v0` stays the default.
+
+### G4 — promotion
+
+The adapter becomes the default only after the owner approves that promotion. The `v0` tag is kept for
+rollback.
