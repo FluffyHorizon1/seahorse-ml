@@ -467,6 +467,51 @@ def test_hash_only_heldout_does_not_skip_near_dup(tmp_path):
     assert any("hash-only" in h for h in report["hard"])
 
 
+def test_mixed_heldout_text_and_hash_file_does_not_skip_near_dup(tmp_path):
+    mod = load()
+    train = row("t", "benign", {"note": "unique-train-body"})
+    held = row("h", "benign", {"note": "unique-held-body"})
+    report = run(
+        mod,
+        {"train": [train], "heldout": [held]},
+        write_excl(tmp_path),
+        heldout_hashes={"ab" * 32},
+    )
+    assert report["ok"] is False
+    assert any("hash-only" in h for h in report["hard"])
+
+    root = tmp_path / "cli"
+    root.mkdir()
+    train_path = root / "train.jsonl"
+    text_path = root / "held.jsonl"
+    hash_path = root / "body_sha256.txt"
+    train_path.write_text(json.dumps(train) + "\n", encoding="utf-8")
+    text_path.write_text(json.dumps(held) + "\n", encoding="utf-8")
+    hash_path.write_text("cd" * 32 + "\n", encoding="utf-8")
+    excl = write_excl(root)
+    out = root / "report.json"
+    code = mod.main(
+        [
+            "--train",
+            str(train_path),
+            "--heldout",
+            str(text_path),
+            "--heldout",
+            str(hash_path),
+            "--exclusions",
+            str(excl),
+            "--root",
+            str(root),
+            "--out",
+            str(out),
+        ]
+    )
+    cli_report = json.loads(out.read_text(encoding="utf-8"))
+    assert code == 1
+    assert cli_report["ok"] is False
+    assert any("hash-only" in h for h in cli_report["hard"])
+
+
 def test_minhash_path_keeps_command_lines(tmp_path, monkeypatch):
     pytest.importorskip("numpy")
     mod = load()
