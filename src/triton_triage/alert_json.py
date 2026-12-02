@@ -7,14 +7,16 @@ document (a file or stdin) and the triage pipeline uses only:
   is passed through)
 - ``source`` (prompt header and the decoy-source guardrail)
 - ``rule`` (prompt header and the retrieval query)
-- ``fields`` (the ``<untrusted>`` block, retrieval, and the injection guardrail)
+- ``fields`` (the ``<untrusted>`` block and retrieval)
+
+The injection guard scans every string in the alert, not only these four.
 
 ``/api/alerts`` numeric columns other than ``id`` (``device_id``,
 ``timestamp_ms``), ``/api/threats`` ``confidence``, ``/api/anomalies``
 ``score``, ``/api/fim`` ``old_size`` / ``new_size``, and the nullable
 ``/api/alerts`` text columns (``machine_ip``, ``category``, ``mitre_id``,
-``description``, ``analyst_id``) are not read. They are copied through
-unchanged. ``/api/events``, ``/api/ioc``, and ``/api/hunt`` are not read.
+``description``, ``analyst_id``) are not placed in the prompt or the retrieval
+query. They are copied through, and the injection guard scans every string.
 
 Legacy query JSON quoted every column and wrote SQL NULL as ``""`` (some
 payloads used the string ``NULL``). Typed query JSON emits numbers and
