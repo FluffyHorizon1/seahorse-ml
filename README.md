@@ -83,7 +83,8 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `src/triton_triage/data/system_prompt.txt` | System prompt |
 | `src/triton_triage/attack.py` | ATT&CK index, retrieval (BM25) and ID validation |
 | `src/triton_triage/client.py` | Generic local model client (local model runtime or compatible chat API) |
-| `eval/` | QA evaluation harness (CPU-only tests; datasets stay out of git) |
+| `eval/` | QA evaluation harness (CPU-only tests; LANL data stays out of git) |
+| `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `examples/alerts/` | Generic example alerts |
 | `docs/architecture.md` | How Triton fits with the SIEM |
@@ -94,6 +95,18 @@ retrieval, which helps when your alerts come from Sigma rules.
 pip install -e '.[dev]'
 ruff check . && ruff format --check . && pytest
 ```
+
+## Evaluation
+
+`eval/frozen/public-v1/` is a frozen synthetic held-out set: 120 labelled alerts, split by technique family
+and capture day, with a sha256 manifest. The labels are AI-drafted by `bc-df8e05b0` and pending human/QA
+review. `finetune/v3/exclusions.public.json` makes the v3 leakage guard reject those row ids and alert-body
+hashes in train and val. The labelling rules are in `eval/docs/public_heldout_labelling.md`. LANL events are
+not in this set. The LANL v3 definition (test is t >= 1078024; C22409 before that cut is dropped, not labelled
+test; checksum of the gitignored key list; `build_v3_heldout` on main and the decompressed redteam.txt sha256)
+is `eval/frozen/lanl-cyber1-v3.json`.
+
+The harness itself is documented in `eval/README.md`.
 
 ## Licence and attribution
 

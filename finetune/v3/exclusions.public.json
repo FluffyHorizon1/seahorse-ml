@@ -1,0 +1,31 @@
+{
+  "entity_regex": [
+    "^SYN-(U|C)\\d+",
+    "@SYNDOM$"
+  ],
+  "lists": [
+    {
+      "kind": "row-ids",
+      "n_keys": 120,
+      "name": "heldout-public-v1-ids",
+      "path": "eval/frozen/public-v1/row_ids.txt",
+      "scope": [
+        "train",
+        "val"
+      ],
+      "sha256": "b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8"
+    },
+    {
+      "kind": "text-sha256",
+      "n_keys": 120,
+      "name": "heldout-public-v1-body",
+      "path": "eval/frozen/public-v1/body_sha256.txt",
+      "scope": [
+        "train",
+        "val"
+      ],
+      "sha256": "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc"
+    }
+  ],
+  "version": "public-v1"
+}

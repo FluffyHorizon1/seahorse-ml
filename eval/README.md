@@ -34,6 +34,21 @@ tests/                               pytest (84 tests; 2 skip without LANL redte
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
+## Frozen public held-out set
+
+`frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,
+benign, and prompt injection). The split unit is the group (technique family and capture day); every group is
+`test`. `manifest.json` records each file's sha256, the pinned ATT&CK bundle sha256, and the labelling-guide
+sha256. Labels are credited to `bc-df8e05b0 (AI-drafted, pending human/QA review)`, not to Triton QA.
+`finetune/v3/exclusions.public.json` is what the v3 leakage guard loads so those ids and alert-body hashes
+cannot enter train or val. Labelling rules: `docs/public_heldout_labelling.md`.
+
+`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (test is t >= 1078024; C22409 before that cut is
+dropped rather than labelled test; 315 keys, sha256 `875e7ccc…`). The keys come from
+`triton_eval.lanl_eval_sets.build_v3_heldout` on main, over decompressed `redteam.txt` sha256
+`6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532` (749 lines). The key file stays gitignored.
+Nothing in `frozen/public-v1/` is LANL data.
+
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.
