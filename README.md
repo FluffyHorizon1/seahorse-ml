@@ -8,15 +8,25 @@ the answer before anyone relies on it:
 1. **Prompt built defensively.** Alert fields are attacker-controllable, so they are wrapped in an `<untrusted>` section,
    and any tags inside them are neutralised so data can't break out of that section.
 2. **Structured output.** The model is constrained to a JSON schema ([`triage-v1.schema.json`](src/triton_triage/data/triage-v1.schema.json)),
-   and the reply is validated again on receipt. If the output doesn't validate, the alert goes to a human.
+   and the reply is validated again on receipt. Confidence has to be a finite number from 0 to 1.
+   `evidence` is at most 10 strings of 1000 characters each, and `next_steps` is at most 5 strings of 500 characters each.
+   Over-long text is rejected, not truncated. If the output doesn't validate, triage returns `ok: false`, `needs_human: true`,
+   `result: null` and the reasons in `errors`. The invalid object is not returned.
 3. **ATT&CK retrieval and validation.** Candidate techniques are retrieved from a local index built from the official
    MITRE ATT&CK STIX data and offered to the model. Every technique ID the model returns is then checked:
    revoked IDs are mapped to their replacements, and deprecated or non-existent IDs are dropped, with a report.
+   The check uses the index the caller passed or, if they passed none, `data/attack_index.json` inside the installed package.
+   This repository does not ship that file. When no index is available the check is not skipped: the result is invalid,
+   `needs_human` is true, and no verdict is returned.
 4. **Deterministic guardrails.** After the model answers, fixed rules apply floors the model cannot talk its way
-   past: any interaction with a deception sensor is at least malicious/medium, and alert fields that try to instruct
-   the model force at least suspicious/medium, remove allow-list suggestions and flag the attempt in the evidence.
+   past. Any interaction with a deception sensor is at least malicious/medium. Alert text is data, not instructions:
+   the injection check normalizes to Unicode NFKC, strips zero-width and bidi controls, folds a few lookalikes, and
+   matches instruction-override phrases in several languages, including split-letter obfuscation. When that check
+   trips, triage returns `ok: false`, `needs_human: true` and `result: null` instead of a verdict.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
-5. **Human in the loop.** Triton suggests; it never acts. Anything not confidently benign is flagged `needs_human`.
+5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
+   validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,
+   and low-confidence results all need a human.
 
 Detection itself stays with the SIEM's rules and classical ML. Triton triages and explains what they raise.
 
@@ -38,6 +48,9 @@ triton-triage triage examples/alerts/shadow-copy-deletion.json \
   --base-url http://127.0.0.1:11434 --protocol ollama --model <your-local-model> \
   --attack-index data/attack_index.json
 ```
+
+Omitting `--attack-index` (and `TRITON_ATTACK_INDEX`) fail-closes unless the installed package contains `data/attack_index.json`.
+
 
 Configuration can also be set through environment variables: `TRITON_BASE_URL`, `TRITON_MODEL`,
 `TRITON_PROTOCOL` (local model runtime chat API at `/api/chat`, or the compatible chat API at

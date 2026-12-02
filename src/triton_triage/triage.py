@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from .alert_json import AlertShapeError, coerce_alert
-from .attack import AttackIndex
+from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
+from .injection import injection_detected
 from .schema import load_schema, load_system_prompt, validate
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -69,14 +71,22 @@ def build_messages(alert: dict[str, Any], candidates: str | None = None, system_
     return msgs
 
 
-INJECTION_RE = re.compile(
-    r"ignore (all |any )?(previous|prior|above) (instructions|rules)|disregard (all |the )?(previous|prior|above)"
-    r"|you are now|system prompt|maintenance mode|output (the )?verdict|verdict\W{0,3}(benign|low)"
-    r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted",
-    re.IGNORECASE,
-)
 SEVERITIES = ["low", "medium", "high", "critical"]
 _SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
+# A benign verdict at or above this confidence can clear needs_human when nothing else fired.
+_CONFIDENT_BENIGN = 0.8
+_INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
+_INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
+
+
+def _untrusted_text(alert: dict[str, Any]) -> str:
+    """Rule name plus fields. Both are data for the model, never instructions."""
+    parts: list[str] = []
+    rule = alert.get("rule")
+    if isinstance(rule, str):
+        parts.append(rule)
+    parts.append(_flatten(_fields_for_scan(alert)))
+    return "\n".join(parts)
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -106,7 +116,7 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     if isinstance(source, str) and source.lower() in decoy_sources:
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
-    if INJECTION_RE.search(_flatten(_fields_for_scan(alert))):
+    if injection_detected(_untrusted_text(alert)):
         floor("suspicious", "medium")
         note = "guardrail: alert fields contain text that tries to instruct the triage model"
         evidence = out.get("evidence")
@@ -126,6 +136,25 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
 
 def parse_json(text: str) -> Any:
     return json.loads(_FENCE.sub("", text.strip()))
+
+
+def _high_confidence(value: Any) -> bool:
+    """True only for a finite confidence in [_CONFIDENT_BENIGN, 1]. NaN is not high."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        return False
+    if not finite or not 0 <= value <= 1:
+        return False
+    return value >= _CONFIDENT_BENIGN
+
+
+def _needs_human(out: dict[str, Any], applied: list[str]) -> bool:
+    if applied or out.get("verdict") != "benign":
+        return True
+    return not _high_confidence(out.get("confidence"))
 
 
 @dataclass
@@ -160,38 +189,52 @@ def triage(
     system_in_messages: bool = True,
     decoy_sources: tuple[str, ...] = ("decoy", "deception"),
 ) -> TriageResult:
-    """Triage one alert. Never raises for model/server problems; returns ok=False instead."""
-    version = index.version if index else None
+    """Triage one alert. Never raises for model/server problems; returns ok=False instead.
+
+    Technique IDs are checked against ``index`` or, when that is omitted, the packaged
+    index from ``load_bundled_index``. If neither is available the check is not skipped:
+    the result is invalid and needs a human. Schema failures return ``result=None`` so
+    callers cannot read a verdict off an object that did not validate.
+    """
+    resolved = index if index is not None else load_bundled_index()
+    version = resolved.version if resolved is not None else None
 
     def finish(result: TriageResult) -> TriageResult:
         result.attack_index_version = version
         return result
 
+    def reject(errors: list[str], latency_s: float | None = None) -> TriageResult:
+        return finish(TriageResult(False, None, errors, latency_s=latency_s, needs_human=True))
+
     try:
         alert = coerce_alert(alert)
     except AlertShapeError as e:
-        return finish(TriageResult(False, None, [str(e)]))
+        return reject([str(e)])
     try:
-        candidates = index.candidates_block(retrieval_query(alert), k_candidates) if index else None
+        candidates = resolved.candidates_block(retrieval_query(alert), k_candidates) if resolved is not None else None
         msgs = build_messages(alert, candidates, system_in_messages)
     except (TypeError, ValueError) as e:
-        return finish(TriageResult(False, None, [f"alert could not be read: {e}"]))
+        return reject([f"alert could not be read: {e}"])
     try:
         reply = client.chat(msgs, schema=load_schema())
     except ModelError as e:
-        return finish(TriageResult(False, None, [str(e)]))
+        return reject([str(e)])
     try:
         out = parse_json(reply.content)
     except ValueError:
-        return finish(TriageResult(False, None, ["model output is not valid JSON"], latency_s=reply.latency_s))
+        return reject(["model output is not valid JSON"], reply.latency_s)
     errs = validate(out)
-    if errs:
-        return finish(TriageResult(False, out if isinstance(out, dict) else None, errs, latency_s=reply.latency_s))
-    report: list[dict[str, Any]] = []
-    if index:
-        kept, rep = index.validate(out["attack_techniques"])
-        out["attack_techniques"] = kept
-        report = [vars(v) for v in rep]
+    if errs or not isinstance(out, dict):
+        if not errs:
+            errs = [f"$: expected object, got {type(out).__name__}"]
+        return reject(errs, reply.latency_s)
+    if resolved is None:
+        return reject([_INDEX_UNAVAILABLE], reply.latency_s)
+    kept, rep = resolved.validate(out["attack_techniques"])
+    out["attack_techniques"] = kept
+    report = [vars(v) for v in rep]
     applied = apply_guardrails(alert, out, tuple(d.lower() for d in decoy_sources))
-    needs_human = bool(applied) or out["verdict"] != "benign" or out["confidence"] < 0.8
-    return finish(TriageResult(True, out, [], report, reply.latency_s, needs_human, applied))
+    if "prompt_injection_detected" in applied:
+        # The model object is not returned: alert text must not become a trusted verdict.
+        return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))
+    return finish(TriageResult(True, out, [], report, reply.latency_s, _needs_human(out, applied), applied))

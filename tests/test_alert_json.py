@@ -12,12 +12,14 @@ from pathlib import Path
 import pytest
 
 from triton_triage.alert_json import AlertShapeError, coerce_alert, coerce_int, load_alert
+from triton_triage.attack import AttackIndex
 from triton_triage.cli import main
 from triton_triage.client import LocalModelClient, ModelConfig
 from triton_triage.triage import apply_guardrails, build_messages, retrieval_query, triage
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 INT8_MAX = 9223372036854775807
+IDX = AttackIndex.from_stix(FIXTURES / "mini-attack.json")
 
 
 def _rows(name: str) -> list[dict]:
@@ -254,7 +256,7 @@ def test_triage_decoy_with_legacy_id_and_null_fields():
         "next_steps": [],
     }
     alert = {"id": "42", "source": "decoy", "rule": None, "fields": "NULL"}
-    result = triage(alert, LocalModelClient(ModelConfig(), opener=_fake(reply, seen)))
+    result = triage(alert, LocalModelClient(ModelConfig(), opener=_fake(reply, seen)), IDX)
     assert result.ok and result.needs_human
     assert result.result["verdict"] == "malicious"
     assert result.result["severity"] == "medium"

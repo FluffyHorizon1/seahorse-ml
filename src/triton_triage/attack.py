@@ -15,6 +15,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 
 TID_RE = re.compile(r"\bT\d{4}(?:\.\d{3})?\b", re.IGNORECASE)
@@ -96,9 +97,12 @@ class AttackIndex:
         Path(path).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
+    def from_mapping(cls, data: dict) -> AttackIndex:
+        return cls({k: Technique(**v) for k, v in data["techniques"].items()}, data.get("version", ""))
+
+    @classmethod
     def from_json(cls, path: str | Path) -> AttackIndex:
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
-        return cls({k: Technique(**v) for k, v in d["techniques"].items()}, d.get("version", ""))
+        return cls.from_mapping(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def add_sigma_titles(self, mapping: dict[str, list[str]]) -> None:
         for tid, titles in mapping.items():
@@ -176,6 +180,27 @@ class _BM25:
                 scores.append((s, i))
         scores.sort(reverse=True)
         return [(self.items[i], round(s, 3)) for s, i in scores[:k]]
+
+
+def load_bundled_index() -> AttackIndex | None:
+    """Load the optional packaged ATT&CK index, or None when it cannot be used.
+
+    The file is ``data/attack_index.json`` inside the installed package (the compact
+    index from ``build-index``). This repository does not ship ATT&CK content. A missing
+    or unreadable file returns None so triage can fail closed instead of skipping
+    technique checks. An index passed by the caller takes priority over this file.
+    """
+    try:
+        raw = resources.files("triton_triage").joinpath("data/attack_index.json").read_text("utf-8")
+    except (FileNotFoundError, OSError):
+        return None
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            return None
+        return AttackIndex.from_mapping(data)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        return None
 
 
 def build_sigma_titles(rules_dir: str | Path) -> dict[str, list[str]]:

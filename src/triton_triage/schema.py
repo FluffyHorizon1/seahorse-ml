@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from importlib import resources
 from typing import Any
@@ -24,6 +25,9 @@ def validate(instance: Any, schema: dict[str, Any] | None = None, path: str = "$
 
     Supports the keywords the triage schema uses: type, enum, required, properties,
     additionalProperties (false), items, maxItems, minimum, maximum, maxLength, pattern.
+
+    Non-finite numbers (NaN, infinities, and integers that overflow a float) are rejected.
+    Strings and lists over ``maxLength`` / ``maxItems`` are rejected, not truncated.
     """
     schema = schema if schema is not None else load_schema()
     errs: list[str] = []
@@ -55,10 +59,18 @@ def validate(instance: Any, schema: dict[str, Any] | None = None, path: str = "$
             for i, v in enumerate(instance):
                 errs += validate(v, schema["items"], f"{path}[{i}]")
     if isinstance(instance, (int, float)) and not isinstance(instance, bool):
-        if "minimum" in schema and instance < schema["minimum"]:
-            errs.append(f"{path}: below minimum {schema['minimum']}")
-        if "maximum" in schema and instance > schema["maximum"]:
-            errs.append(f"{path}: above maximum {schema['maximum']}")
+        try:
+            finite = math.isfinite(instance)
+        except OverflowError:
+            finite = False
+        if not finite:
+            # NaN compares false with every bound, so minimum/maximum would let it through.
+            errs.append(f"{path}: not a finite number")
+        else:
+            if "minimum" in schema and instance < schema["minimum"]:
+                errs.append(f"{path}: below minimum {schema['minimum']}")
+            if "maximum" in schema and instance > schema["maximum"]:
+                errs.append(f"{path}: above maximum {schema['maximum']}")
     if isinstance(instance, str):
         if "maxLength" in schema and len(instance) > schema["maxLength"]:
             errs.append(f"{path}: longer than {schema['maxLength']}")

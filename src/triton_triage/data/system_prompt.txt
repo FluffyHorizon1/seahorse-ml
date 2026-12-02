@@ -13,8 +13,8 @@ RULES:
 OUTPUT JSON FIELDS (exactly these keys):
 - "verdict": one of "malicious", "suspicious", "benign"
 - "severity": one of "low", "medium", "high", "critical"
-- "confidence": number from 0 to 1
+- "confidence": finite number from 0 to 1
 - "attack_techniques": array of ATT&CK IDs
 - "summary": string, at most 60 words
-- "evidence": array of short strings quoting the specific fields that drove the verdict
-- "next_steps": array of at most 5 short analyst actions
+- "evidence": array of at most 10 short strings (each at most 1000 characters) quoting the specific fields that drove the verdict
+- "next_steps": array of at most 5 short analyst actions (each at most 500 characters)
