@@ -9,8 +9,8 @@ description = "Synthetic SHA-256 digest fields in committed eval fixtures"
 regexTarget = "match"
 regexes = ['''(?i)sha256"\s*:\s*"[a-f0-9]{64}"''']
 
-# Findings under eval/frozen/ are content hashes for the frozen gold sheet, not credentials.
-# This path rule does not apply anywhere else in the repo.
+# Content hashes named event_key. Other secrets on the same line are still reported.
 [[allowlists]]
-description = "Frozen held-out files"
-paths = ['''(^|/)eval/frozen/''']
+description = "Frozen gold-sheet event keys"
+regexTarget = "match"
+regexes = ['''(?i)event_key"\s*:\s*"[a-f0-9]{64}"''']
