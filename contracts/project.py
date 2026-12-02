@@ -25,7 +25,10 @@ _TID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _GUARD = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-_RFC3339 = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})(?P<frac>\.\d+)?(?P<tz>Z|z|[+-]\d{2}:\d{2})$")
+_RFC3339 = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})[Tt](?P<time>\d{2}:\d{2}:\d{2})"
+    r"(?P<frac>\.\d+)?(?P<tz>Z|z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"
+)
 
 
 def parse_rfc3339(value: str) -> datetime:
@@ -51,12 +54,13 @@ def parse_rfc3339(value: str) -> datetime:
 
 
 def format_utc(moment: datetime) -> str:
-    """UTC timestamp with a Z suffix. Fractional seconds are kept when present."""
-    utc = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    """UTC timestamp with a Z suffix. The year is four digits. Fractional seconds are kept when present."""
+    utc = moment.astimezone(timezone.utc)
+    stamp = f"{utc.year:04d}-{utc.month:02d}-{utc.day:02d}T{utc.hour:02d}:{utc.minute:02d}:{utc.second:02d}"
     if utc.microsecond:
         fraction = f"{utc.microsecond:06d}".rstrip("0")
-        return utc.strftime("%Y-%m-%dT%H:%M:%S") + "." + fraction + "Z"
-    return utc.strftime("%Y-%m-%dT%H:%M:%S") + "Z"
+        return stamp + "." + fraction + "Z"
+    return stamp + "Z"
 
 
 def canonical_json(document: dict[str, Any]) -> str:

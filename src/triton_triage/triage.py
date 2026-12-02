@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .alert_json import AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
+from .alert_json import DETAIL_MAX_BYTES, AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
 from .injection import injection_detected
@@ -55,10 +55,15 @@ def _untrusted_payload(alert: dict[str, Any]) -> Any:
 
 
 def retrieval_query(alert: dict[str, Any]) -> str:
+    """Lexical query. Chimera detail is included only as a capped string, never parsed."""
     alert = coerce_alert(alert)
     rule = alert.get("rule")
     rule_text = rule if isinstance(rule, str) else ""
-    return f"{rule_text} {rule_text} {_flatten(_fields_for_scan(alert))}"
+    parts = [rule_text, rule_text, _flatten(_fields_for_scan(alert))]
+    detail = alert.get("detail")
+    if isinstance(detail, str) and detail and len(detail.encode("utf-8")) <= DETAIL_MAX_BYTES:
+        parts.append(_flatten(detail))
+    return " ".join(parts)
 
 
 def build_messages(alert: dict[str, Any], candidates: str | None = None, system_in_messages: bool = True) -> list[dict[str, str]]:

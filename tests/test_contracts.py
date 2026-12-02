@@ -486,13 +486,25 @@ def test_poller_normalises_legacy_rows_and_ignores_a_hostile_tenant():
 
 def test_rfc3339_timestamps_are_normalised_to_utc():
     assert format_utc(parse_rfc3339("2026-12-02T21:14:05Z")) == "2026-12-02T21:14:05Z"
+    assert format_utc(parse_rfc3339("2026-12-02t21:14:05z")) == "2026-12-02T21:14:05Z"
     assert format_utc(parse_rfc3339("2026-12-02T21:14:05.5Z")) == "2026-12-02T21:14:05.5Z"
     assert format_utc(parse_rfc3339("2026-12-02T22:14:05+01:00")) == "2026-12-02T21:14:05Z"
     assert format_utc(parse_rfc3339("2026-12-02T20:14:05.25-01:00")) == "2026-12-02T21:14:05.25Z"
+    stored = load_json(FIXTURES / "triage-result" / "valid" / "ok-benign.json")
+    stored["triaged_at"] = "2026-12-02t21:14:05z"
+    assert _errors(stored, "triage-result") == []
     with pytest.raises(ProjectionError, match="RFC 3339"):
         parse_rfc3339("2026-13-45T99:99:99Z")
     with pytest.raises(ProjectionError, match="RFC 3339"):
         parse_rfc3339("2026-12-02T21:14:05")
+    for bad in (
+        "2026-12-02T21:14:05+00:60",
+        "2026-12-02T21:14:05+00:61",
+        "2026-12-02T21:14:05+00:99",
+        "2026-12-02T21:14:05-00:60",
+    ):
+        with pytest.raises(ProjectionError, match="RFC 3339"):
+            parse_rfc3339(bad)
     alert = _alert()
     result, projected = _project(
         alert,
@@ -504,6 +516,27 @@ def test_rfc3339_timestamps_are_normalised_to_utc():
     assert projected["triaged_at"] == "2026-12-02T21:14:05.5Z"
     assert projected["received_at"] == "2026-12-02T21:14:06.25Z"
     assert _errors(projected, "triage-result") == []
+
+
+def test_format_utc_zero_pads_the_year():
+    from datetime import datetime, timezone
+
+    assert format_utc(datetime(42, 1, 2, 3, 4, 5, tzinfo=timezone.utc)) == "0042-01-02T03:04:05Z"
+
+
+def test_deception_auth_credential_severity_is_high():
+    alert = load_json(FIXTURES / "siem-alert" / "valid" / "deception-auth-credential.json")
+    assert alert["severity"] == "high"
+
+
+def test_retrieval_query_includes_capped_detail_as_text():
+    from triton_triage.triage import retrieval_query
+
+    alert = {"rule": "deception.command.attempt", "fields": {"description": "lab"}, "detail": "encoded powershell"}
+    assert "encoded powershell" in retrieval_query(alert)
+    huge = "x" * 1025
+    assert huge not in retrieval_query({**alert, "detail": huge})
+    assert "secretword" not in retrieval_query({**alert, "detail": {"cmd": "secretword"}})
 
 
 def test_hostile_chimera_detail_is_scanned_before_the_model():
