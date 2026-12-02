@@ -1,0 +1,12 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "lab",
+  "id": "EX1",
+  "source": "sigma",
+  "rule": "Suspicious Encoded PowerShell Command Line",
+  "fields": {
+    "host": "WS-EXAMPLE-01",
+    "user": "EXAMPLE\\alice",
+    "parent_image": "WINWORD.EXE"
+  }
+}
