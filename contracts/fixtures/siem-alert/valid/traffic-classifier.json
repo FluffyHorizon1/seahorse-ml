@@ -1,0 +1,21 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "default",
+  "id": 101,
+  "device_id": 1001,
+  "timestamp_ms": 1732960000123,
+  "source": "traffic_classifier",
+  "severity": "high",
+  "disposition": "unset",
+  "machine_ip": "198.51.100.21",
+  "category": "scan",
+  "mitre_id": "T1046",
+  "description": "Lab port scan",
+  "analyst_id": null,
+  "rule": "scan",
+  "fields": {
+    "machine_ip": "198.51.100.21",
+    "description": "Lab port scan",
+    "mitre_id": "T1046"
+  }
+}

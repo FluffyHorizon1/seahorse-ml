@@ -15,8 +15,14 @@ def test_flags_weights_data_and_big_files():
 
 
 def test_small_fixtures_allowed():
-    sizes = {"tests/fixtures/mini.jsonl": 2000, "tests/fixtures/mini-attack.json": 5000}
+    sizes = {
+        "tests/fixtures/mini.jsonl": 2000,
+        "tests/fixtures/mini-attack.json": 5000,
+        "eval/frozen/public-v1/alerts.jsonl": 2000,
+    }
     assert hyg.problems(list(sizes), size_of=sizes.get) == []
+    blocked = {"eval/other/alerts.jsonl": 2000}
+    assert any(b.startswith("eval/other/alerts.jsonl") for b in hyg.problems(list(blocked), size_of=blocked.get))
 
 
 def test_tracked_handles_unusual_filenames(tmp_path, monkeypatch):

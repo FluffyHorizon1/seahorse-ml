@@ -1,0 +1,13 @@
+{
+  "id": 101,
+  "device_id": 1001,
+  "timestamp_ms": 1732960000123,
+  "machine_ip": "198.51.100.21",
+  "source": "traffic_classifier",
+  "category": "scan",
+  "severity": "high",
+  "mitre_id": "T1046",
+  "description": "Lab port scan",
+  "disposition": "unset",
+  "analyst_id": null
+}

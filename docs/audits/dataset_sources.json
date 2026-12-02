@@ -81,10 +81,10 @@
       "licence_url": "https://www.apache.org/licenses/LICENSE-2.0",
       "origin_url": "https://github.com/FluffyHorizon1/seahorse-ml/tree/main/eval/frozen/public-v1",
       "version": "public-v1",
-      "sha256": "n/a: frozen set lands with the held-out pull request",
+      "sha256": "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
       "fine_tune": "deny",
       "verdict": "exclude",
-      "attribution": "Evaluation holdout. Do not train on it."
+      "attribution": "Evaluation holdout. Do not train on it. The sha256 is eval/frozen/public-v1/manifest.json. Labels are AI-drafted and pending human review."
     },
     {
       "id": "malware-analysis-eval-seed",

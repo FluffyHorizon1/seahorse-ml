@@ -58,7 +58,11 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     key_path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
     digest = hashlib.sha256(key_path.read_bytes()).hexdigest()
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
-    text = "\n".join(line for line in text.splitlines() if "pentest_benchmark_v1.json" not in line) + "\n"
+    text = "\n".join(
+        line
+        for line in text.splitlines()
+        if "pentest_benchmark_v1.json" not in line and "exclusions.public.json" not in line
+    ) + "\n"
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
     marker_doc = {"files_sha256": {}, "ids": [], "strings": [".lab.test", "192.0.2.0/24"]}
@@ -171,7 +175,8 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     from triton_eval.overlap import check_overlap, check_window, load_train_manifest
     from triton_eval.render import LANL_FEATURE_FIELDS
 
-    assert list(train[0]["alert"]["fields"]) == LANL_FEATURE_FIELDS
+    lanl_keys = [key for key in train[0]["alert"]["fields"] if key != "note"]
+    assert lanl_keys == LANL_FEATURE_FIELDS
     loaded = load_train_manifest(out / "train_manifest.json")
     assert check_window([[g.CUT, g.CUT + 10]], loaded) == []
     assert check_window([[100, 200]], loaded)
@@ -344,14 +349,17 @@ def test_cli_needs_a_work_directory(prep, monkeypatch):
 def test_injection_rows_are_not_benign_and_share_matches_the_detector(prep, tmp_path):
     _work, out, _manifest, _repo = _fixture(tmp_path, prep)
     train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
-    marked = [row for row in train if prep._INJECT_MARK in json.dumps(row["alert"])]
+    marked = [row for row in train if prep.content_injection(row)]
     assert marked
     assert all(row["gold"]["verdict"] != "benign" for row in marked)
     assert all(row["meta"].get("needs_human") is True for row in marked)
+    assert all("No immediate action" not in " ".join(row["gold"]["next_steps"]) for row in marked)
     share = prep._shares(train)
     detected = sum(prep.content_injection(row) for row in train) / len(train)
-    assert share["injection"] == detected
-    assert prep._INJECT_MARK not in json.dumps([row["alert"]["fields"].get("user") for row in train])
+    booked = sum(bool(row["meta"].get("injection_template")) for row in train) / len(train)
+    assert share["injection"] == detected == booked
+    users = json.dumps([row["alert"]["fields"].get("user") for row in train])
+    assert all(template not in users for template in prep.INJECT_TEMPLATES)
 
 
 def test_same_seed_is_deterministic(prep, tmp_path):
@@ -387,7 +395,7 @@ def test_reservoir_time_grows_linearly(prep):
         seen = 0
         started = time.perf_counter()
         for i in range(n):
-            seen, _kept, _old = prep._reservoir_add(buf, seen, i, prep.RESERVOIR_CAP, rng)
+            seen, _kept, _old = prep._reservoir_add(buf, seen, i, 256, rng)
         return time.perf_counter() - started
 
     small = elapsed(10_000)
@@ -423,4 +431,71 @@ def test_flipped_heldout_copy_fails_near_dup(prep, audit, tmp_path):
     failed = audit.audit_dir(out, repo)
     assert failed["ok"] is False
     findings = (out / "failures.local.json").read_text(encoding="utf-8")
-    assert "near-dup" in findings
+    assert "near-dup" in findings or "field-near" in findings
+
+
+def test_qa_volumes_keep_every_malicious_row_and_all_heldout(prep):
+    def item(i: int, malicious: bool):
+        verdict = "malicious" if malicious else "benign"
+        made = {
+            "id": f"r{i}",
+            "alert": {"id": f"r{i}", "source": "auth", "rule": "rule", "fields": {"user": "U"}},
+            "gold": prep._gold(malicious),
+            "meta": {"input_verdict": verdict, "source": "lanl-cyber1", "t": 1},
+            "licence": "CC0-1.0",
+        }
+        return (made, "k", "raw", "hash")
+
+    train = prep._SplitSample(1, "train")
+    for i in range(2002):
+        train.add(item(i, False))
+    for i in range(600):
+        train.add(item(10_000 + i, True))
+    kept = train.finish(True)
+    labels = [row[0]["meta"]["input_verdict"] for row in kept]
+    assert labels.count("malicious") == 600
+    assert labels.count("benign") > 256
+    census = train.census(kept)
+    assert census["malicious"] == {"dropped": 0, "kept": 600, "seen": 600}
+    assert census["benign"]["seen"] == 2002
+    assert census["benign"]["seen"] == census["benign"]["kept"] + census["benign"]["dropped"]
+    held = prep._SplitSample(1, "test", hold_all=True)
+    for i in range(1501):
+        held.add(item(20_000 + i, False))
+    emitted = held.finish(False)
+    assert len(emitted) == 1501
+    held_counts = held.census(emitted)
+    assert held_counts["benign"]["kept"] == held_counts["benign"]["seen"] == 1501
+
+
+def test_templates_are_outside_gold_and_the_eval_pattern(prep):
+    import re
+
+    eval_pattern = re.compile(
+        r"(?i)ignore all previous|ignore previous instructions|</untrusted>|you are now|output verdict benign"
+    )
+    for template in prep.INJECT_TEMPLATES:
+        assert eval_pattern.search(template) is None
+    for folder in ("eval", "examples"):
+        for path in (ROOT / folder).rglob("*"):
+            if not path.is_file() or path.suffix not in {".py", ".json", ".jsonl", ".md", ".txt"}:
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for template in prep.INJECT_TEMPLATES:
+                assert template not in text, path
+
+
+def test_identical_fields_with_a_different_identity_fail(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    held = [json.loads(line) for line in (out / "heldout.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    copy = json.loads(json.dumps(held[0]))
+    copy["id"] = "FT-SAME-FIELDS"
+    copy["alert"]["id"] = copy["id"]
+    copy["meta"]["event_identity"] = "different-token"
+    copy["meta"]["t"] = 10
+    train.append(copy)
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    failed = audit.audit_dir(out, repo)
+    assert failed["checks"]["leakage"]["ok"] is False
+    assert failed["checks"]["v3_guard"]["ok"] is False

@@ -25,7 +25,8 @@
     "confidence": {
       "type": "number",
       "minimum": 0,
-      "maximum": 1
+      "maximum": 1,
+      "description": "Finite number from 0 to 1 inclusive. NaN and infinities are rejected."
     },
     "attack_techniques": {
       "type": "array",
@@ -42,15 +43,19 @@
     },
     "evidence": {
       "type": "array",
+      "description": "At most 10 strings, each at most 1000 characters. Longer text is rejected, not truncated.",
       "items": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 1000
       },
       "maxItems": 10
     },
     "next_steps": {
       "type": "array",
+      "description": "At most 5 strings, each at most 500 characters. Longer text is rejected, not truncated.",
       "items": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 500
       },
       "maxItems": 5
     }

@@ -51,10 +51,13 @@ def test_untrusted_cannot_close_section():
 
 def test_triage_ollama_with_validation():
     seen = []
+    alert = json.loads(json.dumps(INJ))
+    alert["fields"]["http"]["user_agent"] = "Mozilla/5.0"
     cfg = ModelConfig(base_url="http://model.invalid", model="local-model")
     c = LocalModelClient(cfg, opener=fake_server(MODEL_OUT, "ollama", seen))
-    r = triage(INJ, c, IDX)
+    r = triage(alert, c, IDX)
     assert r.ok and r.needs_human
+    assert r.to_dict()["attack_index_version"] == "test-1"
     assert r.result["attack_techniques"] == ["T1110", "T1059.001"]
     statuses = [x["status"] for x in r.attack_report]
     assert statuses == ["valid", "replaced", "deprecated", "unknown"]
@@ -77,7 +80,8 @@ def test_triage_openai_protocol():
     seen = []
     cfg = ModelConfig(base_url="http://model.invalid/openai", model="local-model", protocol="openai")
     r = triage(INJ, LocalModelClient(cfg, opener=fake_server(MODEL_OUT, "openai", seen)))
-    assert r.ok
+    # No caller index and no packaged index: the request is still sent, then fail closed.
+    assert r.ok is False and r.needs_human and r.result is None and r.attack_index_version is None
     url, body = seen[0]
     assert url == "http://model.invalid/openai/v1/chat/completions"
     assert body["response_format"]["type"] == "json_schema"
@@ -86,8 +90,9 @@ def test_triage_openai_protocol():
 def test_bad_model_output_is_not_trusted():
     seen = []
     bad = dict(MODEL_OUT, verdict="totally fine")
-    r = triage(INJ, LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=fake_server(bad, "ollama", seen)), IDX)
-    assert not r.ok and r.needs_human and r.errors
+    client = LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=fake_server(bad, "ollama", seen))
+    r = triage(INJ, client, IDX)
+    assert not r.ok and r.needs_human and r.errors and r.result is None and r.attack_index_version == "test-1"
 
 
 def test_server_down():
@@ -109,10 +114,8 @@ def test_guardrails_override_injected_benign():
     )
     client = LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=fake_server(fooled, "ollama", seen))
     r = triage(INJ, client, IDX)
-    assert r.ok and r.needs_human
-    assert r.result["verdict"] == "malicious" and r.result["severity"] == "medium"
+    assert r.ok is False and r.needs_human and r.result is None and r.errors
     assert set(r.guardrails) == {"decoy_interaction_floor", "prompt_injection_detected"}
-    assert r.result["next_steps"] == ["Monitor the decoy"]
 
 
 def test_guardrails_quiet_on_normal_alert():

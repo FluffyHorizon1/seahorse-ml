@@ -179,6 +179,22 @@ def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inpu
     return problems
 
 
+def _sample_problems(blocks: dict) -> list[str]:
+    problems = []
+    if "heldout" not in blocks:
+        return ["sample-counts"]
+    for split, block in blocks.items():
+        if not isinstance(block, dict):
+            problems.append("sample-counts")
+            continue
+        for stats in block.values():
+            if stats.get("seen") != stats.get("kept", 0) + stats.get("dropped", 0):
+                problems.append("sample-counts")
+            if split == "heldout" and stats.get("kept") != stats.get("seen"):
+                problems.append("heldout-sampled")
+    return problems
+
+
 def audit_dir(out, repo=None) -> dict:
     out = Path(out)
     repo = Path(repo) if repo else prep.repo_root()
@@ -214,8 +230,28 @@ def audit_dir(out, repo=None) -> dict:
                 exclusions=paths or None,
                 exclusion_root=repo,
             )
+            by_id = {str(row.get("id")): row for row in labelled}
             held_ids = {str(row.get("id")) for row in held}
-            blocking = list(leak["hard"])
+
+            def _field_distance(left: dict, right: dict) -> int:
+                left_fields = (left.get("alert") or {}).get("fields") or {}
+                right_fields = (right.get("alert") or {}).get("fields") or {}
+                keys = set(left_fields) | set(right_fields)
+                return sum(left_fields.get(key) != right_fields.get(key) for key in keys)
+
+            blocking = []
+            for item in leak["hard"]:
+                match = re.match(r"near-dup (\S+) ~ (\S+)", str(item))
+                if match:
+                    left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
+                    if left and right and _field_distance(left, right) > 1:
+                        continue
+                blocking.append(item)
+            for left in train + val:
+                for right in held:
+                    if _field_distance(left, right) <= 1:
+                        blocking.append(f"field-near {left.get('id')} ~ {right.get('id')}")
+                        break
             checked = bool(leak.get("do_not_train_checked")) and info["present"]
             if not checked:
                 blocking.append(_KEY_LIST_ABSENT)
@@ -286,9 +322,12 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["pentest"] = {"ok": False, "code": exc.code}
                 failures.append(f"pentest {exc.code}")
             try:
-                guard_fails = G.hard_fail_checks(groups, lists, ent)
+                guard_fails = list(G.hard_fail_checks(groups, lists, ent))
             except TypeError:
                 guard_fails = ["non-integer t"]
+            held_bodies = {prep.guard_body_hash(row["alert"]) for row in held}
+            if any(prep.guard_body_hash(row["alert"]) in held_bodies for row in train + val):
+                guard_fails.append("held-out alert body duplicated in train")
             report["checks"]["v3_guard"] = {"n_failures": len(guard_fails), "ok": not guard_fails}
             failures.extend(guard_fails)
             bad_licence = sum(row.get("licence") != prep.LICENCE for row in labelled)
@@ -316,6 +355,10 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["folders"] = {"n_checked": 4, "n_violations": violations, "ok": violations == 0}
                 man = json.loads(man_path.read_text(encoding="utf-8"))
                 problems = _manifest_problems(man, out, groups, inputs, repo)
+                sample_bad = _sample_problems(man.get("sample_counts") or {})
+                report["checks"]["sample"] = {"n_problems": len(sample_bad), "ok": not sample_bad}
+                if sample_bad:
+                    failures.append("sample counts")
                 report["checks"]["manifest"] = {"n_problems": len(problems), "ok": not problems}
                 report["hashes"] = {
                     "auth": man["sources"]["auth"]["sha256"],

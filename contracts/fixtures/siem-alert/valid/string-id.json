@@ -1,0 +1,21 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "default",
+  "id": "EX1",
+  "device_id": 1001,
+  "timestamp_ms": 1732960000123,
+  "source": "sigma",
+  "severity": "high",
+  "disposition": "unset",
+  "machine_ip": "198.51.100.21",
+  "category": null,
+  "mitre_id": "T1059.001",
+  "description": "Encoded PowerShell from a document editor.",
+  "analyst_id": null,
+  "rule": "sigma",
+  "fields": {
+    "machine_ip": "198.51.100.21",
+    "description": "Encoded PowerShell from a document editor.",
+    "mitre_id": "T1059.001"
+  }
+}

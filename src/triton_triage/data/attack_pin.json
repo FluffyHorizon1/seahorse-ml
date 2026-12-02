@@ -1,0 +1,11 @@
+{
+  "name": "mitre-attack-enterprise",
+  "version": "20.1",
+  "released": "2026-11-05",
+  "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/v20.1/enterprise-attack/enterprise-attack-20.1.json",
+  "sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+  "bytes": 55277605,
+  "stix_collection_modified": "2026-11-05T15:11:27.678Z",
+  "terms": "https://attack.mitre.org/resources/legal-and-branding/terms-of-use/",
+  "note": "Pinned Enterprise STIX release (tag v20.1), not the moving master branch. The bundle is downloaded at setup time and is not committed. scripts/fetch_attack.py refuses a checksum mismatch."
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "default",
+  "id": 102,
+  "device_id": 1002,
+  "timestamp_ms": 1732960000456,
+  "source": "ml_anomaly",
+  "severity": "medium",
+  "disposition": "unset",
+  "machine_ip": null,
+  "category": "bytes",
+  "mitre_id": null,
+  "description": null,
+  "analyst_id": null,
+  "rule": "bytes",
+  "fields": {
+    "machine_ip": null,
+    "description": null,
+    "mitre_id": null
+  }
+}

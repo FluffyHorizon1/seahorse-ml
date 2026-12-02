@@ -7,7 +7,11 @@ Paths are relative to this repo, or `$TRITON_WORK` for the training workspace.
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-11-29 | eval/ (whole tree) | eval harness, gold, held-out sets | n/a |
 | 2026-11-29 | eval/synthgen/out/synth_keys.txt | synthgen v1.0.0 keys (150); entity regex ^SYN-(U\|C)\\d+ @SYNDOM | 8588fbd15dd61d57a1e0f3d13e0070355cd3cfabccd322cce09a56191c56cd75 |
-| 2026-11-29 | eval/heldout/v3_test_redteam_keys.txt | v3 held-out LANL keys (315) | 875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52 |
+| 2026-11-29 | eval/heldout/v3_test_redteam_keys.txt | v3 held-out LANL keys (315); file stays gitignored, pin is eval/frozen/lanl-cyber1-v3.json | 875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52 |
+| 2026-11-30 | eval/frozen/public-v1/ | synthetic public held-out set, 120 alerts, group-wise test split, AI-drafted labels | manifest cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe |
+| 2026-11-30 | eval/frozen/public-v1/row_ids.txt | public-v1 row ids (120) | b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8 |
+| 2026-11-30 | eval/frozen/public-v1/body_sha256.txt | public-v1 alert body hashes (120) | d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc |
+| 2026-11-30 | finetune/v3/exclusions.public.json | sha256-verified lists the v3 guard loads for public-v1 | ec0896da805176e1b784372d33497839b55637662a1317b2f316d6a2c7a1221b |
 | 2026-11-30 | triton-pentest-recon/tests/benchmark/ (whole tree) | pentest benchmark ground truth and harness, on any host. ids are provisional | n/a | pentest-benchmark | folder | | train/val | prep | | provisional |
 | 2026-11-30 | triton-pentest-recon/fixtures/findings/ | finding fixtures, on any host | n/a | pentest-findings | folder | | train/val | prep | | provisional |
 | 2026-11-30 | triton-pentest-recon/lab/fixtures/ | lab fixtures, on any host | n/a | pentest-lab-fixtures | folder | | train/val | prep | | provisional |

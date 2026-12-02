@@ -1,0 +1,11 @@
+# Default owner. The last matching pattern wins, so the paths below stay explicit.
+* @FluffyHorizon1
+
+# Fine-tune guards and training prep.
+/finetune/ @FluffyHorizon1
+
+# Evaluation harness, held-out sets, and the DO_NOT_TRAIN registry.
+/eval/ @FluffyHorizon1
+
+# Continuous integration workflows.
+/.github/workflows/ @FluffyHorizon1

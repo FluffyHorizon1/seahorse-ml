@@ -118,6 +118,14 @@ def test_synthgen_key_and_entity_fail(registry):
     assert any("synthgen entity" in f for f in fails)
 
 
+def test_null_lanl_time_is_a_finding(registry):
+    lists, ent, *_ = registry
+    fails = G.hard_fail_checks({"train": [lanl_row("x", None)]}, lists, ent)
+    assert any("t missing" in f for f in fails)
+    assert G.lanl_split(None, "C1", "C2") is None
+    assert G.lanl_split(None, G.HOLD_HOST, "C2") is None
+
+
 def test_lanl_after_cut_in_train_fails(registry):
     lists, ent, *_ = registry
     fails = G.hard_fail_checks({"train": [lanl_row("x", G.CUT)]}, lists, ent)
