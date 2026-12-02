@@ -25,9 +25,7 @@ _TID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _GUARD = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
-_RFC3339 = re.compile(
-    r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})(?P<frac>\.\d+)?(?P<tz>Z|z|[+-]\d{2}:\d{2})$"
-)
+_RFC3339 = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})(?P<frac>\.\d+)?(?P<tz>Z|z|[+-]\d{2}:\d{2})$")
 
 
 def parse_rfc3339(value: str) -> datetime:
