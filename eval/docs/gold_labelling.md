@@ -60,8 +60,9 @@ prefer the parent technique when the sub-technique is not evidenced. Max 5 IDs. 
 | Logons to many distinct hosts from one source in a short window, without other evidence | **T1021** (+ T1078) | Do not add discovery techniques (T1018/T1046) from auth alone. |
 | Service/Batch logon on the destination right after a red-team network logon (proc shows new service/task) | **T1569.002** Service Execution / **T1053.005** Scheduled Task | Only with proc evidence. |
 
-Never use revoked/deprecated IDs, tactics (TA*), groups (G*) or software (S*). Check IDs against
-`data/attack/attack_catalog.json` (ATT&CK Enterprise 20.1, sha256 539a843a...10b5).
+Never use revoked/deprecated IDs, tactics (TA*), groups (G*) or software (S*). Check IDs against a catalog built
+from the pinned Enterprise STIX (ATT&CK 20.1, `src/triton_triage/data/attack_pin.json`). The bundle sha256 is
+`539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5`. The derived catalog file has its own hash.
 
 ## 6. Quality
 - Second labeller re-labels a seeded 20% overlap; report Cohen's kappa for `label_class` and Jaccard for IDs in the

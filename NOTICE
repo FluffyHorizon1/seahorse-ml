@@ -12,6 +12,9 @@ MITRE ATT&CK data is downloaded at setup time and is not redistributed in this r
 It is used under the ATT&CK Terms of Use:
 https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
 
+The pinned Enterprise release (version, URL and sha256) is recorded in
+src/triton_triage/data/attack_pin.json. That file is not a copy of the STIX bundle.
+
 The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use
 ATT&CK for research, development, and commercial purposes. Any copy you make for such purposes
 is authorized provided that you reproduce MITRE's copyright designation and this license in any

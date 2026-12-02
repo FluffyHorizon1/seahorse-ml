@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "validate-ids":
         idx = AttackIndex.from_json(a.attack_index)
         kept, rep = idx.validate(a.ids, max_items=len(a.ids))
-        print(json.dumps({"kept": kept, "report": [vars(r) for r in rep]}, indent=2))
+        print(json.dumps({"attack_index_version": idx.version, "kept": kept, "report": [vars(r) for r in rep]}, indent=2))
         return 0
     try:
         if a.alert == "-":
