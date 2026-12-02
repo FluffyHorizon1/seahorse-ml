@@ -122,9 +122,7 @@ LIVE_GENERATION = {"temperature": 0.1, "top_p": None, "seed": None, "max_tokens"
 def _require_sent_prompt_sha256(prompts: dict[str, Any]) -> str:
     sent = prompts.get("selected_text_sha256")
     if not (isinstance(sent, str) and re.fullmatch(r"[0-9a-f]{64}", sent)):
-        raise LiveCallsDisabled(
-            "The sha256 of the stripped system prompt is missing. A live run records that hash, not a null."
-        )
+        raise LiveCallsDisabled("The sha256 of the stripped system prompt is missing. A live run records that hash, not a null.")
     return sent
 
 
