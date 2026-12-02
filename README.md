@@ -19,8 +19,10 @@ the answer before anyone relies on it:
    This repository does not ship that file. When no index is available the check is not skipped: the result is invalid,
    `needs_human` is true, and no verdict is returned.
 4. **Deterministic guardrails.** After the model answers, fixed rules apply floors the model cannot talk its way
-   past: any interaction with a deception sensor is at least malicious/medium, and alert fields that try to instruct
-   the model force at least suspicious/medium, remove allow-list suggestions and flag the attempt in the evidence.
+   past. Any interaction with a deception sensor is at least malicious/medium. Alert text is data, not instructions:
+   the injection check normalizes to Unicode NFKC, strips zero-width and bidi controls, folds a few lookalikes, and
+   matches instruction-override phrases in several languages, including split-letter obfuscation. When that check
+   trips, triage returns `ok: false`, `needs_human: true` and `result: null` instead of a verdict.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,

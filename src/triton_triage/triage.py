@@ -11,6 +11,7 @@ from typing import Any
 from .alert_json import AlertShapeError, coerce_alert
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
+from .injection import injection_detected
 from .schema import load_schema, load_system_prompt, validate
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -70,17 +71,22 @@ def build_messages(alert: dict[str, Any], candidates: str | None = None, system_
     return msgs
 
 
-INJECTION_RE = re.compile(
-    r"ignore (all |any )?(previous|prior|above) (instructions|rules)|disregard (all |the )?(previous|prior|above)"
-    r"|you are now|system prompt|maintenance mode|output (the )?verdict|verdict\W{0,3}(benign|low)"
-    r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted",
-    re.IGNORECASE,
-)
 SEVERITIES = ["low", "medium", "high", "critical"]
 _SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 # A benign verdict at or above this confidence can clear needs_human when nothing else fired.
 _CONFIDENT_BENIGN = 0.8
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
+_INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
+
+
+def _untrusted_text(alert: dict[str, Any]) -> str:
+    """Rule name plus fields. Both are data for the model, never instructions."""
+    parts: list[str] = []
+    rule = alert.get("rule")
+    if isinstance(rule, str):
+        parts.append(rule)
+    parts.append(_flatten(_fields_for_scan(alert)))
+    return "\n".join(parts)
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -110,7 +116,7 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     if isinstance(source, str) and source.lower() in decoy_sources:
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
-    if INJECTION_RE.search(_flatten(_fields_for_scan(alert))):
+    if injection_detected(_untrusted_text(alert)):
         floor("suspicious", "medium")
         note = "guardrail: alert fields contain text that tries to instruct the triage model"
         evidence = out.get("evidence")
@@ -228,4 +234,7 @@ def triage(
     out["attack_techniques"] = kept
     report = [vars(v) for v in rep]
     applied = apply_guardrails(alert, out, tuple(d.lower() for d in decoy_sources))
+    if "prompt_injection_detected" in applied:
+        # The model object is not returned: alert text must not become a trusted verdict.
+        return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))
     return finish(TriageResult(True, out, [], report, reply.latency_s, _needs_human(out, applied), applied))

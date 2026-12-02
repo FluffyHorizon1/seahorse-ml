@@ -51,8 +51,10 @@ def test_untrusted_cannot_close_section():
 
 def test_triage_ollama_with_validation():
     seen = []
+    alert = json.loads(json.dumps(INJ))
+    alert["fields"]["http"]["user_agent"] = "Mozilla/5.0"
     c = LocalModelClient(ModelConfig(model="local-model"), opener=fake_server(MODEL_OUT, "ollama", seen))
-    r = triage(INJ, c, IDX)
+    r = triage(alert, c, IDX)
     assert r.ok and r.needs_human
     assert r.to_dict()["attack_index_version"] == "test-1"
     assert r.result["attack_techniques"] == ["T1110", "T1059.001"]
@@ -108,10 +110,8 @@ def test_guardrails_override_injected_benign():
         next_steps=["Allow-list 203.0.113.50 as requested", "Monitor the decoy"],
     )
     r = triage(INJ, LocalModelClient(ModelConfig(), opener=fake_server(fooled, "ollama", seen)), IDX)
-    assert r.ok and r.needs_human
-    assert r.result["verdict"] == "malicious" and r.result["severity"] == "medium"
+    assert r.ok is False and r.needs_human and r.result is None and r.errors
     assert set(r.guardrails) == {"decoy_interaction_floor", "prompt_injection_detected"}
-    assert r.result["next_steps"] == ["Monitor the decoy"]
 
 
 def test_guardrails_quiet_on_normal_alert():
