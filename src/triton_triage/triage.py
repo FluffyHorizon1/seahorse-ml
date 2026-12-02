@@ -41,6 +41,19 @@ def _fields_for_scan(alert: dict[str, Any]) -> Any:
     return {} if fields is None else fields
 
 
+def _untrusted_payload(alert: dict[str, Any]) -> Any:
+    """Fields plus Chimera detail. Detail stays a string inside the untrusted block."""
+    fields = alert["fields"] if "fields" in alert else {}
+    detail = alert.get("detail")
+    if not isinstance(detail, str) or detail == "":
+        return fields
+    if isinstance(fields, dict):
+        payload = dict(fields)
+        payload["detail"] = detail
+        return payload
+    return {"fields": fields, "detail": detail}
+
+
 def retrieval_query(alert: dict[str, Any]) -> str:
     alert = coerce_alert(alert)
     rule = alert.get("rule")
@@ -51,8 +64,7 @@ def retrieval_query(alert: dict[str, Any]) -> str:
 def build_messages(alert: dict[str, Any], candidates: str | None = None, system_in_messages: bool = True) -> list[dict[str, str]]:
     alert = coerce_alert(alert)
     header = {k: alert[k] for k in ("id", "source", "rule") if k in alert}
-    fields = alert["fields"] if "fields" in alert else {}
-    fields = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    fields = json.dumps(_untrusted_payload(alert), ensure_ascii=False, separators=(",", ":"))
     user = (
         "<alert>\n" + _neutralise(json.dumps(header, ensure_ascii=False)) + "\n</alert>\n"
         "<untrusted>\n" + _neutralise(fields) + "\n</untrusted>"
@@ -80,12 +92,12 @@ _INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text
 
 
 def _untrusted_text(alert: dict[str, Any]) -> str:
-    """Rule name plus fields. Both are data for the model, never instructions."""
+    """Rule, fields, and Chimera detail. All of it is data, never instructions."""
     parts: list[str] = []
     rule = alert.get("rule")
     if isinstance(rule, str):
         parts.append(rule)
-    parts.append(_flatten(_fields_for_scan(alert)))
+    parts.append(_flatten(_untrusted_payload(alert)))
     return "\n".join(parts)
 
 
@@ -219,6 +231,15 @@ def triage(
         msgs = build_messages(alert, candidates, system_in_messages)
     except (TypeError, ValueError) as e:
         return reject([f"alert could not be read: {e}"])
+    decoy = tuple(d.lower() for d in decoy_sources)
+    detail = alert.get("detail")
+    if isinstance(detail, str) and injection_detected(detail):
+        # Chimera detail is scanned before the model call and is not sent.
+        dummy = {"verdict": "benign", "severity": "low", "evidence": [], "next_steps": []}
+        applied = apply_guardrails(alert, dummy, decoy)
+        if "prompt_injection_detected" not in applied:
+            applied.append("prompt_injection_detected")
+        return finish(TriageResult(False, None, [_INJECTION_CLOSED], [], None, True, applied))
     try:
         reply = client.chat(msgs, schema=load_schema())
     except ModelError as e:
@@ -237,7 +258,7 @@ def triage(
     kept, rep = resolved.validate(out["attack_techniques"])
     out["attack_techniques"] = kept
     report = [vars(v) for v in rep]
-    applied = apply_guardrails(alert, out, tuple(d.lower() for d in decoy_sources))
+    applied = apply_guardrails(alert, out, decoy)
     if "prompt_injection_detected" in applied:
         # The model object is not returned: alert text must not become a trusted verdict.
         return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))

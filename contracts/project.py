@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 ABSTAIN_FLOOR = 0.5
@@ -22,7 +23,29 @@ STORED_VERSION = "triage-result/1.0.0"
 REQUEST_VERSION = "triage-result-request/1.0.0"
 _TID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _GUARD = re.compile(r"^[a-z][a-z0-9_]*$")
-_WHEN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+
+
+def parse_rfc3339(value: str) -> datetime:
+    """Parse an RFC 3339 date-time. Fractional seconds and Z or ±HH:MM are accepted."""
+    if not isinstance(value, str) or "T" not in value:
+        raise ProjectionError("timestamps must be RFC 3339")
+    text = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ProjectionError("timestamps must be RFC 3339") from exc
+    if parsed.tzinfo is None:
+        raise ProjectionError("timestamps must be RFC 3339")
+    return parsed.astimezone(timezone.utc)
+
+
+def format_utc(moment: datetime) -> str:
+    """UTC timestamp with a Z suffix. Fractional seconds are kept when present."""
+    utc = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    if utc.microsecond:
+        fraction = f"{utc.microsecond:06d}".rstrip("0")
+        return utc.strftime("%Y-%m-%dT%H:%M:%S") + "." + fraction + "Z"
+    return utc.strftime("%Y-%m-%dT%H:%M:%S") + "Z"
 
 
 def canonical_json(document: dict[str, Any]) -> str:
@@ -135,8 +158,8 @@ def project_triage_result(
         raise ProjectionError("tenant_id does not match the alert document")
     if mode == "live" and tenant_id != DEFAULT_TENANT:
         raise ProjectionError("only the default tenant is writable until SIEM v5.2 item 2")
-    if not _WHEN.fullmatch(triaged_at) or not _WHEN.fullmatch(received_at):
-        raise ProjectionError("timestamps must be UTC Z")
+    triaged_at = format_utc(parse_rfc3339(triaged_at))
+    received_at = format_utc(parse_rfc3339(received_at))
 
     alert_id = alert.get("id")
     if isinstance(alert_id, bool) or not isinstance(alert_id, int) or alert_id < 1:

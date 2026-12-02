@@ -4,6 +4,12 @@ A reader accepts only an exact pinned version. A newer minor, an unknown major, 
 
 `finding/1.0.0` is not published from this repository. Its bytes are the upstream pin.
 
+## Unreleased
+
+- The projector accepts RFC 3339 timestamps, including fractional seconds and numeric offsets, and stores UTC.
+- Chimera `detail` is inside the untrusted prompt and is scanned before the model is called.
+- The `deception.auth.credential` example severity is `high`.
+
 ## 1.0.0 - 2026-12-02
 
 ### Added
