@@ -25,17 +25,30 @@ _TID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _GUARD = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+_RFC3339 = re.compile(
+    r"^(?P<date>\d{4}-\d{2}-\d{2})T(?P<time>\d{2}:\d{2}:\d{2})(?P<frac>\.\d+)?(?P<tz>Z|z|[+-]\d{2}:\d{2})$"
+)
+
+
 def parse_rfc3339(value: str) -> datetime:
     """Parse an RFC 3339 date-time. Fractional seconds and Z or ±HH:MM are accepted."""
-    if not isinstance(value, str) or "T" not in value:
+    if not isinstance(value, str):
         raise ProjectionError("timestamps must be RFC 3339")
-    text = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
+    match = _RFC3339.fullmatch(value)
+    if match is None:
+        raise ProjectionError("timestamps must be RFC 3339")
+    fraction = match.group("frac") or ""
+    if fraction:
+        digits = fraction[1:7]
+        fraction = "." + digits.ljust(6, "0")
+    tz = match.group("tz")
+    if tz in ("Z", "z"):
+        tz = "+00:00"
+    text = f"{match.group('date')}T{match.group('time')}{fraction}{tz}"
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError as exc:
         raise ProjectionError("timestamps must be RFC 3339") from exc
-    if parsed.tzinfo is None:
-        raise ProjectionError("timestamps must be RFC 3339")
     return parsed.astimezone(timezone.utc)
 
 
