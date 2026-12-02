@@ -25,9 +25,9 @@
   with no external services. Triage output names the index version. With no caller index and no packaged
   `data/attack_index.json`, technique checks fail closed instead of being skipped.
 - **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, a
-  missing ATT&CK index, and prompt-injection text in the alert return `ok: false`, `needs_human: true` and
-  `result: null`. Over-long text is rejected, not truncated. The injection check is language-neutral: NFKC, no
-  zero-width or bidi controls, and common override phrases rather than an English-only expression.
+  missing ATT&CK index, and a hard prompt-injection hit return `ok: false`, `needs_human: true` and
+  `result: null`. Over-long text is rejected, not truncated. The injection check walks every alert string, decodes
+  a few bounded encodings, and folds Unicode tag characters. Ambiguous analyst phrases only set `needs_human`.
 
 ## Roadmap
 

@@ -14,3 +14,5 @@ Paths are relative to this repo, or `$TRITON_WORK` for the training workspace.
 | 2026-11-30 | finetune/v3/exclusions.public.json | sha256-verified lists the v3 guard loads for public-v1 | ec0896da805176e1b784372d33497839b55637662a1317b2f316d6a2c7a1221b |
 | 2026-11-29 22:54 | $TRITON_WORK/malware-analysis/eval_seed/ | 6 synthetic malware-analysis eval items (ma-01..ma-06) + manifest | DO_NOT_TRAIN.txt 769d02e5…; manifest.json 7b7ee99a… |
 | 2026-11-29 22:54 | $TRITON_WORK/malware-analysis/expected/ | expected outputs for eval_seed | n/a |
+| 2026-12-02 | tests/fixtures/pr39_guard_gaps.jsonl | QA injection cases; test-only, `do_not_train` | n/a |
+| 2026-12-02 | tests/fixtures/pr41_g09_new_failures.jsonl | G-09 new failing cases; test-only, `do_not_train` | n/a |
