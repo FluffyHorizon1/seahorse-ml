@@ -11,12 +11,14 @@ document (a file or stdin) and the triage pipeline uses only:
 
 The injection guard scans every string in the alert, not only these four.
 
-``/api/alerts`` numeric columns other than ``id`` (``device_id``,
-``timestamp_ms``), ``/api/threats`` ``confidence``, ``/api/anomalies``
-``score``, ``/api/fim`` ``old_size`` / ``new_size``, and the nullable
-``/api/alerts`` text columns (``machine_ip``, ``category``, ``mitre_id``,
-``description``, ``analyst_id``) are not placed in the prompt or the retrieval
-query. They are copied through, and the injection guard scans every string.
+``/api/alerts`` columns other than ``id``, ``source``, ``rule`` and
+``fields`` are not used to choose a tenant or to authenticate, and they are
+not placed in the prompt or the retrieval query. ``device_id`` is an opaque
+SIEM key. ``timestamp_ms``, ``machine_ip``, ``category``, ``severity``,
+``mitre_id``, ``description``, ``disposition`` and ``analyst_id`` are copied
+through, aside from the poller's null-token and all-digit coercions in
+:func:`normalise_siem_alert`. The injection guard still scans every string.
+``/api/events``, ``/api/ioc``, and ``/api/hunt`` are not read.
 
 Legacy query JSON quoted every column and wrote SQL NULL as ``""`` (some
 payloads used the string ``NULL``). Typed query JSON emits numbers and
@@ -28,7 +30,15 @@ called on them. A null still renders as JSON ``null`` in the prompt.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, TextIO
+
+# Authenticated tenant when RBAC is off. The SIEM stamps this from context.
+DEFAULT_TENANT = "default"
+TENANT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+DETAIL_MAX_BYTES = 1024
+_HEALTH_CATEGORY = "deception.sensor.health"
+_SIEM_TEXT = ("machine_ip", "category", "mitre_id", "description", "analyst_id")
 
 
 class AlertShapeError(ValueError):
@@ -101,3 +111,85 @@ def coerce_alert(data: Any) -> dict[str, Any]:
 def load_alert(fp: TextIO) -> dict[str, Any]:
     """Read one alert document and normalise it. A REST array is not one alert."""
     return coerce_alert(json.load(fp))
+
+
+def deception_sensor_health(alert: dict[str, Any]) -> bool:
+    """Health telemetry never takes the decoy floor."""
+    category = alert.get("category")
+    return isinstance(category, str) and category == _HEALTH_CATEGORY
+
+
+def deception_floor_applies(alert: dict[str, Any]) -> bool:
+    """Chimera deception alerts escalate. ``deception.sensor.health`` does not."""
+    source = alert.get("source")
+    category = alert.get("category")
+    if not isinstance(source, str) or source.lower() != "chimera":
+        return False
+    if not isinstance(category, str) or not category.startswith("deception."):
+        return False
+    return not deception_sensor_health(alert)
+
+
+def _copied_text(value: Any) -> Any:
+    """Null tokens become JSON null. Every other value is kept as it arrived."""
+    if value == "NULL" or value == "":
+        return None
+    return value
+
+
+def _coerce_decimal(value: Any) -> Any:
+    """All-digit strings become integers. Other values are not rewritten."""
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    if value == "NULL" or value == "":
+        return None
+    return value
+
+
+def normalise_siem_alert(raw: Any, *, tenant_id: str = DEFAULT_TENANT) -> dict[str, Any]:
+    """Build a ``siem-alert/1.0.0`` document from one ``/api/alerts`` row.
+
+    ``tenant_id`` is the authenticated tenant. A tenant on the row, or
+    ``fields.tenant_id``, is ignored. With RBAC off the caller passes
+    ``default``. ``rule`` is ``category`` when that is a non-empty string,
+    otherwise ``source``. ``fields`` is ``machine_ip``, ``description`` and
+    ``mitre_id`` only. Chimera ``detail`` is copied as a string and is not parsed.
+    """
+    if not isinstance(raw, dict):
+        raise AlertShapeError("alert must be a JSON object")
+    if not isinstance(tenant_id, str) or TENANT_RE.fullmatch(tenant_id) is None:
+        raise AlertShapeError("tenant_id must be the authenticated tenant slug")
+    if "detail" in raw and isinstance(raw["detail"], (dict, list)):
+        raise AlertShapeError("detail is a string and is not flattened")
+
+    out: dict[str, Any] = {
+        "schema_version": "siem-alert/1.0.0",
+        "tenant_id": tenant_id,
+        "id": _coerce_id(raw.get("id")),
+        "device_id": _coerce_decimal(raw.get("device_id")),
+        "timestamp_ms": _coerce_decimal(raw.get("timestamp_ms")),
+        "source": _copied_text(raw.get("source")),
+        "severity": raw.get("severity"),
+        "disposition": raw.get("disposition"),
+    }
+    for key in _SIEM_TEXT:
+        out[key] = _copied_text(raw.get(key))
+    category = out["category"]
+    source = out["source"]
+    if isinstance(category, str) and category != "":
+        out["rule"] = category
+    elif isinstance(source, str):
+        out["rule"] = source
+    else:
+        out["rule"] = None
+    out["fields"] = {
+        "machine_ip": out["machine_ip"],
+        "description": out["description"],
+        "mitre_id": out["mitre_id"],
+    }
+    if "detail" in raw:
+        detail = _copied_text(raw["detail"])
+        if isinstance(detail, str) and len(detail.encode("utf-8")) > DETAIL_MAX_BYTES:
+            raise AlertShapeError("detail is longer than 1024 bytes")
+        out["detail"] = detail
+    return out

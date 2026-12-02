@@ -1,0 +1,22 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "default",
+  "id": 202,
+  "device_id": 1100,
+  "timestamp_ms": 1732960002000,
+  "source": "chimera",
+  "severity": "high",
+  "disposition": "unset",
+  "machine_ip": "192.0.2.11",
+  "category": "deception.command.attempt",
+  "mitre_id": null,
+  "description": "Lab command attempt",
+  "analyst_id": null,
+  "rule": "deception.command.attempt",
+  "fields": {
+    "machine_ip": "192.0.2.11",
+    "description": "Lab command attempt",
+    "mitre_id": null
+  },
+  "detail": "{\"sensor\":\"lab\"}"
+}

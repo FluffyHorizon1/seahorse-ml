@@ -13,7 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 sigma = ["PyYAML>=6"]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4.23", "rfc3339-validator>=0.1.4"]
 
 [project.scripts]
 triton-triage = "triton_triage.cli:main"
@@ -40,3 +40,4 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

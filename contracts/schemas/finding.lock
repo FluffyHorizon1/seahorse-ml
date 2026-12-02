@@ -1,0 +1,13 @@
+# Pinned copy of finding/1.0.0 from triton-pentest-recon.
+# Canonical upstream file is src/ptk_findings/finding.v1.json. On the pinned
+# commit that file is byte-identical to schemas/finding.v1.json in recon and
+# to the copy triton-pentest-report already vendors.
+# seahorse-ml vendors the same bytes at contracts/schemas/finding.v1.json.
+# This repository does not push the file back into either pentest repository.
+# The schema-contract test hard-codes sha256 below, so changing the lock
+# and the file together still fails until the test constant moves too.
+upstream_repo=https://github.com/FluffyHorizon1/triton-pentest-recon
+upstream_commit=ba070bc99765473660df659d325ba9d132bf474e
+upstream_path=src/ptk_findings/finding.v1.json
+schema_version=finding/1.0.0
+sha256=1666f27c05669771e0a7486cddd42a2408f127a6559291050b1d5549e12ff658

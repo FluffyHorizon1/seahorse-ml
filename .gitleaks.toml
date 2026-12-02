@@ -14,3 +14,9 @@ regexes = ['''(?i)sha256"\s*:\s*"[a-f0-9]{64}"''']
 description = "Frozen gold-sheet event keys"
 regexTarget = "match"
 regexes = ['''(?i)event_key"\s*:\s*"[a-f0-9]{64}"''']
+
+# Contract fixtures store a SHA-256 digest in idempotency_key. The name contains "key".
+[[allowlists]]
+description = "Contract idempotency keys are SHA-256 digests"
+regexTarget = "match"
+regexes = ['''(?i)idempotency_key"\s*:\s*"[a-f0-9]{64}"''']
