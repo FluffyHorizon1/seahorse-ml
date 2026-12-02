@@ -7,9 +7,9 @@
                                          2. retrieve ATT&CK candidates (local index)
                                          3. call local model  ───────────────────▶  /api/chat or
                                             (JSON-schema constrained output)  ◀───  /v1/chat/completions
-                                         4. validate schema
+                                         4. validate schema; invalid output returns no verdict
                                          5. validate ATT&CK IDs (revoked → replacement,
-                                            unknown/deprecated → dropped)
+                                            unknown/deprecated → dropped; no index → fail closed)
  analyst queue  ◀──triage result──────── 6. needs_human unless confidently benign
 ```
 
@@ -22,7 +22,10 @@
 - **ATT&CK data** comes from the official MITRE STIX bundle. `scripts/fetch_attack.py` downloads the release pinned
   in `src/triton_triage/data/attack_pin.json` (currently Enterprise 20.1) and checks its sha256. The bundle is not
   committed. Retrieval is lexical BM25 over technique names and descriptions (and, optionally, Sigma rule titles),
-  with no external services. Triage output names the index version.
+  with no external services. Triage output names the index version. With no caller index and no packaged
+  `data/attack_index.json`, technique checks fail closed instead of being skipped.
+- **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, and a
+  missing ATT&CK index return `ok: false`, `needs_human: true` and `result: null`. Over-long text is rejected, not truncated.
 
 ## Roadmap
 
