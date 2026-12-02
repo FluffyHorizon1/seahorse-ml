@@ -1,0 +1,13 @@
+{
+  "id": 102,
+  "device_id": 1002,
+  "timestamp_ms": 1732960000456,
+  "machine_ip": null,
+  "source": "ml_anomaly",
+  "category": "bytes",
+  "severity": "medium",
+  "mitre_id": null,
+  "description": null,
+  "disposition": "unset",
+  "analyst_id": null
+}

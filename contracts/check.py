@@ -18,14 +18,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 ROOT = Path(__file__).resolve().parent
 SCHEMAS = {
     "siem-alert/1.0.0": ROOT / "schemas" / "siem-alert.1.0.0.json",
     "triage-result/1.0.0": ROOT / "schemas" / "triage-result.1.0.0.json",
+    "triage-result-request/1.0.0": ROOT / "schemas" / "triage-result-request.1.0.0.json",
     "finding/1.0.0": ROOT / "schemas" / "finding.v1.json",
 }
+EXACT_VERSIONS = frozenset(SCHEMAS)
+DETAIL_MAX_BYTES = 1024
+_FORMAT = FormatChecker()
+_TECHNIQUE_VERSIONS = frozenset({"triage-result/1.0.0", "triage-result-request/1.0.0"})
 FINDING_LOCK = ROOT / "schemas" / "finding.lock"
 FINDING_SCHEMA = SCHEMAS["finding/1.0.0"]
 
@@ -46,6 +51,18 @@ def read_lock(path: Path | None = None) -> dict[str, str]:
         key, value = line.split("=", 1)
         fields[key.strip()] = value.strip()
     return fields
+
+
+def intake(document: Any) -> str:
+    """Return ``accepted`` or ``rejected``.
+
+    A newer minor, an unknown major, or a missing ``schema_version`` /
+    ``contract_version`` is rejected. The caller stores that document raw,
+    counts it, and does not map it.
+    """
+    if document_version(document) not in EXACT_VERSIONS:
+        return "rejected"
+    return "accepted"
 
 
 def document_version(document: Any) -> str:
@@ -74,8 +91,17 @@ def nonfinite_messages(value: Any, path: str = "$") -> list[str]:
     return []
 
 
+def _detail_messages(document: dict[str, Any]) -> list[str]:
+    if document_version(document) != "siem-alert/1.0.0":
+        return []
+    detail = document.get("detail")
+    if isinstance(detail, str) and len(detail.encode("utf-8")) > DETAIL_MAX_BYTES:
+        return ["$.detail: longer than 1024 bytes"]
+    return []
+
+
 def _technique_messages(document: dict[str, Any], technique_status: TechniqueStatus | None) -> list[str]:
-    if technique_status is None or document_version(document) != "triage-result/1.0.0":
+    if technique_status is None or document_version(document) not in _TECHNIQUE_VERSIONS:
         return []
     techniques = document.get("attack_techniques")
     if not isinstance(techniques, str) or techniques == "":
@@ -94,12 +120,12 @@ def validate_document(document: Any, technique_status: TechniqueStatus | None = 
         return ["$: expected object"]
     messages = nonfinite_messages(document)
     version = document_version(document)
-    schema_path = SCHEMAS.get(version)
-    if schema_path is None:
-        messages.append(f"$: unknown contract version {version!r}")
+    if intake(document) == "rejected":
+        messages.append(f"$: rejected contract version {version!r}")
         return messages
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    validator = Draft202012Validator(schema)
+    schema = json.loads(SCHEMAS[version].read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema, format_checker=_FORMAT)
+    messages += _detail_messages(document)
     schema_errors = sorted(validator.iter_errors(document), key=lambda err: list(err.path))
     for err in schema_errors:
         messages += _schema_messages(err)
@@ -122,6 +148,11 @@ def check_schema_files() -> None:
         if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
             raise ValueError(f"{path.name} is not draft 2020-12")
         if version == "finding/1.0.0":
+            if schema.get("$id") != "https://schemas.scs.invalid/finding/v1.json":
+                raise ValueError(f"{path.name} $id drifted from the finding pin")
             continue
-        if version not in schema.get("$id", ""):
-            raise ValueError(f"{path.name} $id does not contain {version}")
+        expected = f"https://schemas.scs.invalid/{version}.json"
+        if schema.get("$id") != expected:
+            raise ValueError(f"{path.name} $id is {schema.get('$id')!r}, expected {expected}")
+        if "date-time" not in _FORMAT.checkers:
+            raise ValueError("date-time format checking is not enabled")

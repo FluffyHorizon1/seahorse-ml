@@ -1,6 +1,6 @@
 {
   "contract_version": "triage-result/1.0.0",
-  "tenant_id": "lab",
+  "tenant_id": "default",
   "alert_id": 42,
   "triage_status": "ok",
   "triage_verdict": "benign",

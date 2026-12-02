@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .alert_json import AlertShapeError, coerce_alert
+from .alert_json import AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
 from .injection import injection_detected
@@ -113,7 +113,11 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
             out["severity"] = severity
 
     source = alert.get("source")
-    if isinstance(source, str) and source.lower() in decoy_sources:
+    # Chimera deception.* escalates. deception.sensor.health never does, even
+    # when the source name is also on the decoy-source list.
+    if not deception_sensor_health(alert) and (
+        deception_floor_applies(alert) or (isinstance(source, str) and source.lower() in decoy_sources)
+    ):
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
     if injection_detected(_untrusted_text(alert)):

@@ -17,6 +17,9 @@ from typing import Any
 
 ABSTAIN_FLOOR = 0.5
 LIBRARY_SCHEMA = "triage-v1"
+DEFAULT_TENANT = "default"
+STORED_VERSION = "triage-result/1.0.0"
+REQUEST_VERSION = "triage-result-request/1.0.0"
 _TID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 _GUARD = re.compile(r"^[a-z][a-z0-9_]*$")
 _WHEN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
@@ -125,9 +128,13 @@ def project_triage_result(
     """
     if not isinstance(tenant_id, str) or not tenant_id:
         raise ProjectionError("tenant_id is required")
-    alert_tenant = alert.get("tenant_id")
-    if isinstance(alert_tenant, str) and alert_tenant != tenant_id:
+    if "tenant_id" not in alert or not isinstance(alert.get("tenant_id"), str) or not alert["tenant_id"]:
+        raise ProjectionError("alert tenant_id is required")
+    # Re-derive: the credential tenant must match the alert. A fields tenant is not read.
+    if alert["tenant_id"] != tenant_id:
         raise ProjectionError("tenant_id does not match the alert document")
+    if mode == "live" and tenant_id != DEFAULT_TENANT:
+        raise ProjectionError("only the default tenant is writable until SIEM v5.2 item 2")
     if not _WHEN.fullmatch(triaged_at) or not _WHEN.fullmatch(received_at):
         raise ProjectionError("timestamps must be UTC Z")
 
@@ -249,6 +256,18 @@ def project_triage_result(
     )
 
 
+def project_triage_request(
+    alert: dict[str, Any],
+    triage_result: Any,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """POST body. No tenant_id, writer, or received_at."""
+    stored = project_triage_result(alert, triage_result, **kwargs)
+    request = {key: value for key, value in stored.items() if key not in {"tenant_id", "writer", "received_at"}}
+    request["contract_version"] = REQUEST_VERSION
+    return request
+
+
 def _record(
     *,
     tenant_id: str,
@@ -273,7 +292,7 @@ def _record(
     received_at: str,
 ) -> dict[str, Any]:
     return {
-        "contract_version": "triage-result/1.0.0",
+        "contract_version": STORED_VERSION,
         "tenant_id": tenant_id,
         "alert_id": alert_id,
         "triage_status": status,

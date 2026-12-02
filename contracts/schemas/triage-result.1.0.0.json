@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/FluffyHorizon1/seahorse-ml/contracts/triage-result/1.0.0.json",
+  "$id": "https://schemas.scs.invalid/triage-result/1.0.0.json",
   "title": "Triton triage result stored by the SIEM",
-  "description": "Stored triage_results row, contract triage-result/1.0.0. Triton emits this shape after mapping a library TriageResult. The SIEM stamps tenant_id from the service credential, writer from the credential name, and received_at from its own clock. The model summary is not a field: only summary_sha256, and only when triage_status is ok. Evidence and next steps are not fields. Abstain floor is 0.50 and is not configurable downward. An ok row requires confidence >= 0.50. An abstained row requires confidence < 0.50, a null verdict, needs_human true, and error_code low_confidence. attack_techniques is a comma-joined list of at most five IDs matching the SIEM regex. The contract checker also rejects an ID the pinned ATT&CK index does not list as active. Every key is present; absent values are null.",
+  "description": "Stored triage_results row, contract triage-result/1.0.0. The SIEM stamps tenant_id from authenticated context, writer from the credential name, and received_at from its own clock. The POST body is triage-result-request/1.0.0 and does not carry those three fields. The model summary is not a field: only summary_sha256, and only when triage_status is ok. Evidence and next steps are not fields. Abstain floor is 0.50. An ok row requires confidence >= 0.50. An abstained row requires confidence below 0.50, a null verdict, needs_human true, and error_code low_confidence. A failed row has a null verdict and a null severity. attack_techniques is a comma-joined list of at most five IDs matching the SIEM regex. The contract checker also rejects an ID the pinned ATT&CK index does not list as active. A reader accepts only this exact version. Every key is present; absent values are null.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -33,12 +33,11 @@
     "contract_version": {"const": "triage-result/1.0.0"},
     "tenant_id": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
-      "description": "From the service credential. A missing tenant is invalid. A value that disagrees with the alert document is refused before a record is emitted."
+      "maxLength": 63,
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+      "description": "Stamped by the SIEM from authenticated context. With RBAC off this is default. A body tenant_id is not a property of the request."
     },
-    "alert_id": {"type": "integer", "minimum": 1},
+    "alert_id": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
     "triage_status": {"enum": ["ok", "abstained", "failed"]},
     "triage_verdict": {
       "anyOf": [{"enum": ["malicious", "suspicious", "benign"]}, {"type": "null"}]
@@ -122,14 +121,8 @@
       "description": "Credential name, not a secret."
     },
     "mode": {"enum": ["live", "shadow"]},
-    "triaged_at": {
-      "type": "string",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-    },
-    "received_at": {
-      "type": "string",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-    }
+    "triaged_at": {"type": "string", "format": "date-time"},
+    "received_at": {"type": "string", "format": "date-time"}
   },
   "allOf": [
     {
@@ -173,6 +166,7 @@
       "then": {
         "properties": {
           "triage_verdict": {"type": "null"},
+          "triage_severity": {"type": "null"},
           "needs_human": {"const": true},
           "attack_techniques": {"type": "null"},
           "summary_sha256": {"type": "null"},

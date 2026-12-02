@@ -1,55 +1,92 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/FluffyHorizon1/seahorse-ml/contracts/siem-alert/1.0.0.json",
+  "$id": "https://schemas.scs.invalid/siem-alert/1.0.0.json",
   "title": "SIEM alert as Triton consumes it",
-  "description": "The alert document the shadow poller hands to Triton. Version siem-alert/1.0.0. Additive optional fields are a minor bump (new file). A rename, removal, or tighter constraint is a major bump. Keys are required; this document does not carry alert_history columns Triton does not read. tenant_id is required even though alert_history has no tenant column yet. fields is untrusted alert text and may contain hostile characters; it is length-capped and is not a place for a summary.",
+  "description": "siem-alert/1.0.0 is the normalised document after the poller coerces a /api/alerts row. All-digit id strings become integers. Nullable text uses null, not an empty string. rule is category when category is a non-empty string, otherwise source. fields is machine_ip, description and mitre_id copied from those columns. Chimera detail is an optional JSON string of at most 1024 UTF-8 bytes and is not parsed or flattened. device_id is an opaque SIEM key and is not used for authentication or tenant selection. tenant_id is the authenticated tenant (the constant default when RBAC is off), never a value from the row or from fields. A reader accepts only this exact version.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "tenant_id", "id", "source", "rule", "fields"],
+  "required": [
+    "schema_version",
+    "tenant_id",
+    "id",
+    "device_id",
+    "timestamp_ms",
+    "machine_ip",
+    "source",
+    "category",
+    "severity",
+    "mitre_id",
+    "description",
+    "disposition",
+    "analyst_id",
+    "rule",
+    "fields"
+  ],
   "properties": {
     "schema_version": {"const": "siem-alert/1.0.0"},
     "tenant_id": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$",
-      "description": "Tenant the poller associated with this alert. Not taken from fields."
+      "maxLength": 63,
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+      "description": "Authenticated tenant slug. With RBAC off this is default."
     },
     "id": {
-      "description": "alert_history.id when the row is numeric. Triton files may use a short token; triage_result.alert_id accepts only the integer form.",
+      "description": "alert_history.id after all-digit strings are coerced. A non-digit token is the string branch.",
       "oneOf": [
-        {"type": "integer", "minimum": 1},
+        {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
         {
           "type": "string",
           "minLength": 1,
           "maxLength": 64,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          "pattern": "^(?![0-9]+$)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         }
       ]
     },
-    "source": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    "device_id": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647,
+      "description": "Opaque SIEM key. Not used for authentication or tenant selection."
     },
+    "timestamp_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Milliseconds since the Unix epoch, UTC."
+    },
+    "machine_ip": {"type": ["string", "null"], "maxLength": 32},
+    "source": {"type": "string", "minLength": 1, "maxLength": 64},
+    "category": {"type": ["string", "null"], "maxLength": 64},
+    "severity": {"enum": ["low", "medium", "high", "critical"]},
+    "mitre_id": {
+      "type": ["string", "null"],
+      "maxLength": 32,
+      "description": "Copied from the SIEM column. No pattern check."
+    },
+    "description": {"type": ["string", "null"], "maxLength": 512},
+    "disposition": {"enum": ["unset", "true_positive", "false_positive", "benign"]},
+    "analyst_id": {"type": ["string", "null"], "maxLength": 128},
     "rule": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 200,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]{1,200}$"
+      "maxLength": 64,
+      "description": "category when that is a non-empty string, otherwise source."
     },
     "fields": {
       "type": "object",
-      "maxProperties": 64,
-      "additionalProperties": {
-        "anyOf": [
-          {"type": "string", "maxLength": 4000},
-          {"type": "number"},
-          {"type": "boolean"},
-          {"type": "null"}
-        ]
-      }
+      "additionalProperties": false,
+      "required": ["machine_ip", "description", "mitre_id"],
+      "properties": {
+        "machine_ip": {"type": ["string", "null"], "maxLength": 32},
+        "description": {"type": ["string", "null"], "maxLength": 512},
+        "mitre_id": {"type": ["string", "null"], "maxLength": 32}
+      },
+      "description": "Derived from machine_ip, description and mitre_id. A fields.tenant_id on the raw row is not copied."
+    },
+    "detail": {
+      "type": ["string", "null"],
+      "maxLength": 1024,
+      "description": "Chimera detail, a JSON string of at most 1024 UTF-8 bytes. Passed through as a string and not flattened."
     }
   }
 }
