@@ -102,6 +102,7 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `examples/alerts/` | Generic example alerts |
 | `tests/fixtures/pr39_guard_gaps.jsonl` | Test-only injection cases (`do_not_train`); must never enter training data |
+| `tests/fixtures/pr41_g09_new_failures.jsonl` | Test-only G-09 cases (`do_not_train`); must never enter training data |
 | `docs/architecture.md` | How Triton fits with the SIEM |
 
 ## Development

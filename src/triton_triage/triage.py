@@ -24,15 +24,26 @@ def _neutralise(text: str) -> str:
 
 
 def _flatten(v: Any) -> str:
-    if v is None:
-        return "null"
-    if isinstance(v, str):
-        return v
-    if isinstance(v, dict):
-        return " ".join(_flatten(x) for x in v.values())
-    if isinstance(v, list):
-        return " ".join(_flatten(x) for x in v)
-    return str(v)
+    """Iterative flatten. A deep alert must not raise RecursionError."""
+    parts: list[str] = []
+    stack: list[tuple[Any, int]] = [(v, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > 10_000:
+            continue
+        if node is None:
+            parts.append("null")
+        elif isinstance(node, str):
+            parts.append(node)
+        elif isinstance(node, dict):
+            for child in reversed(list(node.values())):
+                stack.append((child, depth + 1))
+        elif isinstance(node, list):
+            for child in reversed(node):
+                stack.append((child, depth + 1))
+        else:
+            parts.append(str(node))
+    return " ".join(parts)
 
 
 def _fields_for_scan(alert: dict[str, Any]) -> Any:
@@ -208,6 +219,8 @@ def triage(
     try:
         candidates = resolved.candidates_block(retrieval_query(alert), k_candidates) if resolved is not None else None
         msgs = build_messages(alert, candidates, system_in_messages)
+    except RecursionError:
+        return reject(["alert is too deeply nested to read safely"])
     except (TypeError, ValueError) as e:
         return reject([f"alert could not be read: {e}"])
     try:
