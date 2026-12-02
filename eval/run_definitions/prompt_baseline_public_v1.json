@@ -36,7 +36,7 @@
     "system_prompt.txt": {
       "opening": "You are Triton",
       "path": "src/triton_triage/data/system_prompt.txt",
-      "sha256": "c97e42426a7492dcfe9bd83d9205b81dde249d4bf1eb46b390c0614934e1a0ce"
+      "sha256": "f7890664c39b865e4e5502fdf1249853444e78feda1e2f1158486ec822450110"
     }
   }
 }
