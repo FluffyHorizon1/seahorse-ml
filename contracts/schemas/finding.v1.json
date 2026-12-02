@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.scs.invalid/finding/v1.json",
+  "title": "SCS pentest finding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "engagement_id",
+    "run_id",
+    "source",
+    "target",
+    "title",
+    "description",
+    "evidence",
+    "references",
+    "severity_tool",
+    "triage",
+    "first_seen",
+    "fingerprint"
+  ],
+  "properties": {
+    "schema_version": { "const": "finding/1.0.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "engagement_id": { "type": "string", "minLength": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "tool_version", "rule_id"],
+      "properties": {
+        "tool": { "type": "string", "enum": ["nmap", "nuclei"] },
+        "tool_version": { "type": "string", "minLength": 1 },
+        "rule_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host", "hostname", "port", "protocol", "service"],
+      "properties": {
+        "host": { "type": "string", "minLength": 1 },
+        "hostname": { "type": ["string", "null"] },
+        "port": { "type": ["integer", "null"], "minimum": 1, "maximum": 65535 },
+        "protocol": { "type": ["string", "null"] },
+        "service": { "type": ["string", "null"] }
+      }
+    },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "content"],
+        "properties": {
+          "type": { "type": "string", "enum": ["banner", "request", "response", "output"] },
+          "content": { "type": "string" }
+        }
+      }
+    },
+    "references": { "type": "array", "items": { "type": "string" } },
+    "severity_tool": { "type": "string", "enum": ["info", "low", "medium", "high", "critical"] },
+    "triage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "engine", "model", "cvss", "severity", "false_positive_likelihood", "attack_path_notes", "remediation", "confidence"],
+      "properties": {
+        "status": { "type": "string", "enum": ["pending", "done", "fallback"] },
+        "engine": { "type": "string", "enum": ["triton", "rules"] },
+        "model": { "type": ["string", "null"] },
+        "cvss": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "vector", "score"],
+          "properties": {
+            "version": { "type": "string" },
+            "vector": { "type": "string" },
+            "score": { "type": "number", "minimum": 0, "maximum": 10 }
+          }
+        },
+        "severity": { "type": "string", "enum": ["info", "low", "medium", "high", "critical"] },
+        "false_positive_likelihood": { "type": "string", "enum": ["low", "medium", "high"] },
+        "attack_path_notes": { "type": "string" },
+        "remediation": { "type": "string" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "first_seen": { "type": "string", "minLength": 1 },
+    "fingerprint": { "type": "string", "minLength": 1 }
+  }
+}

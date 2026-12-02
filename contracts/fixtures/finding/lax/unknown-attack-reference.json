@@ -1,0 +1,47 @@
+{
+  "schema_version": "finding/1.0.0",
+  "id": "00000000-0000-0000-0000-000000000003",
+  "engagement_id": "lab-0001",
+  "run_id": "00000000-0000-0000-0000-000000000004",
+  "source": {
+    "tool": "nmap",
+    "tool_version": "7.95",
+    "rule_id": "http-title"
+  },
+  "target": {
+    "host": "198.51.100.10",
+    "hostname": "juice.lab.test",
+    "port": 3000,
+    "protocol": "tcp",
+    "service": "http"
+  },
+  "title": "Lab HTTP title",
+  "description": "Documentation-range lab service.",
+  "evidence": [
+    {
+      "type": "banner",
+      "content": "lab-banner"
+    }
+  ],
+  "references": [
+    "T9999"
+  ],
+  "severity_tool": "low",
+  "triage": {
+    "status": "done",
+    "engine": "rules",
+    "model": "lab-model",
+    "cvss": {
+      "version": "3.1",
+      "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N",
+      "score": 0.0
+    },
+    "severity": "info",
+    "false_positive_likelihood": "low",
+    "attack_path_notes": "Quoted lab evidence only.",
+    "remediation": "Restrict the lab service to the engagement scope.",
+    "confidence": 0.8
+  },
+  "first_seen": "2026-12-02T21:14:05Z",
+  "fingerprint": "lab-fingerprint-0001"
+}

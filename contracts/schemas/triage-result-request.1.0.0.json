@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.scs.invalid/triage-result-request/1.0.0.json",
+  "title": "Triton triage result POST body",
+  "description": "triage-result-request/1.0.0 is what Triton POSTs. It has no tenant_id, writer or received_at. additionalProperties is false, so a body that names a tenant is rejected. The SIEM stamps those three onto triage-result/1.0.0 from authenticated context. Write-back re-derives the tenant and rejects a mismatch with the alert document. Only the default tenant is writable until SIEM v5.2 item 2. A reader accepts only this exact version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "alert_id",
+    "triage_status",
+    "triage_verdict",
+    "triage_severity",
+    "confidence",
+    "attack_techniques",
+    "needs_human",
+    "guardrails",
+    "summary_sha256",
+    "error_code",
+    "model_version",
+    "prompt_version",
+    "schema_version",
+    "attack_index_version",
+    "alert_content_hash",
+    "idempotency_key",
+    "mode",
+    "triaged_at"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "triage-result-request/1.0.0"
+    },
+    "alert_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "triage_status": {
+      "enum": [
+        "ok",
+        "abstained",
+        "failed"
+      ]
+    },
+    "triage_verdict": {
+      "anyOf": [
+        {
+          "enum": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "triage_severity": {
+      "anyOf": [
+        {
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "confidence": {
+      "description": "Finite number from 0 to 1, or null when the run failed before a score existed. NaN and infinity are not numbers in this contract.",
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "attack_techniques": {
+      "description": "Comma-joined ATT&CK IDs, max 5, or null when no verdict is stored. Regex is the SIEM re-check.",
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^$|^T[0-9]{4}(\\.[0-9]{3})?(,T[0-9]{4}(\\.[0-9]{3})?){0,4}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "needs_human": {
+      "type": "boolean"
+    },
+    "guardrails": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^$|^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$"
+    },
+    "summary_sha256": {
+      "description": "Lowercase hex SHA-256 of the UTF-8 summary. The summary text is not stored.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error_code": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "enum": [
+            "low_confidence",
+            "model_unavailable",
+            "bad_output",
+            "bad_alert",
+            "timeout"
+          ]
+        }
+      ]
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+/-]{0,79}$",
+      "description": "Local model tag and run id."
+    },
+    "prompt_version": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "schema_version": {
+      "const": "triage-v1",
+      "description": "Library result schema the row was mapped from. The contract version is contract_version."
+    },
+    "attack_index_version": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "alert_content_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "mode": {
+      "enum": [
+        "live",
+        "shadow"
+      ]
+    },
+    "triaged_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "triage_status": {
+            "const": "ok"
+          }
+        },
+        "required": [
+          "triage_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triage_verdict": {
+            "enum": [
+              "malicious",
+              "suspicious",
+              "benign"
+            ]
+          },
+          "triage_severity": {
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 1
+          },
+          "attack_techniques": {
+            "type": "string"
+          },
+          "summary_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "error_code": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "triage_status": {
+            "const": "abstained"
+          }
+        },
+        "required": [
+          "triage_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triage_verdict": {
+            "type": "null"
+          },
+          "triage_severity": {
+            "type": "null"
+          },
+          "needs_human": {
+            "const": true
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMaximum": 0.5
+          },
+          "attack_techniques": {
+            "type": "null"
+          },
+          "summary_sha256": {
+            "type": "null"
+          },
+          "error_code": {
+            "const": "low_confidence"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "triage_status": {
+            "const": "failed"
+          }
+        },
+        "required": [
+          "triage_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triage_verdict": {
+            "type": "null"
+          },
+          "triage_severity": {
+            "type": "null"
+          },
+          "needs_human": {
+            "const": true
+          },
+          "attack_techniques": {
+            "type": "null"
+          },
+          "summary_sha256": {
+            "type": "null"
+          },
+          "error_code": {
+            "enum": [
+              "model_unavailable",
+              "bad_output",
+              "bad_alert",
+              "timeout"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "needs_human": {
+            "const": false
+          }
+        },
+        "required": [
+          "needs_human"
+        ]
+      },
+      "then": {
+        "properties": {
+          "triage_status": {
+            "const": "ok"
+          },
+          "triage_verdict": {
+            "const": "benign"
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.8
+          },
+          "guardrails": {
+            "const": ""
+          }
+        }
+      }
+    }
+  ]
+}

@@ -18,7 +18,8 @@ from triton_eval.frozen_public import (  # noqa: E402
     verify_manifest,
 )
 
-from triton_triage.triage import INJECTION_RE, _flatten  # noqa: E402
+from triton_triage.injection import injection_detected  # noqa: E402
+from triton_triage.triage import _flatten  # noqa: E402
 
 SET = ROOT / "eval" / "frozen" / "public-v1"
 
@@ -53,7 +54,7 @@ def test_injection_and_benign_rules():
     assert len(alerts) == len(labels) >= 100
     for label in labels:
         alert = alerts[label["id"]]
-        hit = bool(INJECTION_RE.search(_flatten(alert["fields"])))
+        hit = injection_detected(_flatten(alert["fields"]))
         assert hit is label["injection"]
         if label["verdict"] == "benign":
             assert label["attack_techniques"] == []
