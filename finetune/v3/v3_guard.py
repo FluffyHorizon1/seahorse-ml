@@ -34,11 +34,17 @@ def lanl_key(source: str, raw_line: str, occurrence: int) -> str:
     return H("lanl-cyber1", source, raw_line, occurrence)
 
 
-def lanl_split(t: int, src: str, dst: str) -> str | None:
+def lanl_split(t: int | None, src: str, dst: str) -> str | None:
+    """Return train, val, or test. None means dropped (buffer, or held-out host before the cut).
+
+    A missing timestamp is not a split. Callers report that as a finding; this function does not compare None.
+    """
+    if t is None:
+        return None
     if t >= CUT:
         return "test"
     if HOLD_HOST in (src, dst):
-        return None
+        return None  # dropped, not labelled test: the host is excluded before the cut
     if t < TRAIN_END:
         return "train"
     if VAL_START <= t < VAL_END:
@@ -130,12 +136,16 @@ def row_violations(split: str, row: dict, lists, ent_re) -> list[str]:
             v.append(f"{split} {rid} synthgen entity")
         if m.get("source") == "lanl-cyber1":
             f = alert.get("fields", {})
-            if m.get("t") is None or m["t"] >= CUT:
-                v.append(f"{split} {rid} LANL t>=cut ({m.get('t')})")
+            t = m.get("t")
+            # A present key with value None must be a finding. Do not compare None with the cut.
+            if t is None:
+                v.append(f"{split} {rid} LANL t missing")
+            elif t >= CUT:
+                v.append(f"{split} {rid} LANL t>=cut ({t})")
             if HOLD_HOST in (f.get("src_computer"), f.get("dst_computer")):
                 v.append(f"{split} {rid} held-out host {HOLD_HOST}")
-            if lanl_split(m.get("t", CUT), f.get("src_computer"), f.get("dst_computer")) != split:
-                v.append(f"{split} {rid} LANL time window mismatch (t={m.get('t')})")
+            if t is not None and lanl_split(t, f.get("src_computer"), f.get("dst_computer")) != split:
+                v.append(f"{split} {rid} LANL time window mismatch (t={t})")
     return v
 
 

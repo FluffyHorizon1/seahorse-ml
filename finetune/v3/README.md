@@ -3,12 +3,13 @@
 `v3_guard.py` holds the Triton v3 leakage rules that a future `prep_v3.py` and `audit_leakage.py` both import, so CI can test them on CPU
 with no data, network or GPU:
 
-- the QA-agreed LANL cyber1 slice (test is t >= 1078024; host C22409 is fully held out; train t < 950400;
-  val 1036800 <= t < 1070824; the gaps are buffers)
+- the QA-agreed LANL cyber1 slice (test is t >= 1078024; host C22409 before that cut is dropped, not labelled test;
+  train t < 950400; val 1036800 <= t < 1070824; the gaps are buffers)
 - the `lanl-cyber1-v1` key scheme
 - `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`).
-  `exclusions.public.json` is loaded with `load_exclusions(path, root=<repo>)` when that file is in the tree.
-  The LANL key file stays out of git; its expected sha256 and count are read from `eval/frozen/lanl-cyber1-v3.json`.
+  `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
+  `load_exclusions(path, root=<repo>)`. The LANL key file stays out of git; its expected sha256 and count
+  are read from `eval/frozen/lanl-cyber1-v3.json`.
 - the synthgen entity regex (`^SYN-(U|C)\d+`, `@SYNDOM`)
 - command-line normalisation and near-duplicate detection
 
@@ -35,8 +36,9 @@ Assumptions the owner should check against the real LANL files:
 - Every row has `meta.source` `lanl-cyber1`, integer `meta.t`, and `licence` `CC0-1.0`.
 - Train is `t < 950400` and val is `1036800 <= t < 1070824`. Rows with `t >= 1078024` are written to `heldout.jsonl` for the audit and are not a training split. Host `C22409` below that cut is omitted. Both train and val must be non-empty.
 - The gitignored LANL key file named by the pin is required. Prep raises `exclusion` when it is missing and `exclusion-hash` when the sha256 or count does not match. The audit passes that list only through `load_exclusions` (`--exclusions`). It is never a hash-only held-out file. A hash-only held-out input is a hard failure. `do_not_train_checked: false` makes the audit fail.
-- `--seed` reservoir-samples each class in one pass. The kept benign share is 30–70%. A 2–15% slice is labelled suspicious under the prompt-injection guardrail (needs a human) and the marker is in the alert text, not in the user or host fields. The reported injection share is the detector count on that text.
-- Held-out rows are passed into `audit_leakage.audit` as JSONL. A train row that near-duplicates a held-out alert fails even when there is no command line. A letter-only identity on the alert rule keeps different events apart after digit stripping.
+- `--sample-target` caps train and val per class. Without it, every non-benign row is kept and benign rows are sampled only to the 30–70% band. Held-out rows are never sampled. The manifest records seen, kept and dropped. The audit fails when held-out kept is not seen.
+- A 2–15% slice is labelled suspicious, with the phrase in `alert.fields` and a next step that sends the alert to a human. The share is an exact match of those templates. They are not the public held-out injection phrases.
+- Event identity is on `meta` only. A train row whose fields match a held-out alert fails leakage and the guard.
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 

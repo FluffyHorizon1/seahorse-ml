@@ -1,10 +1,12 @@
 # Pinned tool/test dependencies for the CI lint, guard-tests and pip-audit jobs (Python 3.12).
 # Update deliberately; pip-audit checks this file on every PR.
 iniconfig==2.3.1
+jsonschema==4.26.0
 numpy==2.5.5
 packaging==26.4
 pluggy==1.7.0
 Pygments==2.21.0
 pytest==9.2.0
 PyYAML==6.0.4
+rfc3339-validator==0.1.4
 ruff==0.17.6

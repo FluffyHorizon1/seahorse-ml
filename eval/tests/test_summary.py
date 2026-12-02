@@ -146,7 +146,7 @@ SECRET_KEYS = re.compile(r"secret|token|passw|api_?key|apikey|credential|base_ur
 
 def test_privacy(tmp_path, mini_stix, monkeypatch):
     monkeypatch.setenv("TRITON_FT_API_KEY", "sk-very-secret-123")
-    monkeypatch.setenv("TRITON_FT_BASE_URL", "http://10.0.0.5:11434")
+    monkeypatch.setenv("TRITON_FT_BASE_URL", "http://model.example.invalid:9")
     monkeypatch.setenv("TRITON_BASELINE_API_KEY", "another-secret-456")
     p, cfg = _setup(tmp_path, mini_stix)
     cfg["summary"] = {"output_dir": str(tmp_path / "dash")}
@@ -160,7 +160,7 @@ def test_privacy(tmp_path, mini_stix, monkeypatch):
         for bad in (
             "sk-very-secret-123",
             "another-secret-456",
-            "10.0.0.5",
+            "model.example.invalid",
             str(tmp_path),
             "/workspace",
             "/home/",

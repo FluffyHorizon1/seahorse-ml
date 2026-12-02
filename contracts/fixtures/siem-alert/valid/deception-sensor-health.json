@@ -1,0 +1,21 @@
+{
+  "schema_version": "siem-alert/1.0.0",
+  "tenant_id": "default",
+  "id": 203,
+  "device_id": 1100,
+  "timestamp_ms": 1732960003000,
+  "source": "chimera",
+  "severity": "low",
+  "disposition": "unset",
+  "machine_ip": "192.0.2.12",
+  "category": "deception.sensor.health",
+  "mitre_id": null,
+  "description": "Lab sensor health",
+  "analyst_id": null,
+  "rule": "deception.sensor.health",
+  "fields": {
+    "machine_ip": "192.0.2.12",
+    "description": "Lab sensor health",
+    "mitre_id": null
+  }
+}

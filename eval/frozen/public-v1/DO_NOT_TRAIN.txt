@@ -1,0 +1,5 @@
+DO NOT TRAIN ON THIS DATA
+Set: triton held-out public-v1
+These alerts are a frozen evaluation set. finetune/v3/v3_guard.py hard-fails when a row id
+or alert body hash from this set appears in train or val.
+Licence: original synthetic alerts written for Triton. No customer telemetry, no SIEM exports, no LANL rows.

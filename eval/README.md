@@ -30,9 +30,24 @@ docs/gold_labelling.md               hand-labelling guide (class + ATT&CK mappin
 schemas/eval_summary.v1.schema.json, schemas/eval_index.v1.schema.json   dashboard contract
 examples/eval_summary.example.json   generated from the mock run (the committed eval_summary fixture)
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
-tests/                               pytest (81 tests; 2 skip without LANL redteam or v2 key lists)
+tests/                               pytest (84 tests; 2 skip without LANL redteam or v2 key lists)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
+
+## Frozen public held-out set
+
+`frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,
+benign, and prompt injection). The split unit is the group (technique family and capture day); every group is
+`test`. `manifest.json` records each file's sha256, the pinned ATT&CK bundle sha256, and the labelling-guide
+sha256. Labels are credited to `bc-df8e05b0 (AI-drafted, pending human/QA review)`, not to Triton QA.
+`finetune/v3/exclusions.public.json` is what the v3 leakage guard loads so those ids and alert-body hashes
+cannot enter train or val. Labelling rules: `docs/public_heldout_labelling.md`.
+
+`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (test is t >= 1078024; C22409 before that cut is
+dropped rather than labelled test; 315 keys, sha256 `875e7ccc…`). The keys come from
+`triton_eval.lanl_eval_sets.build_v3_heldout` on main, over decompressed `redteam.txt` sha256
+`6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532` (749 lines). The key file stays gitignored.
+Nothing in `frozen/public-v1/` is LANL data.
 
 ## Not in git
 
@@ -50,7 +65,7 @@ Everything else runs CPU-only on synthetic fixtures, with no network.
 python3 -m venv .venv && .venv/bin/pip install numpy pytest pyyaml scikit-learn jsonschema
 .venv/bin/pip install -e /path/to/seahorse-ml        # optional: reuse classes/schema, needed for live adapters
 .venv/bin/python -m pytest -q
-.venv/bin/python -m triton_eval fetch-attack --out data/attack --version 20.1
+.venv/bin/python -m triton_eval fetch-attack --out data/attack   # pinned Enterprise release; checksum verified
 .venv/bin/python -m triton_eval run --config configs/mock_fixture.yaml    # -> results/mock-fixture-<hash>/
 .venv/bin/python -m triton_eval check-window --train-manifest data/train_manifest.json --range START END --guard-s 3600
 .venv/bin/python -m triton_eval check-overlap --eval-dir results/<run>/dataset --train-manifest data/train_manifest.json

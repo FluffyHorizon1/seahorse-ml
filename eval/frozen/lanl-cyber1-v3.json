@@ -1,6 +1,9 @@
 {
   "committed": false,
   "dataset": "lanl-cyber1",
+  "generator": "triton_eval.lanl_eval_sets.build_v3_heldout",
+  "generator_commit": "efbae318bb1ed51e939c7542f4ae0adcfc6095c0",
+  "generator_ref": "main",
   "held_out_host": "C22409",
   "key_scheme": "lanl-cyber1-v1",
   "keys_relpath": "eval/heldout/v3_test_redteam_keys.txt",
@@ -8,6 +11,8 @@
   "licence": "LANL cyber1 is distributed under a CC0-style waiver (LA-UR-15-23810). The key list is derived from that data and is not committed.",
   "n_keys": 315,
   "note": "The key file is gitignored. When it is present, lanl_heldout_status checks keys_sha256 and n_keys. Do not commit the keys.",
+  "redteam_txt_lines": 749,
+  "redteam_txt_sha256": "6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532",
   "policy": "test is only t >= time_cut_t. A row whose src or dst is held_out_host and whose t is below time_cut_t is dropped: lanl_split returns None, so it is not train, val, or test. Those dropped rows are still never training data. The gaps between train_end, val_start, val_end and time_cut_t are buffers.",
   "schema": "triton-heldout-manifest/v1",
   "split_unit": "time-and-host",

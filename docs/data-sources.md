@@ -39,7 +39,7 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 
 | `triton-synthgen` | Apache-2.0 | deny | synthgen | https://github.com/FluffyHorizon1/seahorse-ml/tree/main/eval/synthgen | n/a: generated rows are not committed |
 
-| `triton-heldout-public` | Apache-2.0 | deny | public-v1 | https://github.com/FluffyHorizon1/seahorse-ml/tree/main/eval/frozen/public-v1 | n/a: frozen set lands with the held-out pull request |
+| `triton-heldout-public` | Apache-2.0 | deny | public-v1 | https://github.com/FluffyHorizon1/seahorse-ml/tree/main/eval/frozen/public-v1 | `cd31c8e2b1a7…` |
 
 | `malware-analysis-eval-seed` | Apache-2.0 | deny | eval-seed | https://github.com/FluffyHorizon1/seahorse-ml/blob/main/eval/DO_NOT_TRAIN_REGISTRY.md | n/a: provenance unknown |
 
@@ -62,7 +62,7 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 - `sigmahq-rules` (allow): Detection Rule License 1.1. For each rule used, keep the author, a link to the rule, and the DRL notice.
 - `triton-example-alerts` (allow): Original examples in this repository.
 - `triton-synthgen` (deny): Evaluation holdout. Do not train on it.
-- `triton-heldout-public` (deny): Evaluation holdout. Do not train on it.
+- `triton-heldout-public` (deny): Evaluation holdout. Do not train on it. The sha256 is eval/frozen/public-v1/manifest.json. Labels are AI-drafted and pending human review.
 - `malware-analysis-eval-seed` (deny): Eval-only items ma-01 through ma-06. Provenance is unknown. Do not train on them.
 - `customer-siem-telemetry` (deny): Excluded from training until a GDPR data-protection impact assessment is complete.
 - `seahorse-product-docs` (allow): First-party product text.

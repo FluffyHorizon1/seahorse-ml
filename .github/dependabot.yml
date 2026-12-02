@@ -1,0 +1,33 @@
+# SCS CI & Security Standard v1.0 §3.
+# Version updates for every manifest in the repo. Major bumps stay ungrouped
+# so each one is reviewed on its own. Security-update toggles are repository
+# settings and are not changed here.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - "/"
+      - "/eval"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      pip-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

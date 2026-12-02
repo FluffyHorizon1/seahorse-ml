@@ -29,7 +29,8 @@ DATA_EXT = {
     ".pcap",
 }
 DATA_DIRS = {"data", "datasets", "prepared", "runs", "checkpoints", "outputs", "wandb", "base"}
-ALLOWED_PREFIXES = ("tests/fixtures/", "examples/", "src/triton_triage/data/")  # package data (prompt, schema)
+# eval/frozen/ is the versioned public held-out set (still size-capped, registered DO_NOT_TRAIN).
+ALLOWED_PREFIXES = ("tests/fixtures/", "examples/", "src/triton_triage/data/", "eval/frozen/")
 ALLOWED_DATA_MAX = 256 * 1024  # small fixtures/examples only
 
 
