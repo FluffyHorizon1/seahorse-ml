@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,25 @@ REPO = EVAL.parent
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+_URL = re.compile(r"https?://[^\s)>\"]+")
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_PORT = re.compile(r":\d{2,5}\b")
+# Public documentation links and the library CLI's loopback example. Anything else is an endpoint leak.
+_PUBLIC_HOSTS = {"127.0.0.1", "attack.mitre.org", "csr.lanl.gov", "github.com"}
+
+
+def _assert_no_endpoint(text: str, *, allow_public_docs: bool = False) -> None:
+    for url in _URL.findall(text):
+        host = url.split("://", 1)[1].split("/", 1)[0].split(":", 1)[0]
+        if allow_public_docs and host in _PUBLIC_HOSTS:
+            continue
+        raise AssertionError(f"unexpected URL: {url}")
+    ips = [ip for ip in _IPV4.findall(text) if not (allow_public_docs and ip == "127.0.0.1")]
+    assert ips == [], ips
+    if not allow_public_docs:
+        assert _PORT.search(text) is None
 
 
 def test_mock_baseline_run_is_reproducible(tmp_path):
@@ -85,7 +105,8 @@ def test_run_definition_matches_the_frozen_files():
         EVAL / "README.md",
     )
     for path in watched:
-        assert "c3p0" not in path.read_text(encoding="utf-8"), path
+        docs = path.name == "README.md"
+        _assert_no_endpoint(path.read_text(encoding="utf-8"), allow_public_docs=docs)
 
 
 def test_live_config_stays_locked(monkeypatch, tmp_path):
@@ -93,7 +114,7 @@ def test_live_config_stays_locked(monkeypatch, tmp_path):
     monkeypatch.delenv("TRITON_EVAL_ALLOW_LIVE", raising=False)
     adapter = make_adapter("baseline", cfg["systems"]["baseline"], ["malicious", "suspicious", "benign"], 0)
     described = json.dumps(adapter.describe())
-    assert "c3p0" not in described
+    _assert_no_endpoint(described)
     assert adapter.describe()["base_url"] == "<unset>"
     assert adapter.describe()["endpoint_env"] == "TRITON_BASELINE_BASE_URL"
     assert adapter.describe()["protocol"] == "openai"
