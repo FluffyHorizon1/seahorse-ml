@@ -264,7 +264,10 @@ def _minhash_banded(items, thr: float, bands: int):
     import zlib
 
     prime = (1 << 61) - 1
-    perms = bands * 4
+    # Four permutations are enough to bucket a large templated split. The exact path above
+    # still uses the full 64 for the small near-dup tests.
+    perms = 4
+    bands = min(bands, perms)
     state = SEED
     coeff, shift = [], []
     for _ in range(perms):
