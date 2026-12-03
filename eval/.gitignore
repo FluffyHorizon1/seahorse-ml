@@ -7,7 +7,10 @@ __pycache__/
 # Generated runs, datasets, catalogs, and held-out artifacts. Never commit these.
 data/
 results/
-heldout/
+# Key dumps stay out of git. The v3f definition is hashes and public redteam line ids only.
+heldout/*
+!heldout/v3f_heldout_definition.json
+!heldout/v3f_test_redteam_keys_post_cut.txt
 synthgen/out/
 pilot/raw/
 pilot/bundle/

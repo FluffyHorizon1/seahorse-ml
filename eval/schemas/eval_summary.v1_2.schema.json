@@ -1,0 +1,1913 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/FluffyHorizon1/seahorse-ml/schemas/eval_summary.v1_2.schema.json",
+  "title": "triton-eval-summary 1.2.0 (v3f scoring); a 1.0.0/1.1.0-compatible superset",
+  "description": "Adds top-level optional `task` and `v3f` (verdict, checks, headline, held-out, regression, slices). Everything else is the 1.0.0 contract unchanged, so a 1.0.0 reader that ignores unknown top-level keys keeps working. Check: strip `task` and `v3f`, validate against eval_summary.v1.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "comparisons",
+    "run",
+    "schema",
+    "schema_version",
+    "systems"
+  ],
+  "properties": {
+    "schema": {
+      "const": "triton-eval-summary"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$"
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifacts",
+        "attack",
+        "attack_labels",
+        "bootstrap",
+        "config_sha256",
+        "created_at",
+        "dataset",
+        "harness",
+        "input_format",
+        "labels",
+        "live",
+        "mode",
+        "overlap_check",
+        "run_id",
+        "secondary_experiment",
+        "seed",
+        "split",
+        "synthetic_fixture",
+        "training_manifest"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
+        "harness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "git_sha",
+            "name",
+            "source_sha256",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "const": "triton_eval"
+            },
+            "version": {
+              "type": "string"
+            },
+            "git_sha": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "source_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "config_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "mock",
+            "live",
+            "file",
+            "mixed"
+          ]
+        },
+        "live": {
+          "type": "boolean"
+        },
+        "synthetic_fixture": {
+          "type": "boolean"
+        },
+        "secondary_experiment": {
+          "type": "boolean"
+        },
+        "split": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "context_window_s",
+            "filters",
+            "max_negatives",
+            "max_positives",
+            "name",
+            "neg_sample_rate",
+            "time_ranges"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "time_ranges": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "neg_sample_rate": {
+              "type": "number"
+            },
+            "max_negatives": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "max_positives": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "filters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "context_window_s": {
+              "type": "integer"
+            }
+          }
+        },
+        "dataset": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "counts_per_class",
+            "eval_sha256",
+            "event_keys_sha256",
+            "id",
+            "key_scheme",
+            "manifest_sha256",
+            "n_rows",
+            "sources"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "key_scheme": {
+              "type": "string"
+            },
+            "n_rows": {
+              "type": "integer"
+            },
+            "counts_per_class": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer"
+              }
+            },
+            "eval_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "event_keys_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "manifest_sha256": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "bytes",
+                  "file",
+                  "sha256",
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^(https?://|[^/\\\\:][^:]*$)",
+                    "description": "file name or relative path or public URL; never absolute"
+                  },
+                  "bytes": {
+                    "type": "integer"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "attack": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "modified",
+            "sha256",
+            "version"
+          ],
+          "properties": {
+            "version": {
+              "type": "string"
+            },
+            "modified": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "file": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(https?://|[^/\\\\:][^:]*$)",
+              "description": "file name or relative path or public URL; never absolute"
+            }
+          }
+        },
+        "training_manifest": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "file",
+            "seed",
+            "sha256"
+          ],
+          "properties": {
+            "file": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^(https?://|[^/\\\\:][^:]*$)",
+              "description": "file name or relative path or public URL; never absolute"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "seed": {
+              "type": [
+                "integer",
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "overlap_check": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "guard_s",
+            "key_overlap",
+            "n_warnings",
+            "ok",
+            "raw_line_overlap",
+            "time_window_overlap_events"
+          ],
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            },
+            "key_overlap": {
+              "type": "integer"
+            },
+            "raw_line_overlap": {
+              "type": "integer"
+            },
+            "time_window_overlap_events": {
+              "type": "integer"
+            },
+            "guard_s": {
+              "type": "integer"
+            },
+            "n_warnings": {
+              "type": "integer"
+            }
+          }
+        },
+        "input_format": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "inputs_sha256",
+            "matches_training",
+            "name",
+            "spec_id",
+            "training_spec_id"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "spec_id": {
+              "type": "string"
+            },
+            "matches_training": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "training_spec_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "inputs_sha256": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "binary_positive",
+            "classes",
+            "headline_classes"
+          ],
+          "properties": {
+            "classes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "headline_classes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "binary_positive": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "attack_labels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "gold",
+            "weak"
+          ],
+          "properties": {
+            "weak": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "available",
+                "label_source",
+                "labels"
+              ],
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "label_source": {
+                  "const": "weak"
+                },
+                "labels": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "gold": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "attack_version",
+                "available",
+                "file",
+                "label_source",
+                "n_labellers",
+                "n_rows",
+                "sha256"
+              ],
+              "properties": {
+                "available": {
+                  "type": "boolean"
+                },
+                "label_source": {
+                  "const": "gold"
+                },
+                "file": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^(https?://|[^/\\\\:][^:]*$)",
+                  "description": "file name or relative path or public URL; never absolute"
+                },
+                "sha256": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "n_rows": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "n_labellers": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "attack_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "bootstrap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ci_level",
+            "n_boot",
+            "seed"
+          ],
+          "properties": {
+            "n_boot": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "seed": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "ci_level": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file",
+              "sha256"
+            ],
+            "properties": {
+              "file": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^(https?://|[^/\\\\:][^:]*$)",
+                "description": "file name or relative path or public URL; never absolute"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "systems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ablation_of",
+          "adapter",
+          "attack_match",
+          "attack_validity",
+          "failures",
+          "n",
+          "name",
+          "role",
+          "views"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "baseline",
+              "fine_tune",
+              "ablation"
+            ]
+          },
+          "ablation_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "adapter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "live",
+              "type",
+              "use_attack_candidates"
+            ],
+            "properties": {
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "live": {
+                "type": "boolean"
+              },
+              "use_attack_candidates": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          },
+          "n": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "views": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "as_shipped",
+              "raw"
+            ],
+            "properties": {
+              "raw": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "available",
+                  "escalate_vs_benign",
+                  "guardrails",
+                  "headline",
+                  "multiclass",
+                  "scores",
+                  "unavailable_reason"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "unavailable_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "headline": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "ci",
+                      "classes",
+                      "metric",
+                      "per_class_f1",
+                      "value"
+                    ],
+                    "properties": {
+                      "metric": {
+                        "const": "macro_f1"
+                      },
+                      "classes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "value": {
+                        "type": "number"
+                      },
+                      "ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "per_class_f1": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "f1",
+                            "label"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "f1": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "escalate_vs_benign": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "accuracy",
+                      "confusion_matrix",
+                      "f1",
+                      "macro_f1",
+                      "positive_classes",
+                      "precision",
+                      "recall"
+                    ],
+                    "properties": {
+                      "positive_classes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "precision": {
+                        "type": "number"
+                      },
+                      "recall": {
+                        "type": "number"
+                      },
+                      "f1": {
+                        "type": "number"
+                      },
+                      "macro_f1": {
+                        "type": "number"
+                      },
+                      "accuracy": {
+                        "type": "number"
+                      },
+                      "confusion_matrix": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "col_labels",
+                          "cols_are",
+                          "matrix",
+                          "row_labels",
+                          "rows_are"
+                        ],
+                        "properties": {
+                          "row_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "col_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "matrix": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "rows_are": {
+                            "const": "gold"
+                          },
+                          "cols_are": {
+                            "const": "predicted"
+                          }
+                        },
+                        "description": "confusion matrix with explicit label order; last column __invalid__ = no usable output"
+                      }
+                    }
+                  },
+                  "multiclass": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "accuracy",
+                      "accuracy_ci",
+                      "average_labels",
+                      "confusion_matrix",
+                      "invalid_predictions",
+                      "macro_f1",
+                      "macro_f1_ci",
+                      "micro_f1",
+                      "n",
+                      "per_class",
+                      "weighted_f1"
+                    ],
+                    "properties": {
+                      "accuracy": {
+                        "type": "number"
+                      },
+                      "accuracy_ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "macro_f1": {
+                        "type": "number"
+                      },
+                      "macro_f1_ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "micro_f1": {
+                        "type": "number"
+                      },
+                      "weighted_f1": {
+                        "type": "number"
+                      },
+                      "average_labels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "invalid_predictions": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "per_class": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "f1",
+                            "label",
+                            "precision",
+                            "predicted",
+                            "recall",
+                            "support"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "precision": {
+                              "type": "number"
+                            },
+                            "recall": {
+                              "type": "number"
+                            },
+                            "f1": {
+                              "type": "number"
+                            },
+                            "support": {
+                              "type": "integer"
+                            },
+                            "predicted": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      },
+                      "confusion_matrix": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "col_labels",
+                          "cols_are",
+                          "matrix",
+                          "row_labels",
+                          "rows_are"
+                        ],
+                        "properties": {
+                          "row_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "col_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "matrix": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "rows_are": {
+                            "const": "gold"
+                          },
+                          "cols_are": {
+                            "const": "predicted"
+                          }
+                        },
+                        "description": "confusion matrix with explicit label order; last column __invalid__ = no usable output"
+                      }
+                    }
+                  },
+                  "scores": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "coverage",
+                      "n",
+                      "n_scored",
+                      "note",
+                      "pr_auc",
+                      "roc_auc",
+                      "score"
+                    ],
+                    "properties": {
+                      "score": {
+                        "const": "escalate_probability"
+                      },
+                      "pr_auc": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "roc_auc": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "coverage": {
+                        "type": "number"
+                      },
+                      "n_scored": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "description": "null when not applicable (as_shipped) ; pr_auc/roc_auc null when the adapter gives no scores"
+                  },
+                  "guardrails": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "fired",
+                      "labels_changed"
+                    ],
+                    "properties": {
+                      "labels_changed": {
+                        "type": "integer"
+                      },
+                      "fired": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "count",
+                            "name"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "count": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "as_shipped": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "available",
+                  "escalate_vs_benign",
+                  "guardrails",
+                  "headline",
+                  "multiclass",
+                  "scores",
+                  "unavailable_reason"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "unavailable_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "headline": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "ci",
+                      "classes",
+                      "metric",
+                      "per_class_f1",
+                      "value"
+                    ],
+                    "properties": {
+                      "metric": {
+                        "const": "macro_f1"
+                      },
+                      "classes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "value": {
+                        "type": "number"
+                      },
+                      "ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "per_class_f1": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "f1",
+                            "label"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "f1": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "escalate_vs_benign": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "accuracy",
+                      "confusion_matrix",
+                      "f1",
+                      "macro_f1",
+                      "positive_classes",
+                      "precision",
+                      "recall"
+                    ],
+                    "properties": {
+                      "positive_classes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "precision": {
+                        "type": "number"
+                      },
+                      "recall": {
+                        "type": "number"
+                      },
+                      "f1": {
+                        "type": "number"
+                      },
+                      "macro_f1": {
+                        "type": "number"
+                      },
+                      "accuracy": {
+                        "type": "number"
+                      },
+                      "confusion_matrix": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "col_labels",
+                          "cols_are",
+                          "matrix",
+                          "row_labels",
+                          "rows_are"
+                        ],
+                        "properties": {
+                          "row_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "col_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "matrix": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "rows_are": {
+                            "const": "gold"
+                          },
+                          "cols_are": {
+                            "const": "predicted"
+                          }
+                        },
+                        "description": "confusion matrix with explicit label order; last column __invalid__ = no usable output"
+                      }
+                    }
+                  },
+                  "multiclass": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "accuracy",
+                      "accuracy_ci",
+                      "average_labels",
+                      "confusion_matrix",
+                      "invalid_predictions",
+                      "macro_f1",
+                      "macro_f1_ci",
+                      "micro_f1",
+                      "n",
+                      "per_class",
+                      "weighted_f1"
+                    ],
+                    "properties": {
+                      "accuracy": {
+                        "type": "number"
+                      },
+                      "accuracy_ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "macro_f1": {
+                        "type": "number"
+                      },
+                      "macro_f1_ci": {
+                        "type": [
+                          "array",
+                          "null"
+                        ],
+                        "items": {
+                          "type": "number"
+                        },
+                        "minItems": 2,
+                        "maxItems": 2
+                      },
+                      "micro_f1": {
+                        "type": "number"
+                      },
+                      "weighted_f1": {
+                        "type": "number"
+                      },
+                      "average_labels": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "invalid_predictions": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "per_class": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "f1",
+                            "label",
+                            "precision",
+                            "predicted",
+                            "recall",
+                            "support"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "precision": {
+                              "type": "number"
+                            },
+                            "recall": {
+                              "type": "number"
+                            },
+                            "f1": {
+                              "type": "number"
+                            },
+                            "support": {
+                              "type": "integer"
+                            },
+                            "predicted": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      },
+                      "confusion_matrix": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "required": [
+                          "col_labels",
+                          "cols_are",
+                          "matrix",
+                          "row_labels",
+                          "rows_are"
+                        ],
+                        "properties": {
+                          "row_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "col_labels": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "matrix": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "rows_are": {
+                            "const": "gold"
+                          },
+                          "cols_are": {
+                            "const": "predicted"
+                          }
+                        },
+                        "description": "confusion matrix with explicit label order; last column __invalid__ = no usable output"
+                      }
+                    }
+                  },
+                  "scores": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "coverage",
+                      "n",
+                      "n_scored",
+                      "note",
+                      "pr_auc",
+                      "roc_auc",
+                      "score"
+                    ],
+                    "properties": {
+                      "score": {
+                        "const": "escalate_probability"
+                      },
+                      "pr_auc": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "roc_auc": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "coverage": {
+                        "type": "number"
+                      },
+                      "n_scored": {
+                        "type": "integer"
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "note": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "description": "null when not applicable (as_shipped) ; pr_auc/roc_auc null when the adapter gives no scores"
+                  },
+                  "guardrails": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "fired",
+                      "labels_changed"
+                    ],
+                    "properties": {
+                      "labels_changed": {
+                        "type": "integer"
+                      },
+                      "fired": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "count",
+                            "name"
+                          ],
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "count": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "description": "raw = model output, guardrails OFF (primary); as_shipped = seahorse-ml guardrails ON"
+          },
+          "attack_validity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "counts",
+              "deprecated_share",
+              "malformed_share",
+              "measured_on",
+              "n_alerts_with_ids",
+              "n_predicted_ids",
+              "needed_normalisation_share",
+              "revoked_share",
+              "strict_valid_share",
+              "unknown_share",
+              "valid_share"
+            ],
+            "properties": {
+              "measured_on": {
+                "const": "raw_ids"
+              },
+              "n_predicted_ids": {
+                "type": "integer"
+              },
+              "n_alerts_with_ids": {
+                "type": "integer"
+              },
+              "valid_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "strict_valid_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "revoked_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "deprecated_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unknown_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "malformed_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "needed_normalisation_share": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "counts": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "active",
+                  "deprecated",
+                  "malformed",
+                  "needed_normalisation",
+                  "revoked",
+                  "strict_valid",
+                  "unknown"
+                ],
+                "properties": {
+                  "strict_valid": {
+                    "type": "integer"
+                  },
+                  "active": {
+                    "type": "integer"
+                  },
+                  "needed_normalisation": {
+                    "type": "integer"
+                  },
+                  "malformed": {
+                    "type": "integer"
+                  },
+                  "revoked": {
+                    "type": "integer"
+                  },
+                  "deprecated": {
+                    "type": "integer"
+                  },
+                  "unknown": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "attack_match": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "available",
+                "exact_match_rate",
+                "label_source",
+                "mean_jaccard",
+                "micro_f1",
+                "micro_precision",
+                "micro_recall",
+                "n_labelled",
+                "parent_exact_match_rate"
+              ],
+              "properties": {
+                "label_source": {
+                  "enum": [
+                    "weak",
+                    "gold"
+                  ]
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "n_labelled": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "exact_match_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "mean_jaccard": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "micro_precision": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "micro_recall": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "micro_f1": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "parent_exact_match_rate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[weak, gold]"
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "a",
+          "b",
+          "delta_is",
+          "kind",
+          "views"
+        ],
+        "properties": {
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "delta_is": {
+            "const": "b_minus_a"
+          },
+          "kind": {
+            "enum": [
+              "primary",
+              "ablation"
+            ]
+          },
+          "views": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "as_shipped",
+              "raw"
+            ],
+            "properties": {
+              "raw": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "accuracy_delta",
+                  "accuracy_delta_ci",
+                  "available",
+                  "headline_delta",
+                  "headline_delta_ci",
+                  "mcnemar"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "headline_delta": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "headline_delta_ci": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "accuracy_delta": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "accuracy_delta_ci": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "mcnemar": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "a_right_b_wrong",
+                      "a_wrong_b_right",
+                      "p_exact"
+                    ],
+                    "properties": {
+                      "a_right_b_wrong": {
+                        "type": "integer"
+                      },
+                      "a_wrong_b_right": {
+                        "type": "integer"
+                      },
+                      "p_exact": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              },
+              "as_shipped": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "accuracy_delta",
+                  "accuracy_delta_ci",
+                  "available",
+                  "headline_delta",
+                  "headline_delta_ci",
+                  "mcnemar"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "headline_delta": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "headline_delta_ci": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "accuracy_delta": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "accuracy_delta_ci": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "mcnemar": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "required": [
+                      "a_right_b_wrong",
+                      "a_wrong_b_right",
+                      "p_exact"
+                    ],
+                    "properties": {
+                      "a_right_b_wrong": {
+                        "type": "integer"
+                      },
+                      "a_wrong_b_right": {
+                        "type": "integer"
+                      },
+                      "p_exact": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "task": {
+      "const": "v3f-scoring"
+    },
+    "v3f": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "checks",
+        "headline",
+        "heldout",
+        "regression",
+        "slices",
+        "classes",
+        "compatible_with"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "PASS",
+            "FAIL"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "status",
+              "detail"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "WARN",
+                  "INFO"
+                ]
+              }
+            }
+          }
+        },
+        "headline": {
+          "type": "object",
+          "required": [
+            "id",
+            "metric",
+            "value",
+            "ci",
+            "n_keys",
+            "footnote"
+          ],
+          "properties": {
+            "id": {
+              "const": "lanl_redteam_recall_test_auth"
+            },
+            "value": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "footnote": {
+              "type": "string"
+            }
+          }
+        },
+        "heldout": {
+          "type": "object",
+          "required": [
+            "renderable_keys",
+            "unrenderable_keys",
+            "missing_keys",
+            "unrenderable_present",
+            "footnote"
+          ]
+        },
+        "regression": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "slices": {
+          "type": "object",
+          "minProperties": 1
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "compatible_with": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

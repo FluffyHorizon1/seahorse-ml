@@ -24,6 +24,8 @@ Three eval sets, all honouring the held-out cut **t >= 1078024** and the trainin
 - Subsets: unseen_user (146), unseen_user_and_dst (88), unseen_source_host = C22409 (26).
 - Benign for this set also from t>=1078024. **Val boundaries + v3 train/val key lists pending from Tech Lead** to lock.
 - Overlap vs the v2 516-key superset is expected (228/315); it resolves under v3, which holds C22409 and t>=cut out.
+- v3f scoring uses the committed `heldout/v3f_heldout_definition.json`: those 300 post-cut keys, 298 renderable,
+  footnote `excluded 2 unrenderable (source join gap)`. The 315-key list above stays gitignored. See `docs/v3f_scoring.md`.
 
 ## Leakage / overlap controls
 - `triton_eval/v2_overlap.py`: asserts no primary/gold/v3 benign key appears in any v2 key file

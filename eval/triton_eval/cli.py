@@ -1,10 +1,11 @@
-"""python -m triton_eval {run,build-dataset,check-overlap,check-window,fetch-attack,build-catalog,make-fixture}"""
+"""python -m triton_eval {v3f-score,run,build-dataset,check-overlap,check-window,fetch-attack,build-catalog,make-fixture}"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .attack import AttackCatalog, fetch_catalog
@@ -12,11 +13,44 @@ from .dataset import LabelPolicy, SplitConfig, build_eval_set, load_eval
 from .fixture import make_fixture
 from .overlap import check_overlap, check_window, load_train_manifest
 from .runner import run
+from .summary import atomic_write_json
 from .util import load_config, read_json
+from .v3f import V3fInputError, build_summary, format_report, run_v3f
 
 
 def _p(obj) -> None:
     print(json.dumps(obj, indent=2, sort_keys=True))
+
+
+def _v3f(a) -> int:
+    try:
+        res = run_v3f(
+            a.pred,
+            keys_path=a.keys,
+            train_path=a.train,
+            baseline_path=a.baseline_pred,
+            heldout_def=a.heldout_def,
+            probe=a.probe,
+            split=a.split or None,
+            classes=[c for c in a.classes.split(",") if c],
+            n_boot=a.n_boot,
+            seed=a.seed,
+            regression_tol=a.regression_tol,
+            name=a.name,
+            attack_path=a.attack,
+        )
+    except V3fInputError as e:
+        print(f"v3f-score: INPUT ERROR: {e}", file=sys.stderr)
+        return 2
+    created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    summ = build_summary(res, created_at=created_at)
+    text = format_report(res)
+    if a.out:
+        out = Path(a.out)
+        atomic_write_json(out / "eval_summary.json", summ)
+        (out / "report.txt").write_text(text + "\n", encoding="utf-8")
+    print(json.dumps(summ, indent=2, sort_keys=True) if a.json else text)
+    return 0 if res["verdict"] == "PASS" else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -54,6 +88,25 @@ def main(argv: list[str] | None = None) -> int:
     gv.add_argument("--eval-dir")
     gv.add_argument("--catalog")
     gv.add_argument("--allow-incomplete", action="store_true")
+    v = sub.add_parser(
+        "v3f-score",
+        help="score a predictions JSONL per source and record type (eval_summary schema 1.2.0)",
+    )
+    v.add_argument("--pred", required=True, help="predictions JSONL (id + label, or native test_eval rows)")
+    v.add_argument("--keys", help="eval rows JSONL used to infer missing source/record_type/gold/redteam_key")
+    v.add_argument("--train", help="train rows JSONL (dummy baselines fitted per record type)")
+    v.add_argument("--baseline-pred", help="baseline predictions JSONL; LANL red-team recall regression = FAIL")
+    v.add_argument("--heldout-def", help="held-out definition JSON (default: heldout/v3f_heldout_definition.json)")
+    v.add_argument("--probe", action="store_true", help="treat the predictions as a shortcut probe (lift <= 0.02)")
+    v.add_argument("--split", default="test", help="split to score when rows carry one ('' = all rows)")
+    v.add_argument("--classes", default="malicious,suspicious,benign")
+    v.add_argument("--n-boot", type=int, default=1000)
+    v.add_argument("--seed", type=int, default=0)
+    v.add_argument("--regression-tol", type=float, default=0.0, help="allowed drop in LANL red-team recall")
+    v.add_argument("--name")
+    v.add_argument("--attack", help="ATT&CK catalog or attack_index JSON (default: data/attack/attack_index.json)")
+    v.add_argument("--out", help="directory for eval_summary.json and report.txt")
+    v.add_argument("--json", action="store_true", help="print the summary JSON instead of the text report")
     x = sub.add_parser("make-fixture", help="write tiny synthetic LANL-schema files")
     x.add_argument("--out", required=True)
     x.add_argument("--seed", type=int, default=7)
@@ -120,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
         rep["manifest_entry"] = gold_manifest_entry(a.sheet, rows, cat)
         _p(rep)
         return 0 if rep["ok"] else 1
+    if a.cmd == "v3f-score":
+        return _v3f(a)
     if a.cmd == "make-fixture":
         print(make_fixture(a.out, a.seed))
         return 0
