@@ -24,7 +24,8 @@ class ModelError(RuntimeError):
 
 @dataclass
 class ModelConfig:
-    base_url: str = "http://127.0.0.1:11434"
+    # No built-in host or port. Callers pass TRITON_BASE_URL or --base-url.
+    base_url: str
     model: str = "triton-triage"
     protocol: str = "ollama"  # "ollama" (local model runtime) | "openai" (standard chat-completions API)
     timeout_s: float = 120.0
@@ -46,6 +47,9 @@ class ModelReply:
 
 class LocalModelClient:
     def __init__(self, cfg: ModelConfig, opener=None):
+        if "://" not in (cfg.base_url or "").strip():
+            raise ValueError("base_url must be an absolute URL from TRITON_BASE_URL or --base-url")
+        cfg.base_url = cfg.base_url.strip()
         if cfg.protocol not in ("ollama", "openai"):
             raise ValueError("protocol must be 'ollama' (local model runtime) or 'openai' (standard chat-completions API)")
         self.cfg = cfg

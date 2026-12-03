@@ -42,7 +42,7 @@ def _client(reply: dict):
         body = {"message": {"role": "assistant", "content": json.dumps(reply)}, "eval_count": 1}
         return _Resp(json.dumps(body).encode())
 
-    return LocalModelClient(ModelConfig(), opener=opener)
+    return LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=opener)
 
 
 def _with_confidence(value: float) -> dict:
@@ -160,7 +160,7 @@ def test_packaged_attack_index_is_used_when_the_caller_omits_one():
             return _Resp(json.dumps(body).encode())
 
         alert = json.loads((ROOT / "examples" / "alerts" / "shadow-copy-deletion.json").read_text(encoding="utf-8"))
-        result = triage(alert, LocalModelClient(ModelConfig(), opener=opener))
+        result = triage(alert, LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=opener))
         assert result.ok and result.needs_human
         assert result.attack_index_version == "test-1"
         assert result.result["attack_techniques"] == ["T1110"]

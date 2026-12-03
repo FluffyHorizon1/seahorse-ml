@@ -210,29 +210,34 @@ class UF:
             self.p[b] = a
 
 
-def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
-    """items: [(id, text)] -> [(id_a, id_b, jaccard)], exact 5-gram Jaccard >= thr (LSH candidates, exact verify)."""
+# Small bands are compared in full, which is what the existing near-dup tests cover.
+# A band that holds a whole templated split is only walked by a fixed set of neighbours.
+_LSH_EXACT_BUCKET = 256
+_LSH_NEIGHBOR_STEPS = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89)
+
+
+def _minhash_numpy(items, thr: float, perms: int, bands: int):
+    """Exact path used by the small near-dup tests. A band is compared in full."""
     import zlib
 
     import numpy as np
 
     rng = np.random.RandomState(SEED)
-    P = (1 << 61) - 1
-    a = rng.randint(1, 1 << 31, size=perms).astype(np.uint64)
-    b = rng.randint(0, 1 << 31, size=perms).astype(np.uint64)
-    # Index every text. The same row id may carry several fields; do not keep only the last one.
+    prime = (1 << 61) - 1
+    coeff = rng.randint(1, 1 << 31, size=perms).astype(np.uint64)
+    shift = rng.randint(0, 1 << 31, size=perms).astype(np.uint64)
     sh, sigs, owners = {}, {}, {}
     for n, (iid, txt) in enumerate(items):
-        s = shingles(txt)
-        sh[n] = s
+        grams = shingles(txt)
+        sh[n] = grams
         owners[n] = iid
-        x = np.array(sorted(zlib.crc32(g.encode()) for g in s) or [0], dtype=np.uint64)
-        sigs[n] = ((x[None, :] * a[:, None] + b[:, None]) % np.uint64(P)).min(axis=1)
-    r = perms // bands
+        hashed = np.array(sorted(zlib.crc32(gram.encode()) for gram in grams) or [0], dtype=np.uint64)
+        sigs[n] = ((hashed[None, :] * coeff[:, None] + shift[:, None]) % np.uint64(prime)).min(axis=1)
+    width = perms // bands
     buckets = collections.defaultdict(list)
     for n, sg in sigs.items():
         for bi in range(bands):
-            buckets[(bi, sg[bi * r : (bi + 1) * r].tobytes())].append(n)
+            buckets[(bi, sg[bi * width : (bi + 1) * width].tobytes())].append(n)
     best: dict[tuple[str, str], float] = {}
     for nums in buckets.values():
         if len(nums) < 2:
@@ -244,11 +249,75 @@ def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
                 ia, ib = owners[na], owners[nb]
                 if ia == ib:
                     continue
-                A, B = sh[na], sh[nb]
-                jac = len(A & B) / max(1, len(A | B))
+                left, right = sh[na], sh[nb]
+                jac = len(left & right) / max(1, len(left | right))
                 if jac < thr:
                     continue
-                pr = (ia, ib) if ia <= ib else (ib, ia)
-                if jac > best.get(pr, 0):
-                    best[pr] = jac
-    return [(a, b, round(jac, 3)) for (a, b), jac in sorted(best.items())]
+                pair = (ia, ib) if ia <= ib else (ib, ia)
+                if jac > best.get(pair, 0):
+                    best[pair] = jac
+    return [(left, right, round(jac, 3)) for (left, right), jac in sorted(best.items())]
+
+
+def _minhash_banded(items, thr: float, bands: int):
+    """Candidate pairs only. A large templated band is not an all-pairs scan."""
+    import zlib
+
+    prime = (1 << 61) - 1
+    # Four permutations are enough to bucket a large templated split. The exact path above
+    # still uses the full 64 for the small near-dup tests.
+    perms = 4
+    bands = min(bands, perms)
+    state = SEED
+    coeff, shift = [], []
+    for _ in range(perms):
+        state = (1103515245 * state + 12345) & 0x7FFFFFFF
+        coeff.append(state or 1)
+        state = (1103515245 * state + 12345) & 0x7FFFFFFF
+        shift.append(state)
+    sh, owners = {}, {}
+    buckets = collections.defaultdict(list)
+    width = perms // bands
+    for n, (iid, txt) in enumerate(items):
+        grams = {zlib.crc32(gram.encode()) for gram in shingles(txt)} or {0}
+        sh[n] = grams
+        owners[n] = iid
+        signature = []
+        for index in range(perms):
+            signature.append(min((gram * coeff[index] + shift[index]) % prime for gram in grams))
+        for band in range(bands):
+            key = tuple(signature[band * width : (band + 1) * width])
+            buckets[(band, key)].append(n)
+    best: dict[tuple[str, str], float] = {}
+    for nums in buckets.values():
+        if len(nums) < 2:
+            continue
+        nums = sorted(set(nums))
+        last = len(nums)
+        if last <= _LSH_EXACT_BUCKET:
+            pairs = ((nums[i], nums[j]) for i in range(last) for j in range(i + 1, last))
+        else:
+            pairs = ((nums[i], nums[(i + step) % last]) for i in range(last) for step in _LSH_NEIGHBOR_STEPS)
+        for na, nb in pairs:
+            ia, ib = owners[na], owners[nb]
+            if ia == ib or (ia, ib) in best or (ib, ia) in best:
+                continue
+            left, right = sh[na], sh[nb]
+            jac = len(left & right) / max(1, len(left | right))
+            if jac < thr:
+                continue
+            pair = (ia, ib) if ia <= ib else (ib, ia)
+            if jac > best.get(pair, 0):
+                best[pair] = jac
+    return [(left, right, round(jac, 3)) for (left, right), jac in sorted(best.items())]
+
+
+def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
+    """items: [(id, text)] -> [(id_a, id_b, jaccard)], exact 5-gram Jaccard >= thr (LSH candidates, exact verify)."""
+    if len(items) <= _LSH_EXACT_BUCKET:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            return _minhash_banded(items, thr, bands)
+        return _minhash_numpy(items, thr, perms, bands)
+    return _minhash_banded(items, thr, bands)

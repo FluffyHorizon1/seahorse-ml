@@ -36,7 +36,7 @@ def _client(reply):
         body = {"message": {"role": "assistant", "content": json.dumps(reply)}, "eval_count": 1}
         return _Resp(json.dumps(body).encode())
 
-    return LocalModelClient(ModelConfig(), opener=opener)
+    return LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=opener)
 
 
 def _trips(text: str) -> bool:

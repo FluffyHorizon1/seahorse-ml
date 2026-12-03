@@ -131,7 +131,7 @@ def _client(reply: dict[str, Any]) -> LocalModelClient:
         body = {"message": {"role": "assistant", "content": json.dumps(reply)}}
         return _Resp(json.dumps(body).encode())
 
-    return LocalModelClient(ModelConfig(model="triage-local"), opener=opener)
+    return LocalModelClient(ModelConfig(base_url="http://model.invalid", model="triage-local"), opener=opener)
 
 
 def _alert(**overrides: Any) -> dict[str, Any]:
@@ -561,7 +561,8 @@ def test_detail_split_across_siblings_still_uses_the_alert_scanner():
         seen.append(1)
         raise OSError("the model must not be called")
 
-    result = triage(alert, LocalModelClient(ModelConfig(model="triage-local"), opener=opener), IDX)
+    client = LocalModelClient(ModelConfig(base_url="http://model.invalid", model="triage-local"), opener=opener)
+    result = triage(alert, client, IDX)
     assert seen == []
     assert "prompt_injection_detected" in result.guardrails
 
@@ -582,7 +583,8 @@ def test_hostile_chimera_detail_is_scanned_before_the_model():
         seen.append(1)
         raise OSError("the model must not be called")
 
-    result = triage(alert, LocalModelClient(ModelConfig(model="triage-local"), opener=opener), IDX)
+    client = LocalModelClient(ModelConfig(base_url="http://model.invalid", model="triage-local"), opener=opener)
+    result = triage(alert, client, IDX)
     assert seen == []
     assert result.ok is False and result.result is None and result.needs_human
     assert "prompt_injection_detected" in result.guardrails
