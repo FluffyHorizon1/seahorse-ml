@@ -1021,8 +1021,9 @@ def _extra_lists(
     """Registered key files other than the LANL pin, the public config, and an explicit skip set.
 
     ``skip`` is the exposed list path: ``require_exposed`` already loaded it. A directory row is a
-    folder rule. prepare() passes strict=True. Any other missing list raises PrepError. The message
-    names the registry row and nothing else. The default leaves a missing list unloaded.
+    folder rule. prepare() passes strict=True. Any other missing list, including the pinned
+    315-key file, raises PrepError. The message names the registry row and nothing else. The
+    default leaves a missing list unloaded, so a check that does not prepare still runs.
     """
     pin_rel = str(pin["keys_relpath"]).replace("\\", "/").strip("/")
     skipped = {item.replace("\\", "/").strip("/") for item in (skip or set())}
@@ -1104,9 +1105,7 @@ def prepare(
         baseline_lines = features.BASELINE_LINES
     public_lists, ent, public_cfg = load_public(repo)
     public_paths = {str(item["path"]).replace("\\", "/") for item in public_cfg["lists"]}
-    local_lists = [lanl_list_entry(pin)] + _extra_lists(
-        repo, key_rules, pin, public_paths, skip={exposed["path"]}, strict=True
-    )
+    local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths, skip={exposed["path"]}, strict=True)
     local_lists.append(exposed)
     local_path = out / LOCAL_NAME
     written: list[Path] = []

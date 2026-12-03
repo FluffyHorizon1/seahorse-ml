@@ -964,6 +964,43 @@ def test_do_not_train_text_in_train_rows_fails_after_reseal(prep, audit, tmp_pat
     plant(lambda row: row["alert"].update({"source": "auth", "rule": "copied", "fields": {"user": alert_phrase}}))
 
 
+def test_missing_pinned_list_fails_inside_extra_lists(prep, tmp_path):
+    """The 315-key registry row is not skipped when its file is absent."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    row_name = "eval/heldout/v3_test_redteam_keys.txt"
+    rule = prep.KeyRule("v3_test_redteam_keys.txt", row_name, "ab" * 32, 315, "lanl-cyber1-v1", row_name)
+    pin = {"keys_relpath": row_name}
+    with pytest.raises(prep.PrepError, match="exclusion") as caught:
+        prep._extra_lists(repo, [rule], pin, set(), strict=True)
+    assert caught.value.code == "exclusion"
+    assert str(caught.value) == f"exclusion: {row_name}"
+    assert "ab" * 32 not in str(caught.value)
+    present = repo / row_name
+    present.parent.mkdir(parents=True)
+    present.write_text("aa\n", encoding="utf-8")
+    assert prep._extra_lists(repo, [rule], pin, set(), strict=True) == []
+
+
+def test_line_10_list_is_retired_and_still_a_needle(prep):
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if "eval/heldout/v3_test_redteam_keys.txt" in line)
+    cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+    assert cells[1] == "eval/heldout/v3_test_redteam_keys.txt"
+    assert "(315)" in cells[2]
+    assert cells[7] == ""
+    assert cells[10] == "retired as held-out"
+    assert "heldout/local/" not in row
+    exposed = prep.registry_row(text, prep.EXPOSED_ID)
+    definition = prep.registry_row(text, prep.DEFINITION_ID)
+    assert exposed is not None and exposed[10] == prep.EXPOSED_STATUS
+    assert definition is not None and definition[10] == prep.DEFINITION_STATUS
+    _folders, keys = prep.parse_registry(text)
+    matched = [rule for rule in keys if rule.rel == cells[1]]
+    assert len(matched) == 1
+    assert matched[0].row == cells[1]
+
+
 def test_retired_v3f_and_v3_rows_stay_key_needles(prep):
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
     _folders, keys = prep.parse_registry(text)
