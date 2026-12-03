@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -107,9 +108,15 @@ def test_lanl_pin_matches_guard_and_is_not_committed():
     assert man["generator_commit"] == "efbae318bb1ed51e939c7542f4ae0adcfc6095c0"
     assert man["redteam_txt_lines"] == 749
     assert man["redteam_txt_sha256"] == "6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532"
-    assert not (ROOT / man["keys_relpath"]).exists()
+    rel = man["keys_relpath"]
+    tracked = subprocess.run(["git", "ls-files", "--", rel], cwd=ROOT, check=True, capture_output=True, text=True)
+    assert tracked.stdout.strip() == ""
     status = lanl_heldout_status(ROOT)
-    assert status["present"] is False
+    if (ROOT / rel).is_file():
+        assert status["present"] is True
+        assert status.get("ok") is True
+    else:
+        assert status["present"] is False
     registry = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
     assert man["keys_sha256"] in registry
     public = json.loads((SET / "manifest.json").read_text(encoding="utf-8"))

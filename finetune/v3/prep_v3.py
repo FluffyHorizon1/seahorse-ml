@@ -549,7 +549,7 @@ def registry_files(repo: Path, text: str) -> tuple[list[Path], list[str]]:
         paths = [target] if target.is_file() else list(target.rglob("*")) if target.is_dir() else []
         for path in paths:
             relative = path.relative_to(root)
-            hidden = any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts)
+            hidden = any(part in _SKIP_DIRS or part.startswith(".") or part.endswith(".egg-info") for part in relative.parts)
             if not path.is_file() or path in seen or hidden:
                 continue
             seen.add(path)

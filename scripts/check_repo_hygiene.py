@@ -42,7 +42,8 @@ HELDOUT_PREFIX = "eval/heldout/"
 HELDOUT_ALLOWED = {".gitignore", "README", "README.md", "pin", "pin.json"}
 # 40-hex git SHAs do not match. Lockfile names are not exempt.
 # Allowed 64-hex tokens are exact (path, value) pairs of public hashes already in the tree.
-# The allowlist document itself is not scanned: it is the list, not a second copy of a key list.
+# The allowlist is the same shape and is scanned: a value is accepted only when that path is tracked
+# and the value is one of that file's own tokens.
 PIN_PATH = Path(__file__).resolve().parents[1] / "eval" / "heldout" / "pin.json"
 ALLOWLIST_PATH = Path(__file__).resolve().parent / "hex_token_allowlist.json"
 ALLOWLIST_REL = "scripts/hex_token_allowlist.json"
@@ -50,7 +51,11 @@ ALLOWLIST_REL = "scripts/hex_token_allowlist.json"
 BINARY_ALLOW: frozenset[str] = frozenset()
 _HEX_TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:0[xX])?([0-9A-Fa-f]{64})(?![0-9A-Fa-f])")
 _HEX_RUN = re.compile(r"[0-9A-Fa-f]+")
-_B64_32 = re.compile(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{43})(?![A-Za-z0-9+/=])")
+_HEX64 = re.compile(r"^[0-9a-fA-F]{64}$")
+# Standard alphabet, and urlsafe (`-` `_`) as its own pattern. A urlsafe token must use both
+# letter cases: a 43-character snake_case name also decodes to 32 bytes, and it is not an encoding.
+_B64_STD = re.compile(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{43})(?![A-Za-z0-9+/=])")
+_B64_URL = re.compile(r"(?<![A-Za-z0-9_\-])([A-Za-z0-9_\-]{43}=|[A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-=])")
 
 
 def tracked(base: str | None) -> list[str]:
@@ -78,16 +83,25 @@ class Undecodable(ValueError):
 
 
 def decode_tracked(data: bytes) -> str:
-    """UTF-8 with optional BOM, or UTF-16 when a BOM is present. Anything else is an error."""
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+    """UTF-8 with optional BOM, or UTF-16/UTF-32 when a BOM is present. A NUL byte is an error."""
+    if data.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
         try:
-            return data.decode("utf-16")
+            text = data.decode("utf-32")
         except UnicodeDecodeError as exc:
             raise Undecodable(str(exc)) from None
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise Undecodable(str(exc)) from None
+    elif data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            text = data.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise Undecodable(str(exc)) from None
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise Undecodable(str(exc)) from None
+    if "\x00" in text:
+        raise Undecodable("nul")
+    return text
 
 
 def hex_tokens(text: str) -> set[str]:
@@ -105,17 +119,26 @@ def hex_tokens(text: str) -> set[str]:
     return found
 
 
+def _is_b64_32(token: str, *, urlsafe: bool) -> bool:
+    if urlsafe and not (any(ch.isupper() for ch in token) and any(ch.islower() for ch in token)):
+        return False
+    std = token.replace("-", "+").replace("_", "/")
+    padded = std if std.endswith("=") else std + "="
+    try:
+        raw = base64.b64decode(padded, validate=True)
+    except (ValueError, base64.binascii.Error):
+        return False
+    return len(raw) == 32
+
+
 def b64_32_count(text: str) -> int:
-    """Base64 strings that decode to 32 bytes (44 chars with padding, or 43 without)."""
-    n = 0
-    for match in _B64_32.finditer(text):
-        tok = match.group(1)
-        padded = tok if tok.endswith("=") else tok + "="
-        try:
-            raw = base64.b64decode(padded, validate=True)
-        except (ValueError, base64.binascii.Error):
+    """Standard or urlsafe base64 that decodes to 32 bytes (padded or unpadded)."""
+    n = sum(1 for match in _B64_STD.finditer(text) if _is_b64_32(match.group(1), urlsafe=False))
+    for match in _B64_URL.finditer(text):
+        token = match.group(1)
+        if "-" not in token and "_" not in token:
             continue
-        if len(raw) == 32:
+        if _is_b64_32(token, urlsafe=True):
             n += 1
     return n
 
@@ -123,33 +146,104 @@ def b64_32_count(text: str) -> int:
 def load_hex_allow() -> set[tuple[str, str]]:
     data = json.loads(ALLOWLIST_PATH.read_text(encoding="utf-8"))
     allow: set[tuple[str, str]] = set()
+    if not isinstance(data, dict):
+        return allow
     for path, vals in data.items():
+        if not isinstance(path, str) or not isinstance(vals, list):
+            continue
         for val in vals:
-            allow.add((path, str(val).lower()))
+            if isinstance(val, str) and _HEX64.fullmatch(val):
+                allow.add((path, val.lower()))
     return allow
+
+
+def allowlist_problems(
+    document: bytes,
+    tracked_paths: set[str],
+    read_bytes,
+) -> tuple[set[tuple[str, str]], list[str]]:
+    """Require {path: [64-hex, ...]}. Each path is a tracked file and each value is a token in it."""
+    extra = 0
+    missing = 0
+    unmatched = 0
+    pairs: set[tuple[str, str]] = set()
+    try:
+        data = json.loads(document.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        data = None
+        extra = 1
+    if not isinstance(data, dict):
+        data = {}
+        extra = max(extra, 1)
+    for key, vals in data.items():
+        if not isinstance(key, str) or not isinstance(vals, list) or not vals:
+            extra += 1
+            continue
+        if any(not isinstance(item, str) or _HEX64.fullmatch(item) is None for item in vals):
+            extra += 1
+            continue
+        rel = key.replace("\\", "/").strip()
+        wildcard = any(ch in rel for ch in "*?[]")
+        if (
+            rel != key
+            or rel == ALLOWLIST_REL
+            or rel.startswith("/")
+            or ".." in PurePosixPath(rel).parts
+            or wildcard
+            or rel not in tracked_paths
+        ):
+            missing += 1
+            continue
+        raw = read_bytes(rel)
+        if raw is None:
+            missing += 1
+            continue
+        try:
+            present = hex_tokens(decode_tracked(raw))
+        except Undecodable:
+            unmatched += len(vals)
+            continue
+        for item in vals:
+            if item.lower() not in present:
+                unmatched += 1
+            else:
+                pairs.add((rel, item.lower()))
+    bad: list[str] = []
+    if extra:
+        bad.append(f"{ALLOWLIST_REL}: {extra} extra allowlist field(s)")
+    if missing:
+        bad.append(f"{ALLOWLIST_REL}: {missing} allowlist path(s) not tracked")
+    if unmatched:
+        bad.append(f"{ALLOWLIST_REL}: {unmatched} unmatched allowlist entry(s)")
+    return pairs, bad
 
 
 def content_problems(
     files: dict[str, bytes],
     hex_allow: set[tuple[str, str]] | None = None,
     binary_allow: frozenset[str] | None = None,
+    allowlist_values: set[str] | None = None,
 ) -> list[str]:
-    """Reject 64-hex and base64-32 tokens, and fail closed on undecodable bytes."""
+    """Reject 64-hex and base64-32 tokens, and fail closed on undecodable or NUL bytes."""
     if hex_allow is None:
         hex_allow = load_hex_allow()
     if binary_allow is None:
         binary_allow = BINARY_ALLOW
     bad = []
     for path, data in files.items():
-        if path == ALLOWLIST_REL:
-            continue
         try:
             text = decode_tracked(data)
-        except Undecodable:
+        except Undecodable as exc:
             if path not in binary_allow:
-                bad.append(f"{path}: undecodable; not valid UTF-8 or UTF-16 text")
+                if exc.args == ("nul",):
+                    bad.append(f"{path}: contains a NUL byte")
+                else:
+                    bad.append(f"{path}: undecodable; not valid UTF-8 or UTF-16 text")
             continue
-        disallowed = [tok for tok in hex_tokens(text) if (path, tok) not in hex_allow]
+        if path == ALLOWLIST_REL and allowlist_values is not None:
+            disallowed = [tok for tok in hex_tokens(text) if tok not in allowlist_values]
+        else:
+            disallowed = [tok for tok in hex_tokens(text) if (path, tok) not in hex_allow]
         if disallowed:
             bad.append(f"{path}: {len(disallowed)} non-allowlisted 64-hex token(s)")
         n_b64 = b64_32_count(text)
@@ -187,8 +281,8 @@ def pinned_list_problems(files: dict[str, bytes], pin_keys_sha256: str | None) -
     bad = []
     for path, data in files.items():
         try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
+            text = decode_tracked(data)
+        except Undecodable:
             continue
         tokens = hex_tokens(text)
         if not tokens:
@@ -228,7 +322,14 @@ def problems(
         data = read_bytes(p)
         if data:
             texts[p] = data
-    bad.extend(content_problems(texts, hex_allow, binary_allow))
+    allow_values = None
+    if ALLOWLIST_REL in texts:
+        pairs, allow_bad = allowlist_problems(texts[ALLOWLIST_REL], set(paths), read_bytes)
+        bad.extend(allow_bad)
+        allow_values = {val for _path, val in pairs}
+        if hex_allow is None:
+            hex_allow = pairs
+    bad.extend(content_problems(texts, hex_allow, binary_allow, allow_values))
     pin = load_pin_keys_sha256() if pin_keys_sha256 is None else pin_keys_sha256
     bad.extend(pinned_list_problems(texts, pin))
     return bad

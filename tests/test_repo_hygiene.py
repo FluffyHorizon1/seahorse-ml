@@ -1,5 +1,8 @@
+import base64
 import hashlib
 import importlib.util
+import json
+import subprocess
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("hyg", Path(__file__).resolve().parents[1] / "scripts" / "check_repo_hygiene.py")
@@ -93,16 +96,32 @@ def test_synthetic_token_is_rejected_in_each_format():
         assert all(token not in b for b in bad)
 
 
-def test_base64_32_byte_token_is_rejected():
-    import base64
+def _urlsafe_raw() -> bytes:
+    for i in range(256):
+        raw = hashlib.sha256(f"fake-urlsafe-{i}".encode()).digest()
+        encoded = base64.urlsafe_b64encode(raw).decode()
+        if ("-" in encoded or "_" in encoded) and any(ch.isupper() for ch in encoded) and any(ch.islower() for ch in encoded):
+            return raw
+    raise AssertionError("no urlsafe sample")
 
+
+def test_base64_32_byte_token_is_rejected():
     raw = hashlib.sha256(b"fake-b64-key").digest()
-    padded = base64.b64encode(raw).decode()
-    bare = padded.rstrip("=")
-    for name, body in (("pad.txt", f"blob {padded}\n"), ("nopad.txt", f"blob {bare}\n")):
-        bad = _problems_for({name: body.encode()})
+    samples = {
+        "std-pad": base64.b64encode(raw).decode(),
+        "std-nopad": base64.b64encode(raw).decode().rstrip("="),
+    }
+    url = base64.urlsafe_b64encode(_urlsafe_raw()).decode()
+    samples["url-pad"] = url
+    samples["url-nopad"] = url.rstrip("=")
+    assert any(ch in url for ch in "-_")
+    snake = "def " + ("a_" + "b" * 41) + "():\n"
+    assert hyg.b64_32_count(snake) == 0
+    for name, token in samples.items():
+        body = f"blob {token}\n".encode()
+        bad = _problems_for({f"{name}.txt": body})
         assert any("base64 32-byte" in b and name in b for b in bad)
-        assert all(padded not in b and bare not in b for b in bad)
+        assert all(token not in b for b in bad)
 
 
 def test_git_sha_is_not_a_64_hex_token():
@@ -194,18 +213,78 @@ def test_each_hex_allowlist_entry_is_needed():
         assert any(b.startswith(path + ":") and "non-allowlisted 64-hex" in b for b in bad)
 
 
+def _allowlist_bad(doc: dict, files: dict[str, bytes]) -> list[str]:
+    raw = json.dumps(doc).encode()
+    paths = set(files) | {hyg.ALLOWLIST_REL}
+    pairs, bad = hyg.allowlist_problems(raw, paths, files.get)
+    values = {val for _path, val in pairs}
+    bad.extend(hyg.content_problems({hyg.ALLOWLIST_REL: raw}, hex_allow=pairs, allowlist_values=values))
+    return bad
+
+
+def test_allowlist_rejects_a_stray_field():
+    token = _hex("allow-stray-field")
+    doc = {"README.md": [token], "_note": "not a list"}
+    bad = _allowlist_bad(doc, {"README.md": f"pin {token}\n".encode()})
+    assert any("extra allowlist field" in b for b in bad)
+    assert all(token not in b for b in bad)
+
+
+def test_allowlist_rejects_a_made_up_path():
+    token = _hex("allow-missing-path")
+    bad = _allowlist_bad({"no/such/keys.txt": [token]}, {})
+    assert any("not tracked" in b for b in bad)
+    assert any("non-allowlisted 64-hex" in b and hyg.ALLOWLIST_REL in b for b in bad)
+    assert all(token not in b for b in bad)
+
+
+def test_allowlist_rejects_a_value_missing_from_the_file():
+    token = _hex("allow-not-in-file")
+    present = _hex("allow-present")
+    doc = {"README.md": [present, token]}
+    bad = _allowlist_bad(doc, {"README.md": f"pin {present}\n".encode()})
+    assert any("unmatched allowlist entry" in b for b in bad)
+    assert any("1 non-allowlisted 64-hex" in b for b in bad)
+    assert all(token not in b and present not in b for b in bad)
+
+
+def test_allowlist_file_rejects_a_real_shaped_key():
+    token = _hex("allow-file-itself")
+    bad = _allowlist_bad({"_note": token}, {})
+    assert any("extra allowlist field" in b for b in bad)
+    assert any("1 non-allowlisted 64-hex" in b and hyg.ALLOWLIST_REL in b for b in bad)
+    assert all(token not in b for b in bad)
+
+
+def test_nul_bytes_fail_loudly():
+    token = _hex("fake-nul")
+    text = f"value {token}\n"
+    samples = {
+        "utf16-le.txt": text.encode("utf-16-le"),
+        "utf16-be.txt": text.encode("utf-16-be"),
+        "utf32-le.txt": text.encode("utf-32-le"),
+        "utf32-be.txt": text.encode("utf-32-be"),
+        "interleaved.txt": "".join(ch + "\x00" for ch in text).encode("ascii"),
+    }
+    for name, data in samples.items():
+        assert b"\x00" in data
+        bad = hyg.content_problems({name: data}, hex_allow=set())
+        assert any("NUL byte" in b and b.startswith(name + ":") for b in bad), name
+        assert all(token not in b for b in bad)
+    bom = text.encode("utf-32")
+    scanned = hyg.content_problems({"utf32-bom.txt": bom}, hex_allow=set())
+    assert any("non-allowlisted 64-hex" in b and "utf32-bom.txt" in b for b in scanned)
+    assert all(token not in b for b in scanned)
+    assert hyg.content_problems({"x.bin": b"a\x00b"}, hex_allow=set(), binary_allow=frozenset({"x.bin"})) == []
+
+
 def test_current_tree_passes_the_content_guard():
-    bad = [
-        b
-        for b in hyg.problems(hyg.tracked(None))
-        if "64-hex" in b or "pinned key-list" in b or "base64" in b or "undecodable" in b
-    ]
+    marks = ("64-hex", "pinned key-list", "base64", "undecodable", "NUL", "allowlist")
+    bad = [b for b in hyg.problems(hyg.tracked(None)) if any(mark in b for mark in marks)]
     assert bad == []
 
 
 def test_tracked_handles_unusual_filenames(tmp_path, monkeypatch):
-    import subprocess
-
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     name = "we\tird.safetensors"
     (tmp_path / name).write_bytes(b"x")
