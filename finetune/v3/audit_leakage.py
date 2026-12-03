@@ -242,6 +242,41 @@ def _hosts(fields: dict) -> tuple[str, str]:
     return str(fields.get("src_computer") or ""), str(fields.get("dst_computer") or "")
 
 
+def _row_entity(row: dict) -> tuple[str, str, str]:
+    alert = row.get("alert") if isinstance(row.get("alert"), dict) else {}
+    fields = alert.get("fields") if isinstance(alert.get("fields"), dict) else {}
+    user = fields.get("user")
+    if not isinstance(user, str) or not user:
+        raw = fields.get("src_user")
+        user = raw if isinstance(raw, str) else ""
+    src = fields.get("src_computer") if isinstance(fields.get("src_computer"), str) else ""
+    dst = fields.get("dst_computer") if isinstance(fields.get("dst_computer"), str) else ""
+    return user, src, dst
+
+
+def _shared_entity_counts(prepared: dict[str, list]) -> dict[str, int]:
+    """Counts of users and (user, source, destination) tuples shared by train/val and held-out.
+
+    The returned object is three integers. It does not contain names or tuple values.
+    """
+    learn: list[tuple[str, str, str]] = []
+    for group in ("train", "val"):
+        for _rid, row, _digest in prepared.get(group, []):
+            learn.append(_row_entity(row))
+    held = [_row_entity(row) for _rid, row, _digest in prepared.get("heldout", [])]
+    learn_users = {user for user, _src, _dst in learn if user}
+    held_users = {user for user, _src, _dst in held if user}
+    learn_tuples = {item for item in learn if all(item)}
+    held_tuples = {item for item in held if all(item)}
+    shared_users = learn_users & held_users
+    shared_tuples = learn_tuples & held_tuples
+    events = 0
+    for user, src, dst in learn + held:
+        if (user and user in shared_users) or ((user, src, dst) in shared_tuples):
+            events += 1
+    return {"events": events, "tuples": len(shared_tuples), "users": len(shared_users)}
+
+
 def _time_findings(group: str, row: dict, rid: str, lanl: bool) -> tuple[list[str], list[str]]:
     """LANL window and held-out host, for every train/val row. Not gated on a source tag."""
     hard, warn = [], []
@@ -263,19 +298,20 @@ def _time_findings(group: str, row: dict, rid: str, lanl: bool) -> tuple[list[st
     except (TypeError, ValueError):
         hard.append(f"row {rid}: LANL t is not an integer")
         return hard, warn
-    placed = G.lanl_split(t, src, dst)
+    benign = _verdict(row) == "benign"
+    placed = G.lanl_split(t, src, dst, benign=benign)
     if G.HOLD_HOST in (src, dst):
         why = "held-out host"
+    elif placed == "burned":
+        why = "burned"
     elif placed is None:
         why = "buffer gap"
     else:
         why = f"window {placed}"
     if group in {"train", "val"} and placed != group:
         hard.append(f"row {rid}: LANL placement is {placed} ({why}), not {group}")
-    elif group == "heldout" and placed in {"train", "val"}:
-        hard.append(f"row {rid}: LANL held-out row falls in the {placed} window")
-    elif group == "heldout" and placed is None:
-        warn.append(f"row {rid}: held-out row is in a buffer gap or on {G.HOLD_HOST}")
+    elif group == "heldout" and placed != "test":
+        hard.append(f"row {rid}: LANL held-out row is outside the test block ({why})")
     return hard, warn
 
 
@@ -681,6 +717,12 @@ def audit(
     for lid, rid in _within_pairs(learn_items):
         warnings.append(f"near-dup within train {lid} ~ {rid}")
 
+    shared = _shared_entity_counts(prepared)
+    warnings.append(
+        "shared entities: users={users} tuples={tuples} events={events}".format(
+            users=shared["users"], tuples=shared["tuples"], events=shared["events"]
+        )
+    )
     report_hard = list(dict.fromkeys(hard))
     return {
         "ok": not report_hard and checked,
@@ -698,6 +740,7 @@ def audit(
             "near_dup_pairs": len(pairs),
             "secrets": secrets,
             "pii": pii,
+            "shared_entities": shared,
         },
     }
 

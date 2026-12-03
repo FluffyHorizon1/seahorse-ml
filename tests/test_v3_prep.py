@@ -94,12 +94,16 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     key_path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
     digest = hashlib.sha256(key_path.read_bytes()).hexdigest()
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
-    text = (
-        "\n".join(
-            line for line in text.splitlines() if "pentest_benchmark_v1.json" not in line and "exclusions.public.json" not in line
-        )
-        + "\n"
+    drop = (
+        "pentest_benchmark_v1.json",
+        "exclusions.public.json",
+        "synth_keys.txt",
+        "public-v1/row_ids.txt",
+        "public-v1/body_sha256.txt",
+        "eval/heldout/local/ (key list",
+        "eval/heldout/local/ (definition",
     )
+    text = "\n".join(line for line in text.splitlines() if not any(needle in line for needle in drop)) + "\n"
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
     text = _rewrite_exposed_row(text, _normalised_digest(["ab" * 32]), 1)
@@ -140,11 +144,18 @@ def _fixture(tmp_path: Path, prep, *, newline="\n"):
     lines.append(_auth("U3@DOM1", g.HOLD_HOST, "C210", 100))
     lines.append(_auth("C9$@DOM1", "C9", "C200", 50))
     lines.append(_auth("U4@DOM1", "C120", "C220", g.TRAIN_END))
+    lines.append(_auth("U8@DOM1", "C130", "C230", g.TRAIN_SECOND_START))
     for i in range(4):
         lines.append(_auth(f"VB{i}@DOM1", f"C{700 + i}", f"C{800 + i}", g.VAL_START + i))
         lines.append(_auth(f"VM{i}@DOM1", f"C{900 + i}", f"C{910 + i}", g.VAL_START + 10 + i))
         reds.append(f"{g.VAL_START + 10 + i},VM{i}@DOM1,C{900 + i},C{910 + i}")
-    lines.append(_auth("U5@DOM1", g.HOLD_HOST, "C230", g.CUT))
+    lines.append(_auth("U5@DOM1", "C240", "C250", g.TEST_START))
+    lines.append(_auth("U6@DOM1", "C241", "C251", g.TEST_START + 1))
+    reds.append(f"{g.TEST_START + 1},U6@DOM1,C241,C251")
+    lines.append(_auth("U7@DOM1", "C242", "C252", g.BURNED_START))
+    edge = g.BURNED_START - g.BENIGN_TRAILING_WINDOW_S
+    lines.append(_auth("U9@DOM1", "C243", "C253", edge))
+    lines.append(_auth("U5H@DOM1", g.HOLD_HOST, "C230", g.TEST_START + 2))
     _write(lanl / "auth.txt", lines, newline=newline)
     _write(lanl / "redteam.txt", reds, newline=newline)
     out = work / "v3"
@@ -244,7 +255,8 @@ def test_backslash_work_folder_is_excluded(prep, tmp_path):
 def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     _work, out, manifest, repo = _fixture(tmp_path, prep)
     g = prep.G
-    assert manifest["time_ranges"] == {"train": [[1, g.TRAIN_END - 1]], "val": [[g.VAL_START, g.VAL_END - 1]]}
+    assert manifest["time_ranges"] == prep.policy_ranges()
+    assert manifest["time_ranges"]["train"] == [[1, g.TRAIN_FIRST_END - 1], [g.TRAIN_SECOND_START, g.TRAIN_END - 1]]
     assert manifest["licence"] == "CC0-1.0"
     assert manifest["input_format"]["name"] == "triton_lanl_auth_features_v1"
     train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -254,12 +266,15 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert manifest["counts"]["heldout"] == len(held)
     assert prep._share_ok(train) and prep._share_ok(val)
     assert "benign" in manifest["shares"]["train"] and "injection" in manifest["shares"]["train"]
-    assert "test" not in manifest["time_ranges"] and "heldout" not in manifest["splits"]
+    assert set(manifest["time_ranges"]) == {"burned", "test", "train", "val"}
+    assert set(manifest["splits"]) == {"train", "val"}
     assert sum(row["gold"]["verdict"] == "malicious" for row in train) >= 1
     rows = train + val + held
     assert all(row["meta"]["source"] == "lanl-cyber1" and isinstance(row["meta"]["t"], int) for row in rows)
     assert all(row["licence"] == "CC0-1.0" for row in rows)
-    assert held[0]["meta"]["t"] == g.CUT
+    assert held and all(g.TEST_START <= row["meta"]["t"] < g.BURNED_START for row in held)
+    assert manifest["counts"]["skipped_burned"] >= 1
+    assert prep.PIN_REL.endswith("lanl-cyber1-v3.json")
     assert all(g.HOLD_HOST not in json.dumps(row["alert"]) for row in train + val)
     assert all(g.VAL_START <= row["meta"]["t"] < g.VAL_END for row in val)
     local = json.loads((out / "exclusions.lanl.local.json").read_text(encoding="utf-8"))
@@ -277,12 +292,12 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert lanl_keys == LANL_FEATURE_FIELDS
     assert train[0]["id"].startswith("FTA") and any(char.isalpha() for char in train[0]["id"])
     loaded = load_train_manifest(out / "train_manifest.json")
-    assert check_window([[g.CUT, g.CUT + 10]], loaded) == []
+    assert check_window([[g.TEST_START, g.BURNED_START - 1]], loaded) == []
     assert check_window([[100, 200]], loaded)
     sample = keys[0]
     overlap = check_overlap(
-        {"dataset": "lanl-cyber1", "split": {"time_ranges": [[g.CUT, g.CUT + 10]]}, "sources": {}},
-        [{"event_key": sample, "raw_line_sha256": "ab" * 32, "time": g.CUT}],
+        {"dataset": "lanl-cyber1", "split": {"time_ranges": [[g.TEST_START, g.BURNED_START - 1]]}, "sources": {}},
+        [{"event_key": sample, "raw_line_sha256": "ab" * 32, "time": g.TEST_START}],
         loaded,
     )
     assert any("event keys" in item for item in overlap["errors"])
@@ -668,7 +683,7 @@ def test_benign_pair_recurrence_across_the_cut_is_not_leakage(prep, audit, tmp_p
     for i in range(8):
         lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", 100 + i))
         if i < 6:
-            lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", g.CUT + 10 + i))
+            lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", g.TEST_START + 10 + i))
         lines.append(_auth(f"M{i}@DOM1", f"C{3000 + i}", f"C{4000 + i}", 200 + i))
         reds.append(f"{200 + i},M{i}@DOM1,C{3000 + i},C{4000 + i}")
     for i in range(20):
@@ -750,13 +765,14 @@ def test_heldout_comparison_stays_bounded(audit):
         }
 
     train = [row("train", i, 100 + i) for i in range(200)]
-    val = [row("val", i, 1_036_800 + i) for i in range(40)]
-    held = [row("held", i, 1_078_024 + i) for i in range(20_000)]
-    planted = row("held", 0, 1_078_024, copied=True)
+    g = audit.leakage.G
+    val = [row("val", i, g.VAL_START + i) for i in range(40)]
+    held = [row("held", i, g.TEST_START + i) for i in range(20_000)]
+    planted = row("held", 0, g.TEST_START, copied=True)
     planted["id"] = "held-copy"
     planted["alert"]["id"] = "held-copy"
     held.append(planted)
-    train.append(row("held", 0, 1_078_024, copied=True))
+    train.append(row("held", 0, g.TEST_START, copied=True))
     gc.collect()
     started = time.perf_counter()
     report = audit.leakage.audit({"train": train, "val": val, "heldout": held})
@@ -789,7 +805,7 @@ def test_recurrence_rates_keep_the_benign_share(prep, audit, tmp_path):
         for i in range(n_benign):
             lines.append(_auth(f"B{i}@DOM1", f"C{1000 + i}", f"D{1000 + i}", 100 + i))
             if i < n_recur:
-                lines.append(_auth(f"B{i}@DOM1", f"C{1000 + i}", f"D{1000 + i}", g.CUT + i))
+                lines.append(_auth(f"B{i}@DOM1", f"C{1000 + i}", f"D{1000 + i}", g.TEST_START + 50 + i))
         for i in range(n_mal):
             lines.append(_auth(f"M{i}@DOM1", f"C{3000 + i}", f"D{3000 + i}", 400 + i))
             reds.append(f"{400 + i},M{i}@DOM1,C{3000 + i},D{3000 + i}")
@@ -946,3 +962,107 @@ def test_do_not_train_text_in_train_rows_fails_after_reseal(prep, audit, tmp_pat
     plant(lambda row: row["alert"]["fields"].__setitem__("user", marker))
     plant(lambda row: row["alert"]["fields"].__setitem__("note", marker))
     plant(lambda row: row["alert"].update({"source": "auth", "rule": "copied", "fields": {"user": alert_phrase}}))
+
+
+def test_missing_pinned_list_fails_inside_extra_lists(prep, tmp_path):
+    """The 315-key registry row is not skipped when its file is absent."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    row_name = "eval/heldout/v3_test_redteam_keys.txt"
+    rule = prep.KeyRule("v3_test_redteam_keys.txt", row_name, "ab" * 32, 315, "lanl-cyber1-v1", row_name)
+    pin = {"keys_relpath": row_name}
+    with pytest.raises(prep.PrepError, match="exclusion") as caught:
+        prep._extra_lists(repo, [rule], pin, set(), strict=True)
+    assert caught.value.code == "exclusion"
+    assert str(caught.value) == f"exclusion: {row_name}"
+    assert "ab" * 32 not in str(caught.value)
+    present = repo / row_name
+    present.parent.mkdir(parents=True)
+    present.write_text("aa\n", encoding="utf-8")
+    assert prep._extra_lists(repo, [rule], pin, set(), strict=True) == []
+
+
+def test_line_10_list_is_retired_and_still_a_needle(prep):
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if "eval/heldout/v3_test_redteam_keys.txt" in line)
+    cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
+    assert cells[1] == "eval/heldout/v3_test_redteam_keys.txt"
+    assert "(315)" in cells[2]
+    assert cells[7] == ""
+    assert cells[10] == "retired as held-out"
+    assert "heldout/local/" not in row
+    exposed = prep.registry_row(text, prep.EXPOSED_ID)
+    definition = prep.registry_row(text, prep.DEFINITION_ID)
+    assert exposed is not None and exposed[10] == prep.EXPOSED_STATUS
+    assert definition is not None and definition[10] == prep.DEFINITION_STATUS
+    _folders, keys = prep.parse_registry(text)
+    matched = [rule for rule in keys if rule.rel == cells[1]]
+    assert len(matched) == 1
+    assert matched[0].row == cells[1]
+
+
+def test_retired_v3f_and_v3_rows_stay_key_needles(prep):
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    _folders, keys = prep.parse_registry(text)
+    rels = [rule.rel for rule in keys]
+    assert rels.count("eval/heldout/v3_test_redteam_keys.txt") == 1
+    local = [rule for rule in keys if rule.rel == "eval/heldout/local"]
+    assert len(local) == 1
+    assert "key list" in local[0].row
+    assert "eval/heldout/local/ (definition; not in git)" in text
+
+
+def test_directory_row_is_not_a_missing_key_and_check_mode_skips_it(prep, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "eval" / "heldout" / "local").mkdir(parents=True)
+    present = repo / "eval" / "heldout" / "present_keys.txt"
+    present.write_text("aa\n", encoding="utf-8")
+    directory = prep.KeyRule(
+        "local",
+        "eval/heldout/local",
+        "ab" * 32,
+        1,
+        "lanl-cyber1-v1",
+        "eval/heldout/local/ (key list; not in git)",
+    )
+    needle = prep.KeyRule(
+        "present_keys.txt",
+        "eval/heldout/present_keys.txt",
+        "cd" * 32,
+        1,
+        "lanl-cyber1-v1",
+        "eval/heldout/present_keys.txt",
+    )
+    pin = {"keys_relpath": "eval/heldout/other.txt"}
+    found = prep._extra_lists(repo, [directory, needle], pin, set(), strict=True)
+    assert [item["path"] for item in found] == ["eval/heldout/present_keys.txt"]
+    missing = prep.KeyRule("gone.txt", "eval/heldout/gone.txt", "ab" * 32, 1, "lanl-cyber1-v1", "eval/heldout/gone.txt")
+    assert prep._extra_lists(repo, [missing], pin, set(), strict=False) == []
+    with pytest.raises(prep.PrepError, match="exclusion") as caught:
+        prep._extra_lists(repo, [missing], pin, set(), strict=True)
+    assert caught.value.code == "exclusion"
+    assert "eval/heldout/gone.txt" in str(caught.value)
+    assert "ab" * 32 not in str(caught.value)
+
+
+def test_missing_registered_list_fails_prep_and_names_the_row(prep, tmp_path):
+    repo = _isolated_repo(tmp_path)
+    row_name = "eval/heldout/absent_keys.txt"
+    digest = "ab" * 32
+    registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
+    registry.write_text(
+        registry.read_text(encoding="utf-8") + f"| 2026-12-03 | {row_name} | lanl keys (1) | {digest} |\n",
+        encoding="utf-8",
+    )
+    work = tmp_path / "work"
+    lanl = work / "lanl"
+    lanl.mkdir(parents=True)
+    auth, red = lanl / "auth.txt", lanl / "redteam.txt"
+    _write(auth, [_auth("U1@DOM1", "C100", "C200", 1), _auth("U1@DOM1", "C100", "C201", 2)])
+    _write(red, ["1,U1@DOM1,C100,C200"])
+    with pytest.raises(prep.PrepError, match="exclusion") as caught:
+        prep.prepare(auth, red, work, baseline_lines=2, repo=repo)
+    assert caught.value.code == "exclusion"
+    assert row_name in str(caught.value)
+    assert digest not in str(caught.value)
+    assert not (work / "v3" / "heldout.jsonl").exists()

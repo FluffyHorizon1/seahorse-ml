@@ -737,3 +737,32 @@ def lanl_heldout_status(repo: str | Path) -> dict[str, Any]:
         raise ValueError(f"LANL held-out key file does not match {man['version']} ({digest}, {n} keys)")
     status["ok"] = True
     return status
+
+
+def lanl_v3g_status(repo: str | Path) -> dict[str, Any]:
+    """Load the D1' pin. An unsealed hash or count fails closed and does not open a key list."""
+    root = Path(repo)
+    man = json.loads((root / "eval/frozen/lanl-cyber1-v3g.json").read_text(encoding="utf-8"))
+    if man.get("set_id") != "lanl-cyber1-v3g" or man.get("version") != "lanl-cyber1-v3g":
+        raise ValueError("lanl-cyber1-v3g pin has the wrong set id")
+    digest = man.get("keys_sha256")
+    count = man.get("n_keys")
+    sealed = isinstance(digest, str) and len(digest) == 64 and all(ch in "0123456789abcdef" for ch in digest)
+    if not sealed or isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("lanl-cyber1-v3g pin is not sealed")
+    path = root / str(man["keys_relpath"])
+    status: dict[str, Any] = {
+        "n_keys": count,
+        "present": path.is_file(),
+        "set_id": man["set_id"],
+        "version": man["version"],
+    }
+    if not path.is_file():
+        raise ValueError("lanl-cyber1-v3g key file is absent")
+    data = path.read_bytes()
+    got = hashlib.sha256(data).hexdigest()
+    n = sum(1 for line in data.decode("utf-8").splitlines() if line.strip())
+    if got != digest or n != count:
+        raise ValueError("lanl-cyber1-v3g key file does not match the pin")
+    status["ok"] = True
+    return status
