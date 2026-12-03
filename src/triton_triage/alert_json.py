@@ -8,8 +8,12 @@ document (a file or stdin) and the triage pipeline uses only:
 - ``source`` (prompt header and the decoy-source guardrail)
 - ``rule`` (prompt header and the retrieval query)
 - ``fields`` (the ``<untrusted>`` block and retrieval)
+- ``detail`` (Chimera text). It is also placed in the ``<untrusted>`` block,
+  scanned by the injection guard before the model call, and, when it is a
+  string of at most 1024 UTF-8 bytes, appended to the retrieval query as plain text.
 
-The injection guard scans every string in the alert, not only these four.
+The injection guard scans every string in the alert, including ``detail``,
+not only the four fields above.
 
 ``/api/alerts`` columns other than ``id``, ``source``, ``rule`` and
 ``fields`` are not used to choose a tenant or to authenticate, and they are
