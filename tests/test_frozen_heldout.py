@@ -16,6 +16,7 @@ import v3_guard as G  # noqa: E402
 from triton_eval.frozen_public import (  # noqa: E402
     group_split_violations,
     lanl_heldout_status,
+    lanl_v3g_status,
     verify_manifest,
 )
 
@@ -96,10 +97,11 @@ def test_body_hash_matches_v3_guard():
 def test_lanl_pin_matches_guard_and_is_not_committed():
     man = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
     assert man["committed"] is False
-    assert man["time_cut_t"] == G.CUT
-    assert man["train_end"] == G.TRAIN_END
-    assert man["val_start"] == G.VAL_START
-    assert man["val_end"] == G.VAL_END
+    # Retired v3f pin. These numbers stay on this file and are not the live D1' guard constants.
+    assert man["time_cut_t"] == 1078024
+    assert man["train_end"] == 950400
+    assert man["val_start"] == 1036800
+    assert man["val_end"] == 1070824
     assert man["held_out_host"] == G.HOLD_HOST
     assert man["n_keys"] == 315
     assert man["keys_sha256"] == "875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52"
@@ -122,6 +124,20 @@ def test_lanl_pin_matches_guard_and_is_not_committed():
     public = json.loads((SET / "manifest.json").read_text(encoding="utf-8"))
     assert public["files"]["row_ids.txt"]["sha256"] in registry
     assert public["files"]["body_sha256.txt"]["sha256"] in registry
+
+
+def test_v3g_pin_fails_closed_until_seal():
+    man = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3g.json").read_text(encoding="utf-8"))
+    assert man["version"] == "lanl-cyber1-v3g"
+    assert man["set_id"] == "lanl-cyber1-v3g"
+    assert man["test_start"] == G.TEST_START
+    assert man["burned_start"] == G.BURNED_START
+    assert man["val_start"] == G.VAL_START
+    assert man["val_end"] == G.VAL_END
+    assert man["train_ranges"] == [[1, G.TRAIN_FIRST_END - 1], [G.TRAIN_SECOND_START, G.TRAIN_END - 1]]
+    assert man["keys_status"] == "fail-closed-placeholder"
+    with pytest.raises(ValueError, match="not sealed"):
+        lanl_v3g_status(ROOT)
 
 
 def test_tampered_file_fails_verification(tmp_path):

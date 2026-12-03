@@ -58,9 +58,10 @@ OUTPUT_NAMES = (
 
 
 class PrepError(Exception):
-    def __init__(self, code: str):
-        super().__init__(code)
+    def __init__(self, code: str, row: str | None = None):
         self.code = code
+        self.row = row
+        super().__init__(code if not row else f"{code}: {row}")
 
 
 def _load_guard():
@@ -111,6 +112,7 @@ class KeyRule:
     sha256: str
     n_keys: int | None
     kind: str
+    row: str = ""
 
 
 def _split_root(path: str) -> tuple[str, str]:
@@ -156,7 +158,7 @@ def parse_registry(text: str) -> tuple[list[FolderRule], list[KeyRule]]:
         if kind is None or not re.fullmatch(r"[0-9a-f]{64}", digest):
             continue
         found = re.search(r"\((\d+)\)", contents)
-        keys.append(KeyRule(Path(rel).name, rel, digest, int(found.group(1)) if found else None, kind))
+        keys.append(KeyRule(Path(rel).name, rel, digest, int(found.group(1)) if found else None, kind, path))
     if not folders:
         raise PrepError("registry")
     return folders, keys
@@ -581,11 +583,13 @@ def _placement(fields: dict, malicious: bool) -> str:
         return "machine"
     when = int(fields["time"])
     src, dst = str(fields["src_computer"]), str(fields["dst_computer"])
-    split = G.lanl_split(when, src, dst)
+    split = G.lanl_split(when, src, dst, benign=not malicious)
     if split == "test":
         return "test"
+    if split == "burned":
+        return "burned"
     if split not in ("train", "val"):
-        if G.HOLD_HOST in (src, dst) and when < G.CUT:
+        if G.HOLD_HOST in (src, dst):
             return "held-host"
         return "outside-window"
     if malicious:
@@ -618,7 +622,13 @@ def _key_hit(keys: list[str], lists) -> bool:
 
 
 def policy_ranges() -> dict[str, list[list[int]]]:
-    return {"train": [[1, G.TRAIN_END - 1]], "val": [[G.VAL_START, G.VAL_END - 1]]}
+    """Closed integer seconds. Burned has no end; the pair records the first burned second."""
+    return {
+        "train": [[1, G.TRAIN_FIRST_END - 1], [G.TRAIN_SECOND_START, G.TRAIN_END - 1]],
+        "val": [[G.VAL_START, G.VAL_END - 1]],
+        "test": [[G.TEST_START, G.BURNED_START - 1]],
+        "burned": [[G.BURNED_START, G.BURNED_START]],
+    }
 
 
 BENIGN_SHARE = (0.30, 0.70)
@@ -994,15 +1004,42 @@ class _SplitSample:
         return out
 
 
-def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[str], skip: set[str] | None = None) -> list[dict]:
-    pin_rel = str(pin["keys_relpath"]).replace("\\", "/")
-    skipped = skip or set()
+def _folder_row(rule: KeyRule) -> bool:
+    raw = re.sub(r"\s*\([^)]*\)", "", (rule.row or "").replace("\\", "/")).strip()
+    return raw.endswith("/")
+
+
+def _extra_lists(
+    repo: Path,
+    rules: list[KeyRule],
+    pin: dict,
+    public_paths: set[str],
+    skip: set[str] | None = None,
+    *,
+    strict: bool = False,
+) -> list[dict]:
+    """Registered key files other than the LANL pin, the public config, and an explicit skip set.
+
+    ``skip`` is the exposed list path: ``require_exposed`` already loaded it. A directory row is a
+    folder rule. prepare() passes strict=True. Any other missing list raises PrepError. The message
+    names the registry row and nothing else. The default leaves a missing list unloaded.
+    """
+    pin_rel = str(pin["keys_relpath"]).replace("\\", "/").strip("/")
+    skipped = {item.replace("\\", "/").strip("/") for item in (skip or set())}
     found = []
+    missing: list[str] = []
     for rule in rules:
-        rel = rule.rel.replace("\\", "/")
-        if rel == pin_rel or rel in public_paths or rel in skipped:
+        rel = rule.rel.replace("\\", "/").strip("/")
+        if rel in skipped:
             continue
-        if not (repo / rel).is_file():
+        path = repo / rel
+        if path.is_dir() or _folder_row(rule):
+            continue
+        if not path.is_file():
+            if strict:
+                missing.append(rule.row or rel)
+            continue
+        if rel == pin_rel or rel in public_paths:
             continue
         entry = {
             "kind": rule.kind,
@@ -1014,6 +1051,8 @@ def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[
         if rule.n_keys is not None:
             entry["n_keys"] = rule.n_keys
         found.append(entry)
+    if missing:
+        raise PrepError("exclusion", ", ".join(missing))
     return found
 
 
@@ -1054,7 +1093,7 @@ def prepare(
             raise PrepError(problem)
     key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
     if not key_file.is_file():
-        raise PrepError("exclusion")
+        raise PrepError("exclusion", key_file.relative_to(repo).as_posix())
     exposed = require_exposed(repo, text)
     pentest_doc = require_pentest(repo, text)
     out.mkdir(parents=True, exist_ok=True)
@@ -1065,7 +1104,9 @@ def prepare(
         baseline_lines = features.BASELINE_LINES
     public_lists, ent, public_cfg = load_public(repo)
     public_paths = {str(item["path"]).replace("\\", "/") for item in public_cfg["lists"]}
-    local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths, skip={exposed["path"]})
+    local_lists = [lanl_list_entry(pin)] + _extra_lists(
+        repo, key_rules, pin, public_paths, skip={exposed["path"]}, strict=True
+    )
     local_lists.append(exposed)
     local_path = out / LOCAL_NAME
     written: list[Path] = []
@@ -1254,6 +1295,7 @@ def _manifest(
         "counts": {
             "baseline_lines": baseline_lines,
             "heldout": len(buckets["test"]),
+            "skipped_burned": skipped["burned"],
             "skipped_held_host": skipped["held-host"],
             "skipped_machine": skipped["machine"],
             "skipped_window": skipped["outside-window"] + skipped["not-eligible"],
@@ -1325,7 +1367,7 @@ def main(argv: list[str] | None = None) -> int:
             replace=args.replace,
         )
     except PrepError as exc:
-        print(f"PREP FAIL: {exc.code}", file=sys.stderr)
+        print(f"PREP FAIL: {exc}", file=sys.stderr)
         return 1
     print("prep: wrote train.jsonl, val.jsonl and train_manifest.json", file=sys.stderr)
     return 0

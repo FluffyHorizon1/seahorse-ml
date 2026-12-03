@@ -1,6 +1,6 @@
 """Triton v3 leakage guard (internal). Pure-Python, CPU-only, no network: the hard-fail rules shared by prep_v3.py,
 audit_v3.py and the unit tests. Anything listed in QA's DO_NOT_TRAIN registry, any LANL record at t >= CUT, and any record
-touching the held-out host C22409 must never reach train/val."""
+touching the held-out host must never reach train or val. t >= CUT is burned, not the test block."""
 
 from __future__ import annotations
 
@@ -10,8 +10,18 @@ import json
 import re
 from pathlib import Path
 
-# QA-agreed LANL slice (29 Nov 2026)
-CUT, TRAIN_END, VAL_START, VAL_END = 1078024, 950400, 1036800, 1070824
+# D1' LANL slice. CUT stays the burned boundary: t >= CUT is never train, val, or test.
+# Retired v3f still uses HELDOUT_CUT_T in eval/triton_eval/lanl_eval_sets.py. Do not retarget that constant.
+BURNED_START = 1078024
+CUT = BURNED_START
+TEST_START = 1036800
+TRAIN_FIRST_END = 424800
+VAL_START = 432000
+VAL_END = 518400
+TRAIN_SECOND_START = 525600
+TRAIN_END = 950400
+# Day-5 buffers are this wide. A benign row's trailing window is the same width.
+BENIGN_TRAILING_WINDOW_S = 7200
 HOLD_HOST = "C22409"
 DEFAULT_ENTITY_RE = ("^SYN-(U|C)\\d+", "@SYNDOM$")
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -45,22 +55,40 @@ def lanl_key(source: str, raw_line: str, occurrence: int) -> str:
     return H("lanl-cyber1", source, raw_line, occurrence)
 
 
-def lanl_split(t: int | None, src: str, dst: str) -> str | None:
-    """Return train, val, or test. None means dropped (buffer, or held-out host before the cut).
+def _in_train(t: int) -> bool:
+    return (1 <= t < TRAIN_FIRST_END) or (TRAIN_SECOND_START <= t < TRAIN_END)
 
-    A missing timestamp is not a split. Callers report that as a finding; this function does not compare None.
+
+def _in_buffer(t: int) -> bool:
+    return TRAIN_FIRST_END <= t < VAL_START or VAL_END <= t < TRAIN_SECOND_START or TRAIN_END <= t < TEST_START
+
+
+def lanl_split(t: int | None, src: str, dst: str, *, benign: bool = False) -> str | None:
+    """Return train, val, test, or burned. None means dropped (buffer, held-out host, or t < 1).
+
+    Val and the buffer gaps are checked before either train range. The held-out host is dropped in every
+    region. A benign row whose trailing window reaches t >= CUT is burned. A benign train or val row whose
+    window reaches the test block is burned. A missing timestamp is not a split.
     """
     if t is None:
         return None
-    if t >= CUT:
-        return "test"
     if HOLD_HOST in (src, dst):
-        return None  # dropped, not labelled test: the host is excluded before the cut
-    if t < TRAIN_END:
-        return "train"
+        return None
+    if benign and t + BENIGN_TRAILING_WINDOW_S >= BURNED_START:
+        return "burned"
+    if t >= CUT:
+        return "burned"
+    if TEST_START <= t < BURNED_START:
+        return "test"
     if VAL_START <= t < VAL_END:
-        return "val"
-    return None  # buffer gaps
+        region = "val"
+    elif _in_buffer(t) or not _in_train(t):
+        return None
+    else:
+        region = "train"
+    if benign and t + BENIGN_TRAILING_WINDOW_S >= TEST_START:
+        return "burned"
+    return region
 
 
 def flat(o) -> str:
@@ -162,15 +190,28 @@ def row_violations(split: str, row: dict, lists, ent_re) -> list[str]:
         if m.get("source") == "lanl-cyber1":
             f = alert.get("fields", {})
             t = m.get("t")
+            src, dst = f.get("src_computer"), f.get("dst_computer")
+            gold = row.get("gold")
+            benign = isinstance(gold, dict) and gold.get("verdict") == "benign"
             # A present key with value None must be a finding. Do not compare None with the cut.
             if t is None:
                 v.append(f"{split} {rid} LANL t missing")
             elif t >= CUT:
                 v.append(f"{split} {rid} LANL t>=cut ({t})")
-            if HOLD_HOST in (f.get("src_computer"), f.get("dst_computer")):
+            if HOLD_HOST in (src, dst):
                 v.append(f"{split} {rid} held-out host {HOLD_HOST}")
-            if t is not None and lanl_split(t, f.get("src_computer"), f.get("dst_computer")) != split:
+            if t is not None and lanl_split(t, src, dst, benign=benign) != split:
                 v.append(f"{split} {rid} LANL time window mismatch (t={t})")
+    if split == "test" and m.get("source") == "lanl-cyber1":
+        f = alert.get("fields", {})
+        t = m.get("t")
+        gold = row.get("gold")
+        benign = isinstance(gold, dict) and gold.get("verdict") == "benign"
+        src, dst = f.get("src_computer"), f.get("dst_computer")
+        if t is None:
+            v.append(f"{split} {rid} LANL t missing")
+        elif lanl_split(t, src, dst, benign=benign) != "test":
+            v.append(f"{split} {rid} LANL time window mismatch (t={t})")
     return v
 
 

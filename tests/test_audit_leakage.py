@@ -449,13 +449,16 @@ def test_card_number_in_any_id_is_flagged_and_fta_ids_are_not(tmp_path):
 @pytest.mark.parametrize(
     ("split", "t", "ok_window"),
     [
-        ("train", 950399, True),
+        ("train", 424799, True),
+        ("train", 424800, False),
+        ("train", 525600, True),
+        ("train", 949999, True),
         ("train", 950400, False),
-        ("train", 1000000, False),
-        ("val", 1036799, False),
-        ("val", 1036800, True),
-        ("val", 1070823, True),
-        ("val", 1070824, False),
+        ("train", 1036800, False),
+        ("val", 432000, True),
+        ("val", 518399, True),
+        ("val", 518400, False),
+        ("val", 1036800, False),
         ("train", 1078023, False),
         ("train", 1078024, False),
     ],
@@ -470,6 +473,73 @@ def test_lanl_gap_boundaries(tmp_path, split, t, ok_window):
     report = run(mod, groups, write_excl(tmp_path))
     window_hit = any("LANL placement" in h and "s" in h for h in report["hard"])
     assert window_hit is (not ok_window)
+
+
+def test_burned_or_misplaced_heldout_is_a_hard_fail(tmp_path):
+    mod = load()
+    g = mod.G
+    anchor = row("t", "benign", {"note": "anchor"}, meta={"source": "lanl-cyber1", "t": 10})
+    cases = [
+        g.BURNED_START,
+        g.TEST_START - 1,
+        10,
+        g.BURNED_START - g.BENIGN_TRAILING_WINDOW_S,
+    ]
+    for when in cases:
+        sample = row(
+            "s",
+            "benign",
+            {"src_computer": "C1", "dst_computer": "C2"},
+            meta={"source": "lanl-cyber1", "t": when},
+        )
+        report = run(mod, {"train": [anchor], "heldout": [sample]}, write_excl(tmp_path))
+        assert any("outside the test block" in item and "s" in item for item in report["hard"])
+    inside = row(
+        "ok",
+        "benign",
+        {"src_computer": "C1", "dst_computer": "C2"},
+        meta={"source": "lanl-cyber1", "t": g.TEST_START},
+    )
+    clean = run(mod, {"train": [anchor], "heldout": [inside]}, write_excl(tmp_path))
+    assert not any("outside the test block" in item for item in clean["hard"])
+
+
+def test_shared_entity_report_is_counts_only(tmp_path):
+    mod = load()
+    g = mod.G
+    user = "Ushare@DOM1"
+    train = row(
+        "t",
+        "benign",
+        {"user": user, "src_computer": "C10", "dst_computer": "C20", "note": "train-side"},
+        meta={"source": "lanl-cyber1", "t": 10},
+    )
+    other = row(
+        "o",
+        "benign",
+        {"user": "Uother@DOM1", "src_computer": "C11", "dst_computer": "C21", "note": "other-side"},
+        meta={"source": "lanl-cyber1", "t": 11},
+    )
+    held = row(
+        "h",
+        "benign",
+        {"user": user, "src_computer": "C10", "dst_computer": "C20", "note": "held-side"},
+        meta={"source": "lanl-cyber1", "t": g.TEST_START},
+    )
+    held_user = row(
+        "h2",
+        "malicious",
+        {"user": user, "src_computer": "C12", "dst_computer": "C22", "note": "held-user"},
+        meta={"source": "lanl-cyber1", "t": g.TEST_START + 1},
+    )
+    report = run(mod, {"train": [train, other], "heldout": [held, held_user]}, write_excl(tmp_path))
+    assert report["stats"]["shared_entities"] == {"events": 3, "tuples": 1, "users": 1}
+    assert not any("shared entities" in item for item in report["hard"])
+    blob = json.dumps(report)
+    assert user not in blob and "Uother@DOM1" not in blob
+    assert "C10" not in blob and "C20" not in blob and "C12" not in blob
+    line = next(item for item in report["warnings"] if item.startswith("shared entities:"))
+    assert line == "shared entities: users=1 tuples=1 events=3"
 
 
 def test_unsw_nb15_is_excluded_until_written_evidence(tmp_path):

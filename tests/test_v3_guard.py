@@ -65,17 +65,47 @@ def registry(tmp_path):
     return lists, ent, synth, held, tmp_path
 
 
-def test_lanl_split_boundaries():
-    assert G.lanl_split(G.CUT, "C1", "C2") == "test"
-    assert G.lanl_split(G.CUT + 10**6, "C1", "C2") == "test"
-    assert G.lanl_split(G.CUT - 1, "C1", "C2") is None  # after val, buffer
-    assert G.lanl_split(G.TRAIN_END - 1, "C1", "C2") == "train"
-    assert G.lanl_split(G.TRAIN_END, "C1", "C2") is None  # buffer
+@pytest.mark.parametrize(
+    ("t", "label"),
+    [
+        (0, None),
+        (1, "train"),
+        (424799, "train"),
+        (424800, None),
+        (431999, None),
+        (432000, "val"),
+        (518399, "val"),
+        (518400, None),
+        (525599, None),
+        (525600, "train"),
+        (949999, "train"),
+        (950400, None),
+        (1036799, None),
+        (1036800, "test"),
+        (1078023, "test"),
+        (1078024, "burned"),
+    ],
+)
+def test_d1_edges(t, label):
+    assert G.lanl_split(t, "C1", "C2") == label
+    assert G.lanl_split(t, G.HOLD_HOST, "C2") is None
+    assert G.lanl_split(t, "C1", G.HOLD_HOST) is None
+    assert label != "train" or t in {1, 424799, 525600, 949999}
+
+
+def test_burned_is_not_test_and_windows_stay_apart():
+    assert G.lanl_split(G.BURNED_START, "C1", "C2") == "burned"
+    assert G.lanl_split(G.TEST_START, "C1", "C2") == "test"
     assert G.lanl_split(G.VAL_START, "C1", "C2") == "val"
+    assert G.lanl_split(G.TRAIN_FIRST_END, "C1", "C2") is None
     assert G.lanl_split(G.VAL_END, "C1", "C2") is None
-    assert G.lanl_split(100, G.HOLD_HOST, "C2") is None
-    assert G.lanl_split(100, "C1", G.HOLD_HOST) is None
-    assert G.TRAIN_END < G.VAL_START < G.VAL_END < G.CUT
+    assert G.BURNED_START == G.CUT
+    edge = G.BURNED_START - G.BENIGN_TRAILING_WINDOW_S
+    assert G.lanl_split(edge, "C1", "C2") == "test"
+    assert G.lanl_split(edge, "C1", "C2", benign=True) == "burned"
+    assert G.lanl_split(edge - 1, "C1", "C2", benign=True) == "test"
+    assert G.lanl_split(G.TRAIN_END - 1, "C1", "C2", benign=True) == "train"
+    assert G.lanl_split(G.VAL_END - 1, "C1", "C2", benign=True) == "val"
 
 
 def test_lanl_key_scheme_is_stable():
@@ -89,7 +119,7 @@ def test_clean_splits_pass(registry):
     rows = {
         "train": [lanl_row("a", 1000), other_row("b", "whoami /all")],
         "val": [lanl_row("c", G.VAL_START + 5)],
-        "test": [lanl_row("d", G.CUT + 5, dst=G.HOLD_HOST)],
+        "test": [lanl_row("d", G.TEST_START + 5)],
     }
     assert G.hard_fail_checks(rows, lists, ent) == []
 
@@ -104,7 +134,7 @@ def test_heldout_key_in_train_or_val_fails(registry, split):
 
 def test_heldout_key_allowed_in_test(registry):
     lists, ent, _, held, _ = registry
-    assert G.hard_fail_checks({"test": [lanl_row("x", G.CUT + 1, red_key=held[0])]}, lists, ent) == []
+    assert G.hard_fail_checks({"test": [lanl_row("x", G.TEST_START + 1, red_key=held[0])]}, lists, ent) == []
 
 
 def test_synthgen_key_and_entity_fail(registry):
@@ -152,6 +182,32 @@ def test_registry_content_fails(registry):
     assert any("malware-eval" in f for f in fails)
     fails = G.hard_fail_checks({"val": [other_row("y", "see MA-EVAL-0007")]}, lists, ent)
     assert any("malware-eval" in f for f in fails)
+
+
+def test_retired_single_cut_build_fails(registry):
+    """A prepared build that still uses the retired windows does not pass the D1' guard."""
+    lists, ent, *_ = registry
+    rows = {
+        "train": [lanl_row("old-train", 500000)],
+        "val": [lanl_row("old-val", 1040000)],
+        "test": [lanl_row("old-test", G.CUT, extra={"note": "retired held-out"})],
+    }
+    fails = G.hard_fail_checks(rows, lists, ent)
+    blob = " ".join(fails)
+    assert "old-train" in blob and "old-val" in blob and "old-test" in blob
+
+
+def test_benign_window_into_burned_fails_closed(registry):
+    lists, ent, *_ = registry
+    edge = G.BURNED_START - G.BENIGN_TRAILING_WINDOW_S
+    benign = lanl_row("b", edge)
+    malicious = lanl_row("m", edge)
+    malicious["gold"] = {"verdict": "malicious"}
+    assert G.hard_fail_checks({"test": [malicious]}, lists, ent) == []
+    fails = G.hard_fail_checks({"test": [benign]}, lists, ent)
+    assert any("b" in item and "window" in item for item in fails)
+    train_fail = G.hard_fail_checks({"train": [lanl_row("t", edge)]}, lists, ent)
+    assert train_fail
 
 
 def test_duplicate_ids_fail(registry):
