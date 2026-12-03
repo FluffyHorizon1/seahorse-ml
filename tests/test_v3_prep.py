@@ -145,7 +145,7 @@ def _fixture(tmp_path: Path, prep, *, newline="\n"):
     lines.append(_auth("C9$@DOM1", "C9", "C200", 50))
     lines.append(_auth("U4@DOM1", "C120", "C220", g.TRAIN_END))
     lines.append(_auth("U8@DOM1", "C130", "C230", g.TRAIN_SECOND_START))
-    for i in range(4):
+    for i in range(5):
         lines.append(_auth(f"VB{i}@DOM1", f"C{700 + i}", f"C{800 + i}", g.VAL_START + i))
         lines.append(_auth(f"VM{i}@DOM1", f"C{900 + i}", f"C{910 + i}", g.VAL_START + 10 + i))
         reds.append(f"{g.VAL_START + 10 + i},VM{i}@DOM1,C{900 + i},C{910 + i}")
@@ -222,6 +222,36 @@ def test_prep_and_audit_refuse_an_exposed_key(prep, audit, tmp_path):
     assert audit.audit_dir(out, repo)["ok"]
 
 
+def test_require_exposed_rejects_a_present_file_with_the_wrong_content(prep, tmp_path):
+    """A file that exists but does not match the pinned hash or count fails closed."""
+    repo = _isolated_repo(tmp_path)
+    text = (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    assert prep.require_exposed(repo, text)["n_keys"] == 1
+    path = repo / prep.EXPOSED_REL
+    path.write_text(("ff" * 32) + "\n", encoding="utf-8")
+    with pytest.raises(prep.PrepError) as caught:
+        prep.require_exposed(repo, text)
+    assert caught.value.code == "exclusion-hash"
+    message = str(caught.value)
+    assert "ff" * 32 not in message
+    assert prep.EXPOSED_REL not in message
+    assert "/" not in message
+    path.write_text(("ab" * 32) + "\n", encoding="utf-8")
+    rewritten = []
+    for line in text.splitlines():
+        if line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) > 4 and cells[4] == prep.EXPOSED_ID:
+                cells[6] = "2"
+                line = "| " + " | ".join(cells) + " |"
+        rewritten.append(line)
+    with pytest.raises(prep.PrepError) as caught:
+        prep.require_exposed(repo, "\n".join(rewritten) + "\n")
+    assert caught.value.code == "exclusion-hash"
+    assert "ab" * 32 not in str(caught.value)
+    assert "/" not in str(caught.value)
+
+
 def test_prepare_refuses_a_redteam_key_on_the_exposed_list(prep, tmp_path):
     repo = _isolated_repo(tmp_path)
     raw = "30,M0@DOM1,C500,C600"
@@ -266,7 +296,9 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert manifest["counts"]["heldout"] == len(held)
     assert prep._share_ok(train) and prep._share_ok(val)
     assert "benign" in manifest["shares"]["train"] and "injection" in manifest["shares"]["train"]
-    assert set(manifest["time_ranges"]) == {"burned", "test", "train", "val"}
+    assert set(manifest["time_ranges"]) == {"test", "train", "val"}
+    assert manifest["burned"] == {"start": g.BURNED_START}
+    assert "burned" not in manifest["time_ranges"]
     assert set(manifest["splits"]) == {"train", "val"}
     assert sum(row["gold"]["verdict"] == "malicious" for row in train) >= 1
     rows = train + val + held
@@ -303,6 +335,16 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert any("event keys" in item for item in overlap["errors"])
     report = audit.audit_dir(out, repo)
     assert report["ok"], report
+    shared = report["checks"]["leakage"]["shared_entities"]
+    assert set(shared) == {"events", "tuples", "users"}
+    assert all(isinstance(shared[key], int) for key in shared)
+    assert report["checks"]["val_counts"]["ok"] is True
+    assert report["checks"]["val_counts"]["positives"] >= prep.VAL_MIN_POSITIVES
+    assert report["checks"]["val_counts"]["n"] == len(val)
+    run = report["checks"]["run_size"]
+    assert run["ok"] is True
+    assert run["n"] <= run["cap"]
+    assert run["planned_n"] == min(prep.RUN_SIZE_CEILING, run["cap"])
     assert report["checks"]["leakage"]["do_not_train_checked"] is True
     assert report["checks"]["exclusions"]["present"] is True
     assert report["checks"]["shares"]["ok"] is True
@@ -964,17 +1006,64 @@ def test_do_not_train_text_in_train_rows_fails_after_reseal(prep, audit, tmp_pat
     plant(lambda row: row["alert"].update({"source": "auth", "rule": "copied", "fields": {"user": alert_phrase}}))
 
 
+def test_val_counts_have_no_row_floor_and_run_size_uses_the_cap(prep):
+    def labelled(verdict: str) -> dict:
+        return {"gold": {"verdict": verdict}}
+
+    four = [labelled("malicious")] * 4 + [labelled("benign")] * 4
+    _counts, findings = prep.val_count_findings(four)
+    assert "val-positives" in findings
+    five = [labelled("malicious")] * 5 + [labelled("benign")] * 5
+    counts, findings = prep.val_count_findings(five)
+    assert findings == []
+    assert counts["n"] == 10 and counts["positives"] == 5
+    empty_counts, empty_findings = prep.val_count_findings([])
+    assert empty_counts["n"] == 0
+    assert "val-empty" in empty_findings and "val-positives" in empty_findings
+    skewed = [labelled("malicious")] * 5 + [labelled("benign")] * 20
+    assert "val-band" in prep.val_count_findings(skewed)[1]
+    over = [labelled("malicious")] * 5 + [labelled("benign")] * 100
+    run_counts, run_findings = prep.run_size_finding(over)
+    assert run_findings == ["run-size"]
+    assert run_counts["n"] > run_counts["cap"]
+    legal_counts, legal_findings = prep.run_size_finding(five)
+    assert legal_findings == []
+    assert legal_counts["planned_n"] == min(prep.RUN_SIZE_CEILING, legal_counts["cap"])
+    assert "burned" not in prep.policy_ranges()
+    assert prep.burned_field() == {"start": prep.G.BURNED_START}
+
+
+def test_old_burned_pseudo_range_fails_the_manifest(prep, audit, tmp_path):
+    _work, out, manifest, repo = _fixture(tmp_path, prep)
+    g = prep.G
+    manifest["time_ranges"] = {**prep.policy_ranges(), "burned": [[g.BURNED_START, g.BURNED_START]]}
+    manifest.pop("burned", None)
+    (out / "train_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    report = audit.audit_dir(out, repo)
+    assert report["checks"]["manifest"]["ok"] is False
+    assert report["ok"] is False
+
+
 def test_missing_pinned_list_fails_inside_extra_lists(prep, tmp_path):
     """The 315-key registry row is not skipped when its file is absent."""
     repo = tmp_path / "repo"
     repo.mkdir()
     row_name = "eval/heldout/v3_test_redteam_keys.txt"
-    rule = prep.KeyRule("v3_test_redteam_keys.txt", row_name, "ab" * 32, 315, "lanl-cyber1-v1", row_name)
+    rule = prep.KeyRule(
+        "v3_test_redteam_keys.txt",
+        row_name,
+        "ab" * 32,
+        315,
+        "lanl-cyber1-v1",
+        row_name,
+        "lanl-cyber1-v3-heldout",
+    )
     pin = {"keys_relpath": row_name}
     with pytest.raises(prep.PrepError, match="exclusion") as caught:
         prep._extra_lists(repo, [rule], pin, set(), strict=True)
     assert caught.value.code == "exclusion"
-    assert str(caught.value) == f"exclusion: {row_name}"
+    assert str(caught.value) == "exclusion: lanl-cyber1-v3-heldout"
+    assert row_name not in str(caught.value)
     assert "ab" * 32 not in str(caught.value)
     present = repo / row_name
     present.parent.mkdir(parents=True)
@@ -988,6 +1077,7 @@ def test_line_10_list_is_retired_and_still_a_needle(prep):
     cells = [cell.strip() for cell in row.strip().strip("|").split("|")]
     assert cells[1] == "eval/heldout/v3_test_redteam_keys.txt"
     assert "(315)" in cells[2]
+    assert cells[4] == "lanl-cyber1-v3-heldout"
     assert cells[7] == ""
     assert cells[10] == "retired as held-out"
     assert "heldout/local/" not in row
@@ -999,6 +1089,7 @@ def test_line_10_list_is_retired_and_still_a_needle(prep):
     matched = [rule for rule in keys if rule.rel == cells[1]]
     assert len(matched) == 1
     assert matched[0].row == cells[1]
+    assert matched[0].row_id == "lanl-cyber1-v3-heldout"
 
 
 def test_retired_v3f_and_v3_rows_stay_key_needles(prep):
@@ -1036,13 +1127,32 @@ def test_directory_row_is_not_a_missing_key_and_check_mode_skips_it(prep, tmp_pa
     pin = {"keys_relpath": "eval/heldout/other.txt"}
     found = prep._extra_lists(repo, [directory, needle], pin, set(), strict=True)
     assert [item["path"] for item in found] == ["eval/heldout/present_keys.txt"]
-    missing = prep.KeyRule("gone.txt", "eval/heldout/gone.txt", "ab" * 32, 1, "lanl-cyber1-v1", "eval/heldout/gone.txt")
+    missing = prep.KeyRule(
+        "gone.txt", "eval/heldout/gone.txt", "ab" * 32, 1, "lanl-cyber1-v1", "eval/heldout/gone.txt", "gone-keys"
+    )
     assert prep._extra_lists(repo, [missing], pin, set(), strict=False) == []
     with pytest.raises(prep.PrepError, match="exclusion") as caught:
         prep._extra_lists(repo, [missing], pin, set(), strict=True)
     assert caught.value.code == "exclusion"
-    assert "eval/heldout/gone.txt" in str(caught.value)
+    assert str(caught.value) == "exclusion: gone-keys"
+    assert "eval/heldout/gone.txt" not in str(caught.value)
     assert "ab" * 32 not in str(caught.value)
+
+
+def test_missing_pinned_file_names_the_row_id(prep, tmp_path):
+    repo = _isolated_repo(tmp_path)
+    (repo / "eval" / "heldout" / "v3_test_redteam_keys.txt").unlink()
+    work = tmp_path / "work"
+    lanl = work / "lanl"
+    lanl.mkdir(parents=True)
+    auth, red = lanl / "auth.txt", lanl / "redteam.txt"
+    _write(auth, [_auth("U1@DOM1", "C100", "C200", 1), _auth("U1@DOM1", "C100", "C201", 2)])
+    _write(red, ["1,U1@DOM1,C100,C200"])
+    with pytest.raises(prep.PrepError) as caught:
+        prep.prepare(auth, red, work, baseline_lines=2, repo=repo)
+    assert str(caught.value) == "exclusion: lanl-cyber1-v3-heldout"
+    assert "v3_test_redteam_keys" not in str(caught.value)
+    assert "/" not in str(caught.value)
 
 
 def test_missing_registered_list_fails_prep_and_names_the_row(prep, tmp_path):
@@ -1051,7 +1161,8 @@ def test_missing_registered_list_fails_prep_and_names_the_row(prep, tmp_path):
     digest = "ab" * 32
     registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
     registry.write_text(
-        registry.read_text(encoding="utf-8") + f"| 2026-12-03 | {row_name} | lanl keys (1) | {digest} |\n",
+        registry.read_text(encoding="utf-8")
+        + f"| 2026-12-03 | {row_name} | lanl keys (1) | {digest} | absent-keys | lanl-cyber1-v1 | 1 |\n",
         encoding="utf-8",
     )
     work = tmp_path / "work"
@@ -1063,6 +1174,7 @@ def test_missing_registered_list_fails_prep_and_names_the_row(prep, tmp_path):
     with pytest.raises(prep.PrepError, match="exclusion") as caught:
         prep.prepare(auth, red, work, baseline_lines=2, repo=repo)
     assert caught.value.code == "exclusion"
-    assert row_name in str(caught.value)
+    assert "absent-keys" in str(caught.value)
+    assert row_name not in str(caught.value)
     assert digest not in str(caught.value)
     assert not (work / "v3" / "heldout.jsonl").exists()

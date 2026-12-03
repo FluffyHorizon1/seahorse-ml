@@ -1,10 +1,13 @@
 # finetune/v3
 
-`v3_guard.py` holds the Triton v3 leakage rules that a future `prep_v3.py` and `audit_leakage.py` both import, so CI can test them on CPU
-with no data, network or GPU:
+`v3_guard.py` holds the Triton v3 leakage rules that `prep_v3.py` and `audit_leakage.py` both import, so CI can test them
+with no data and no network:
 
-- the QA-agreed LANL cyber1 slice (test is t >= 1078024; host C22409 before that cut is dropped, not labelled test;
-  train t < 950400; val 1036800 <= t < 1070824; the gaps are buffers)
+- the D1' LANL cyber1 slice. Train is `[1, 424800)` and `[525600, 950400)`. Buffers are
+  `[424800, 432000)` and `[518400, 525600)`. The gap `[950400, 1036800)` stays a gap. Validation is
+  day 5, `[432000, 518400)`. The held-out block is `[1036800, 1078024)`, minus the previously exposed
+  300 and the dropped held-out host. `t >= 1078024` is burned. The v3f set is retired. It stays loaded
+  as do-not-train and is not a scoring gate. The held-out host constant is `HOLD_HOST` in `v3_guard.py`
 - the `lanl-cyber1-v1` key scheme
 - `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`).
   `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
@@ -46,15 +49,20 @@ Assumptions the owner should check against the real LANL files:
 - Baseline features use the first 15,000,000 physical auth lines (`--baseline-lines` overrides). Prep fails if the file is shorter.
 - Alert ids are `FTA` plus 15 hex characters of the lanl-cyber1-v1 key, so the id always contains a letter. The renderer default of 5 hex characters collides at this size. Fields, source, and rule come from `triton_lanl_auth_features_v1`.
 - Every row has `meta.source` `lanl-cyber1`, integer `meta.t`, and `licence` `CC0-1.0`.
-- Train is `t < 950400` and val is `1036800 <= t < 1070824`. Rows with `t >= 1078024` are written to `heldout.jsonl` for the audit and are not a training split. Host `C22409` below that cut is omitted. Both train and val must be non-empty.
+- Train is `[1, 424800)` and `[525600, 950400)`. Validation is day 5, `[432000, 518400)`. The held-out block is `[1036800, 1078024)` and is written to `heldout.jsonl` for the audit. `t >= 1078024` is burned and is not written there. The held-out host is omitted in every region. Benign features look forward 7200 seconds, so a benign row in the last 7200 seconds of the held-out block is burned while a malicious row at the same time stays in the block. Both train and val must be non-empty. Validation must keep at least 5 malicious rows after rendering and dedupe (about 21 are expected on day 5) and the 30–70% benign band. The validation row count is reported and has no floor.
 - The gitignored LANL key file named by the pin is required. Prep raises `exclusion` when it is missing and `exclusion-hash` when the sha256 or count does not match. The audit passes that list only through `load_exclusions` (`--exclusions`). It is never a hash-only held-out file. A hash-only held-out input is a hard failure. `do_not_train_checked: false` makes the audit fail.
 - The exposed v3f post-cut list is required as well. Its sorted-normalised hash and count come from `eval/heldout/pin.json`. A row whose key is in that list fails prep and the audit in every split, including held-out scoring. The v3f definition is retired. Old registry rows stay.
 - `--sample-target` caps train and val per class. Without it, every non-benign row is kept and benign rows are sampled only to the 30–70% band. Held-out rows are never sampled. The manifest records seen, kept and dropped. The audit fails when held-out kept is not seen.
 - A 2–15% slice is labelled suspicious, with the phrase in `alert.fields` and a next step that sends the alert to a human. The share is an exact match of those templates. They are not the public held-out injection phrases.
 - Event identity is on `meta` only. A train row whose alert body matches a held-out alert, or whose fields differ by one field that is not the event time, fails leakage and the guard.
 - Prep drops a train or val row whose alert body matches a held-out alert before it balances the benign share, and records `dropped_heldout_match`. The audit recomputes that match from the rows and fails if any remain. The same user, source and destination may occur again only when the alert body differs, and the audit reports how many such pairs it left in place. A copied alert and a one-field edit of a held-out alert still fail. The held-out host and a key-list hit still fail.
-- Held-out rows stay unsampled. Distance at most 1 is a hash lookup (the full field hash, and one hash per field with that field removed). Near-duplicate text uses band buckets; a bucket larger than a few dozen items is walked by a fixed neighbour set, not by every pair.
+- Held-out rows stay unsampled. Distance at most 1 is a hash lookup (the full field hash, and one hash per field with that field removed). Near-duplicate text uses band buckets; a bucket larger than 256 items is walked by a fixed neighbour set, not by every pair.
+- Run size is `N = min(1500, cap)`. `cap` is the maximum row count the 30–70% benign band allows for the kept train positives. The audit computes that cap from the kept counts and hard-fails when the train row count exceeds it. A pilot is about 1000 examples. Real kept counts come from the off-git re-prep and are not in this repository.
 - Injection templates are an exact match on `alert.fields`. They are not the public held-out phrases, and the audit fails if one of them appears in a path named by the DO_NOT_TRAIN registry.
+
+## Re-prep
+
+`prepare` fails closed unless both the 315-key list and the exposed 300-key list are supplied out of band. A missing list is reported by its registry row id. A sealed v3g list needs a registry needle row. The v3g pin hash and count arrive out of band. Until they replace the unsealed placeholder, the v3g loader stays fail-closed. The audit report is counts only: validation row count and positives, the compose cap, planned `N`, and shared-entity counts (users, tuples, events).
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 

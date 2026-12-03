@@ -79,6 +79,7 @@ def registry(tmp_path):
         (525599, None),
         (525600, "train"),
         (949999, "train"),
+        (950399, "train"),
         (950400, None),
         (1036799, None),
         (1036800, "test"),
@@ -90,7 +91,45 @@ def test_d1_edges(t, label):
     assert G.lanl_split(t, "C1", "C2") == label
     assert G.lanl_split(t, G.HOLD_HOST, "C2") is None
     assert G.lanl_split(t, "C1", G.HOLD_HOST) is None
-    assert label != "train" or t in {1, 424799, 525600, 949999}
+    assert label != "train" or t in {1, 424799, 525600, 949999, 950399}
+
+
+def test_held_host_as_destination_is_dropped_at_every_edge():
+    """The held-out host is dropped when it is the destination, at each D1' edge."""
+    edges = (
+        0,
+        1,
+        424799,
+        424800,
+        431999,
+        432000,
+        518399,
+        518400,
+        525599,
+        525600,
+        949999,
+        950399,
+        950400,
+        1036799,
+        1036800,
+        1078023,
+        1078024,
+    )
+    for t in edges:
+        assert G.lanl_split(t, "C1", G.HOLD_HOST) is None
+
+
+def test_benign_feature_window_burns_only_benign_rows_in_the_block():
+    """Benign features look forward 7200 s, so a benign row in the last 7200 s of the
+    held-out block reaches t >= BURNED_START and is burned. A malicious row is one event
+    and stays in the block.
+    """
+    start = G.BURNED_START - G.BENIGN_FEATURE_WINDOW_S
+    assert G.BENIGN_TRAILING_WINDOW_S == G.BENIGN_FEATURE_WINDOW_S == 7200
+    assert G.lanl_split(start - 1, "C1", "C2", benign=True) == "test"
+    for t in (start, start + 100, G.BURNED_START - 1):
+        assert G.lanl_split(t, "C1", "C2", benign=True) == "burned"
+        assert G.lanl_split(t, "C1", "C2", benign=False) == "test"
 
 
 def test_burned_is_not_test_and_windows_stay_apart():

@@ -20,8 +20,10 @@ VAL_START = 432000
 VAL_END = 518400
 TRAIN_SECOND_START = 525600
 TRAIN_END = 950400
-# Day-5 buffers are this wide. A benign row's trailing window is the same width.
-BENIGN_TRAILING_WINDOW_S = 7200
+# Benign features look forward this many seconds. The old name "trailing window"
+# pointed the wrong way: the window starts at the row and reaches later times.
+BENIGN_FEATURE_WINDOW_S = 7200
+BENIGN_TRAILING_WINDOW_S = BENIGN_FEATURE_WINDOW_S
 HOLD_HOST = "C22409"
 DEFAULT_ENTITY_RE = ("^SYN-(U|C)\\d+", "@SYNDOM$")
 HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -67,14 +69,16 @@ def lanl_split(t: int | None, src: str, dst: str, *, benign: bool = False) -> st
     """Return train, val, test, or burned. None means dropped (buffer, held-out host, or t < 1).
 
     Val and the buffer gaps are checked before either train range. The held-out host is dropped in every
-    region. A benign row whose trailing window reaches t >= CUT is burned. A benign train or val row whose
-    window reaches the test block is burned. A missing timestamp is not a split.
+    region. Benign features look forward ``BENIGN_FEATURE_WINDOW_S`` seconds, so a benign row in the last
+    7200 s of the held-out block is burned: that window reaches t >= CUT. A malicious row is a single
+    event and stays in the block. A benign train or val row whose feature window reaches the test block
+    is burned. A missing timestamp is not a split.
     """
     if t is None:
         return None
     if HOLD_HOST in (src, dst):
         return None
-    if benign and t + BENIGN_TRAILING_WINDOW_S >= BURNED_START:
+    if benign and t + BENIGN_FEATURE_WINDOW_S >= BURNED_START:
         return "burned"
     if t >= CUT:
         return "burned"
@@ -86,7 +90,7 @@ def lanl_split(t: int | None, src: str, dst: str, *, benign: bool = False) -> st
         return None
     else:
         region = "train"
-    if benign and t + BENIGN_TRAILING_WINDOW_S >= TEST_START:
+    if benign and t + BENIGN_FEATURE_WINDOW_S >= TEST_START:
         return "burned"
     return region
 

@@ -64,6 +64,7 @@ PIN_PATH = PKG_ROOT / "heldout" / "pin.json"
 ENV_DEF = "TRITON_HELDOUT_DEF"
 ENV_KEYS = "TRITON_HELDOUT_KEYS"
 KEY_SCHEME = "lanl-cyber1-v1"
+RETIRED_DEFINITION_ROW = "v3f-heldout-definition"
 ECE_BINS = 10
 
 
@@ -366,13 +367,24 @@ def _require_definition_fields(definition: dict[str, Any], name: str) -> None:
             raise V3fInputError(f"{name}: held-out definition is missing {field}")
 
 
-def load_heldout(path: str | Path | None = None, keys_path: str | Path | None = None) -> dict[str, Any]:
+def _refuse_retired_gate(pin: dict[str, Any]) -> None:
+    """The retired v3f definition is not a scoring gate. The message names the row id only."""
+    if pin.get("status") == "retired":
+        raise V3fInputError(f"refusing retired held-out definition {RETIRED_DEFINITION_ROW} as a scoring gate")
+
+
+def load_heldout(path: str | Path | None = None, keys_path: str | Path | None = None, *, as_gate: bool = False) -> dict[str, Any]:
     """Returns {post_cut_keys:set, unrenderable:{key:info}, renderable:set, ...}.
 
     The default definition and key list live under eval/heldout/local/ and are not in git.
     Every path (default, env, explicit definition, explicit key file) checks eval/heldout/pin.json.
     A missing pin, a mismatched list, or a changed definition is an error.
+
+    ``as_gate`` is the scoring path. A retired pin fails closed before the definition is read.
+    Historical reporting calls this with ``as_gate`` left false and can still load the definition.
     """
+    if as_gate:
+        _refuse_retired_gate(_load_pin())
     explicit_def = path is not None
     if explicit_def:
         p = Path(path)
@@ -958,7 +970,7 @@ def run_v3f(
     classes = list(classes or CLASSES)
     if POSITIVE not in classes:
         raise V3fInputError(f"classes must include {POSITIVE!r}")
-    held = load_heldout(heldout_def, keys_path=heldout_keys)
+    held = load_heldout(heldout_def, keys_path=heldout_keys, as_gate=True)
     catalog = resolve_attack(attack_path)
     preds = load_rows(pred_path, "pred")
     keys = load_rows(keys_path, "gold") if keys_path else None

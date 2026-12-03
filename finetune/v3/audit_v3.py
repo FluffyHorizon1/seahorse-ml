@@ -140,6 +140,9 @@ def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inpu
     problems = []
     if man.get("time_ranges") != prep.policy_ranges():
         problems.append("time-ranges")
+    # A missing field, or the old closed pair [start, start], does not match.
+    if man.get("burned") != prep.burned_field():
+        problems.append("burned")
     if man.get("licence") != prep.LICENCE or man.get("dataset") != prep.DATASET_ID:
         problems.append("licence")
     if man.get("input_format", {}).get("name") != prep.INPUT_FORMAT:
@@ -348,15 +351,27 @@ def audit_dir(out, repo=None) -> dict:
                     n_train_held += 1
                 elif ids <= train_ids:
                     n_train_train += 1
+            shared = (leak.get("stats") or {}).get("shared_entities") or {}
             report["checks"]["leakage"] = {
                 "do_not_train_checked": checked,
+                "excused_recurrence": excused,
                 "n_hard": len(blocking),
                 "n_template_near_dup_train_heldout": n_train_held,
                 "n_template_near_dup_train_train": n_train_train,
                 "n_warnings": len(leak["warnings"]),
-                "excused_recurrence": excused,
                 "ok": checked and not blocking,
+                "shared_entities": {
+                    "events": int(shared.get("events", 0)),
+                    "tuples": int(shared.get("tuples", 0)),
+                    "users": int(shared.get("users", 0)),
+                },
             }
+            val_counts, val_findings = prep.val_count_findings(val)
+            report["checks"]["val_counts"] = {**val_counts, "ok": not val_findings}
+            failures.extend(val_findings)
+            run_counts, run_findings = prep.run_size_finding(train)
+            report["checks"]["run_size"] = {**run_counts, "ok": not run_findings}
+            failures.extend(run_findings)
             failures.extend(blocking)
             shares = {
                 "train": prep._shares(train),

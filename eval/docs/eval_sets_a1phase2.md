@@ -1,6 +1,6 @@
 # A1 phase 2 eval sets (LANL v3) - build status
 
-Three eval sets, all honouring the held-out cut **t >= 1078024** and the training input format
+Three eval sets. D1' is now the live split: train `[1, 424800)` and `[525600, 950400)`; buffers `[424800, 432000)` and `[518400, 525600)`; validation day 5 `[432000, 518400)`; held-out block `[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host; burned `t >= 1078024`. The v3f set is retired, stays loaded as do-not-train, and is not a scoring gate. The notes below that still say `t >= 1078024` describe the retired v3f cut. The training input format
 `triton_lanl_auth_features_v1` (one auth event: user/src/dst + 4 baseline features, k=5 ATT&CK candidates, no window).
 
 ## 1. PRIMARY (headline): gold set ~150 malicious + ~150 benign
@@ -22,7 +22,7 @@ Three eval sets, all honouring the held-out cut **t >= 1078024** and the trainin
 - `heldout/v3_test_redteam_keys.txt` (315 keys = 300 at t>=cut + 15 pre-cut C22409) and
   `heldout/v3_heldout_definition.json` (cut, held-out host C22409, subsets).
 - Subsets: unseen_user (146), unseen_user_and_dst (88), unseen_source_host = C22409 (26).
-- Benign for this set also from t>=1078024. **Val boundaries + v3 train/val key lists pending from Tech Lead** to lock.
+- Benign for this retired v3f description was taken from `t >= 1078024`. D1' locks validation to day 5, `[432000, 518400)`, and burns `t >= 1078024`.
 - Overlap vs the v2 516-key superset is expected (228/315); it resolves under v3, which holds C22409 and t>=cut out.
 - v3f scoring uses the out-of-band definition in `heldout/local/` (never commit it or the key list): those 300 post-cut keys, 298 renderable,
   footnote `excluded 2 unrenderable (source join gap)`. `heldout/pin.json` stores only the key-list sha256 and the definition hashes. The 315-key list above stays gitignored. See `docs/v3f_scoring.md`.

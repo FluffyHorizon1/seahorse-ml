@@ -1,10 +1,8 @@
 # v3f scoring mode
 
-The v3f held-out definition is retired. The scorer below still loads the definition it is given and checks `heldout/pin.json`. The key list and the definition stay out of git. A later change retires this scoring use. This note does not define a replacement test window.
+The v3f held-out definition is retired. `v3f-score` refuses to load it as a gate and fails closed with a message that names the registry row `v3f-heldout-definition`. The definition stays loadable for historical reporting. The key list and the definition stay out of git. D1' is the live split and is not defined here.
 
-`python -m triton_eval v3f-score` scores **any predictions JSONL** against the v3f eval rows. It makes no model calls and
-no network calls (CPU, a few seconds for the real test split). Real v3f predictions are not in this repo yet; the GPU
-eval re-run is pending.
+`python -m triton_eval v3f-score` scores **any predictions JSONL** against eval rows when the pin is not the retired v3f definition. It makes no model calls and no network calls. Real v3f predictions are not in this repo. Run size for a later training run is `N = min(1500, cap)`, with a pilot of about 1000 examples. `cap` comes from the audit's kept train positives. Real kept counts come from the off-git re-prep and are not in this repository.
 
 ```bash
 python -m triton_eval v3f-score \
