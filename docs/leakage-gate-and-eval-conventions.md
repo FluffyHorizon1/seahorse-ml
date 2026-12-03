@@ -213,6 +213,10 @@ list live in the held-out definition file, not in this document. That file and
 the key list are supplied out of band and must never be committed. The
 repository pins only the sha256 of the sorted, normalised key list.
 
+That v3f definition is retired. The pin remains so the exposed list can be
+recognised by hash and count. Section 6 is the exclusion rule. This section
+does not define a replacement test window.
+
 ## 5. Licence registry
 
 The only licence register is `docs/audits/dataset_sources.json`.
@@ -286,6 +290,11 @@ Standing exclusions recorded in the register include:
   validation is a hard finding; held-out rows may contain them, because
   that namespace is the evaluation set
 - frozen held-out keys
+- the exposed v3f post-cut key list. Its hash and count are `keys_sha256` and
+  `n_keys` in `eval/heldout/pin.json`. The list file stays out of git. Prep
+  and the audit refuse a matching row in every split, including test and
+  held-out scoring. The v3f definition row stays in the register with status
+  retired. Old rows are retired, never deleted
 - the malware-analysis evaluation seed and its expected outputs
 
 **Synthgen is test-only and never enters training.**

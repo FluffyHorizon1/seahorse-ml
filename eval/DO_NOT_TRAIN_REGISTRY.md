@@ -3,13 +3,17 @@
 Any path, key or entity listed here must never appear in Triton training data (v3+). Tech Lead's prep hard-fails on these.
 Paths are relative to this repo, or `$TRITON_WORK` for the training workspace.
 
+Old rows are retired, never deleted. The v3f held-out definition stays in this table with status `retired`.
+The exposed post-cut list stays excluded from every split, including scoring. Its hash and count are the values in `eval/heldout/pin.json`. The list file is not in git.
+
 | Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-11-29 | eval/ (whole tree) | eval harness, gold, held-out sets | n/a |
 | 2026-11-29 | eval/synthgen/out/synth_keys.txt | synthgen v1.0.0 keys (150); entity regex ^SYN-(U\|C)\\d+ @SYNDOM | 8588fbd15dd61d57a1e0f3d13e0070355cd3cfabccd322cce09a56191c56cd75 |
 | 2026-11-29 | eval/heldout/v3_test_redteam_keys.txt | v3 held-out LANL keys (315); file stays gitignored, pin is eval/frozen/lanl-cyber1-v3.json | 875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52 |
-| 2026-12-02 | eval/heldout/local/ (key list; not in git) | v3f post-cut key list (300). Hash is the sorted, normalised list (`pin.json` `keys_sha256`), not a raw-file hash. Supply out of band; never commit | b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f |
-| 2026-12-02 | eval/heldout/local/ (definition; not in git) | v3f held-out definition. Hash is the raw file bytes, not `pin.json` `definition_sha256` (that one is canonical JSON). Supply out of band; never commit | 6f5a9e0da8902cb77e824771348bf5338c55e46b02f5e5f6a3d6900ccaeaae30 |
+| 2026-12-02 | eval/heldout/local/ (key list; not in git) | v3f post-cut key list (300). Hash is the sorted, normalised list (`pin.json` `keys_sha256`), not a raw-file hash. Supply out of band; never commit. Historical record; the enforceable row is v3f-post-cut-exposed | b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f | v3f-post-cut-keys-record | lanl-cyber1-v1 | 300 | | | | retired |
+| 2026-12-02 | eval/heldout/local/ (definition; not in git) | v3f held-out definition. Hash is the raw file bytes, not `pin.json` `definition_sha256` (that one is canonical JSON). Supply out of band; never commit. Retired as a held-out definition; this row stays | 6f5a9e0da8902cb77e824771348bf5338c55e46b02f5e5f6a3d6900ccaeaae30 | v3f-heldout-definition | definition | | | | | retired |
+| 2026-12-03 | eval/heldout/local/v3f_test_redteam_keys_post_cut.txt | exposed v3f post-cut key list (300), t >= 1078024. Hash is the sorted normalised list, the same value as pin.json keys_sha256. Supply out of band; never commit | b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f | v3f-post-cut-exposed | lanl-cyber1-v1 | 300 | train/val/test/heldout | prep | | exposed, retired as held-out |
 | 2026-11-30 | eval/frozen/public-v1/ | synthetic public held-out set, 120 alerts, group-wise test split, AI-drafted labels | manifest cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe |
 | 2026-11-30 | eval/frozen/public-v1/row_ids.txt | public-v1 row ids (120) | b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8 |
 | 2026-11-30 | eval/frozen/public-v1/body_sha256.txt | public-v1 alert body hashes (120) | d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc |

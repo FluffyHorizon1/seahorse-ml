@@ -246,7 +246,8 @@ def test_committed_pin_is_hash_only():
             token = ""
     if len(token) == 64:
         hexes.append(token)
-    assert set(hexes) == {pin["keys_sha256"], pin["definition_sha256"]}
+    assert set(hexes) == {pin["keys_sha256"], pin["definition_sha256"], pin["definition_file_sha256"]}
+    assert pin["status"] == "retired"
     assert not (ROOT / "heldout" / "v3f_test_redteam_keys_post_cut.txt").exists()
     assert not (ROOT / "heldout" / "v3f_heldout_definition.json").exists()
 
