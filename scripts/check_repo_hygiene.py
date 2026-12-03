@@ -32,6 +32,9 @@ DATA_DIRS = {"data", "datasets", "prepared", "runs", "checkpoints", "outputs", "
 # eval/frozen/ is the versioned public held-out set (still size-capped, registered DO_NOT_TRAIN).
 ALLOWED_PREFIXES = ("tests/fixtures/", "examples/", "src/triton_triage/data/", "eval/frozen/")
 ALLOWED_DATA_MAX = 256 * 1024  # small fixtures/examples only
+# eval/heldout may track only the ignore file, the README, and the key-list pin.
+HELDOUT_PREFIX = "eval/heldout/"
+HELDOUT_ALLOWED = {".gitignore", "README", "README.md", "pin", "pin.json"}
 
 
 def tracked(base: str | None) -> list[str]:
@@ -63,6 +66,10 @@ def problems(paths: list[str], size_of=blob_size) -> list[str]:
             bad.append(f"{p}: data files must not be committed (small fixtures only under tests/fixtures/ or examples/)")
         if any(part.lower() in DATA_DIRS for part in pp.parts[:-1]) and not p.startswith(ALLOWED_PREFIXES):
             bad.append(f"{p}: lives under a dataset/checkpoint directory")
+        if p.startswith(HELDOUT_PREFIX):
+            rel = p[len(HELDOUT_PREFIX) :]
+            if "/" in rel or rel not in HELDOUT_ALLOWED:
+                bad.append(f"{p}: held-out directory may only track .gitignore, README, and the pin")
     return bad
 
 

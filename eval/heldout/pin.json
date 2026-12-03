@@ -1,0 +1,6 @@
+{
+  "algorithm": "sha256",
+  "keys_sha256": "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f",
+  "n_keys": 300,
+  "normalisation": "UTF-8, strip each line, drop blank lines, lowercase, unique, sort, join with a newline, trailing newline"
+}

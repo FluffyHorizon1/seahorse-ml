@@ -25,6 +25,21 @@ def test_small_fixtures_allowed():
     assert any(b.startswith("eval/other/alerts.jsonl") for b in hyg.problems(list(blocked), size_of=blocked.get))
 
 
+def test_heldout_tracks_only_ignore_readme_and_pin():
+    sizes = {
+        "eval/heldout/.gitignore": 40,
+        "eval/heldout/README.md": 200,
+        "eval/heldout/pin.json": 180,
+        "eval/heldout/local/keys.txt": 80,
+        "eval/heldout/v3f_test_redteam_keys_post_cut.txt": 80,
+    }
+    bad = hyg.problems(list(sizes), size_of=sizes.get)
+    for allowed in ("eval/heldout/.gitignore", "eval/heldout/README.md", "eval/heldout/pin.json"):
+        assert not any(b.startswith(allowed) for b in bad), allowed
+    assert any(b.startswith("eval/heldout/local/keys.txt") for b in bad)
+    assert any("may only track" in b for b in bad if b.startswith("eval/heldout/v3f_test_redteam_keys_post_cut.txt"))
+
+
 def test_tracked_handles_unusual_filenames(tmp_path, monkeypatch):
     import subprocess
 

@@ -1,0 +1,5 @@
+# The held-out key list is supplied out of band. Never commit it.
+*
+!README.md
+!pin.json
+!.gitignore

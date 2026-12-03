@@ -4,3 +4,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /data/
+# Held-out key list. Supplied out of band. Never commit it.
+eval/heldout/local/

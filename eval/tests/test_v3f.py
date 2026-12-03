@@ -1,7 +1,5 @@
-"""v3f scoring mode. Synthetic data only (triton_eval.v3f_fixture); the real held-out definition is checked for shape."""
+"""v3f scoring mode. Synthetic data only (triton_eval.v3f_fixture). The real key list is not in git."""
 
-import gzip
-import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -70,15 +68,110 @@ def _lanl_red_ids(fx):
 # ---------------------------------------------------------------- held-out rule
 
 
-def test_real_definition_is_300_post_cut_with_2_unrenderable():
-    h = v3f.load_heldout()
-    assert len(h["post_cut_keys"]) == 300 and len(h["renderable"]) == 298 and len(h["unrenderable"]) == 2
-    assert h["footnote"] == "excluded 2 unrenderable (source join gap)"
-    lines = sorted(u["redteam_line"] for u in h["unrenderable"].values())
-    assert lines == ["1081727,U1289@DOM1,C17693,C17640", "1081813,U1289@DOM1,C17693,C17640"]
-    assert all(u["reason"] == "lanl_red_unmatched" for u in h["unrenderable"].values())
-    # the 298 are exactly QA's v3 test red-team key list shipped with the definition
-    assert not (h["renderable"] & set(h["unrenderable"]))
+def _fake_keys(n=4):
+    """Clearly fake ids. Not digests, and not drawn from the held-out list."""
+    return [f"fake-heldout-key-{i:04d}" for i in range(n)]
+
+
+def _write_fake_def(directory, keys, *, digest=None, unrenderable=None, name="heldout_def.json"):
+    listed = list(keys)
+    unr = unrenderable if unrenderable is not None else listed[:1]
+    body = {
+        "post_cut_keys_file": "keys.txt",
+        "post_cut_expected": len(listed),
+        "renderable_expected": len(listed) - len(unr),
+        "footnote": f"excluded {len(unr)} unrenderable (source join gap)",
+        "unrenderable": [{"key": k, "reason": "lanl_red_unmatched", "redteam_line": f"fake-line-{i}"} for i, k in enumerate(unr)],
+    }
+    if digest is not None:
+        body["keys_sha256"] = digest
+    directory.mkdir(parents=True, exist_ok=True)
+    # Unsorted, mixed case, blank lines: the loader must normalise before the pin check.
+    raw = ["", listed[0].upper(), "  " + listed[-1] + "  "]
+    raw.extend(listed[1:])
+    (directory / "keys.txt").write_text("\n".join(raw) + "\n", encoding="utf-8")
+    path = directory / name
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def test_fake_keys_load_and_optional_pin_must_match(tmp_path):
+    keys = _fake_keys()
+    digest = v3f.key_list_sha256(keys)
+    path = _write_fake_def(tmp_path, keys, digest=digest)
+    loaded = v3f.load_heldout(path)
+    assert loaded["post_cut_keys"] == set(keys)
+    assert loaded["renderable"] == set(keys[1:])
+    assert keys[0] in loaded["unrenderable"]
+    assert not (loaded["renderable"] & set(loaded["unrenderable"]))
+    bad_dir = tmp_path / "bad"
+    bad = _write_fake_def(bad_dir, keys, digest="0" * 64)
+    with pytest.raises(v3f.V3fInputError, match="pinned sha256"):
+        v3f.load_heldout(bad)
+
+
+def test_missing_key_list_fails_closed(tmp_path):
+    defn = tmp_path / "heldout_def.json"
+    defn.write_text(
+        json.dumps(
+            {
+                "post_cut_keys_file": "missing.txt",
+                "post_cut_expected": 1,
+                "renderable_expected": 1,
+                "unrenderable": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(v3f.V3fInputError, match="not found"):
+        v3f.load_heldout(defn)
+
+
+def test_default_heldout_missing_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(v3f, "DEFAULT_DEF", tmp_path / "v3f_heldout_definition.json")
+    monkeypatch.delenv(v3f.ENV_DEF, raising=False)
+    monkeypatch.delenv(v3f.ENV_KEYS, raising=False)
+    with pytest.raises(v3f.V3fInputError, match="out of band"):
+        v3f.load_heldout()
+
+
+def test_default_load_checks_repo_pin_and_env_dir(tmp_path, monkeypatch):
+    keys = _fake_keys(3)
+    local = tmp_path / "local"
+    _write_fake_def(local, keys, unrenderable=[])
+    pin_path = tmp_path / "pin.json"
+    pin_path.write_text(json.dumps({"keys_sha256": v3f.key_list_sha256(keys), "n_keys": 3}), encoding="utf-8")
+    monkeypatch.setattr(v3f, "DEFAULT_DEF", local / "heldout_def.json")
+    monkeypatch.setattr(v3f, "PIN_PATH", pin_path)
+    monkeypatch.delenv(v3f.ENV_DEF, raising=False)
+    monkeypatch.setenv(v3f.ENV_KEYS, str(local))
+    loaded = v3f.load_heldout()
+    assert loaded["post_cut_keys"] == set(keys)
+    pin_path.write_text(json.dumps({"keys_sha256": "ab" * 32, "n_keys": 3}), encoding="utf-8")
+    with pytest.raises(v3f.V3fInputError, match="pinned sha256"):
+        v3f.load_heldout()
+
+
+def test_committed_pin_is_hash_only():
+    pin_path = ROOT / "heldout" / "pin.json"
+    pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    assert pin["n_keys"] == 300
+    assert pin["keys_sha256"] == "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f"
+    assert "keys" not in pin
+    hexes = []
+    token = ""
+    for ch in pin_path.read_text(encoding="utf-8").lower():
+        if ch in "0123456789abcdef":
+            token += ch
+        else:
+            if len(token) == 64:
+                hexes.append(token)
+            token = ""
+    if len(token) == 64:
+        hexes.append(token)
+    assert hexes == [pin["keys_sha256"]]
+    assert not (ROOT / "heldout" / "v3f_test_redteam_keys_post_cut.txt").exists()
+    assert not (ROOT / "heldout" / "v3f_heldout_definition.json").exists()
 
 
 def test_oracle_passes_with_footnote_and_headline(fx):
@@ -577,24 +670,14 @@ def test_injection_split_is_scored(fx):
     assert "aux" in res["slices"]["injection=true"]
 
 
-def test_confirmed_key_scheme_samples_in_redteam_file():
-    gz = ROOT / "data/lanl/redteam.txt.gz"
-    if not gz.exists():
-        pytest.skip("redteam.txt.gz not present")
-    samples = {
-        "92781ab697e3c9a17af61ba66d8012433139be2895ea5ad07e8dff91c0df8e90": "1362624,U8840@DOM1,C17693,C370",
-        "244fc441947b5bfa7385a5d0b4b83f966f877aa7fc49f2e1282d96b317663b1f": "1082118,U1450@DOM1,C17693,C1268",
-    }
-    cnt = Counter()
-    found = {}
-    for line in gzip.open(gz, "rt"):
-        raw = line.rstrip("\n")
-        key = hashlib.sha256(f"lanl-cyber1|redteam|{raw}|{cnt[raw]}".encode()).hexdigest()
-        cnt[raw] += 1
-        if key in samples:
-            found[key] = raw
-    assert found == samples
-    cut = 1078024
-    assert all(int(v.split(",")[0]) >= cut for v in samples.values())
-    h = v3f.load_heldout()
-    assert set(samples) <= h["post_cut_keys"] and set(samples) <= h["renderable"]
+def test_cli_missing_keys_exits_2(tmp_path, capsys):
+    pred = tmp_path / "pred.jsonl"
+    pred.write_text(json.dumps({"id": "fake-row", "label": "benign"}) + "\n", encoding="utf-8")
+    defn = tmp_path / "heldout_def.json"
+    defn.write_text(
+        json.dumps({"post_cut_keys_file": "missing.txt", "post_cut_expected": 1, "renderable_expected": 1, "unrenderable": []}),
+        encoding="utf-8",
+    )
+    assert cli_main(["v3f-score", "--pred", str(pred), "--heldout-def", str(defn)]) == 2
+    err = capsys.readouterr().err
+    assert "INPUT ERROR" in err and "not found" in err and "fake-heldout-key" not in err
