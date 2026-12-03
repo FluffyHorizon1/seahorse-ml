@@ -12,6 +12,7 @@ and pass/fail.
 from __future__ import annotations
 
 import argparse
+import collections
 import importlib.util
 import json
 import re
@@ -195,6 +196,84 @@ def _sample_problems(blocks: dict) -> list[str]:
     return problems
 
 
+def _alert_fields(row: dict) -> dict:
+    alert = row.get("alert") if isinstance(row.get("alert"), dict) else {}
+    fields = alert.get("fields") if isinstance(alert.get("fields"), dict) else {}
+    return fields
+
+
+def _canon(fields: dict, skip: str | None = None) -> str:
+    body = {key: value for key, value in fields.items() if key != skip}
+    return G.H(json.dumps(body, sort_keys=True, default=str))
+
+
+def _held_index(held: list[dict]) -> tuple[dict, dict]:
+    """Exact body hash, plus one hash per field with that field removed."""
+    full: dict[str, dict] = {}
+    masked: dict[str, dict[str, dict]] = collections.defaultdict(dict)
+    for row in held:
+        fields = _alert_fields(row)
+        full.setdefault(_canon(fields), row)
+        for key in fields:
+            masked[key].setdefault(_canon(fields, key), row)
+    return full, masked
+
+
+def _held_match(row: dict, full: dict, masked: dict) -> dict | None:
+    fields = _alert_fields(row)
+    digest = _canon(fields)
+    if digest in full:
+        return full[digest]
+    for key in fields:
+        found = full.get(_canon(fields, key))
+        if found is not None:
+            return found
+        found = masked.get(key, {}).get(_canon(fields, key))
+        if found is not None:
+            return found
+    for table in masked.values():
+        found = table.get(digest)
+        if found is not None:
+            return found
+    return None
+
+
+def _benign_recurrence(left: dict, right: dict) -> bool:
+    """Same benign user, source and destination, as a different event.
+
+    The rendered alert often omits the timestamp, so a later logon can share the
+    alert body. That is not a copied row: the event keys and ``meta.t`` differ.
+    A copied key, or a one-field edit of the same event, still fails.
+    """
+    left_meta = left.get("meta") if isinstance(left.get("meta"), dict) else {}
+    right_meta = right.get("meta") if isinstance(right.get("meta"), dict) else {}
+    if left_meta.get("input_verdict") != "benign" or right_meta.get("input_verdict") != "benign":
+        return False
+    left_t, right_t = left_meta.get("t"), right_meta.get("t")
+    if isinstance(left_t, bool) or isinstance(right_t, bool) or not isinstance(left_t, int) or not isinstance(right_t, int):
+        return False
+    if left_t == right_t:
+        return False
+    left_key, right_key = left_meta.get("auth_key"), right_meta.get("auth_key")
+    if not isinstance(left_key, str) or not isinstance(right_key, str) or left_key == right_key:
+        return False
+    left_fields, right_fields = _alert_fields(left), _alert_fields(right)
+    for key in ("src_user", "src_computer", "dst_computer"):
+        if left_fields.get(key) != right_fields.get(key):
+            return False
+    changed = [key for key in set(left_fields) | set(right_fields) if left_fields.get(key) != right_fields.get(key)]
+    allowed = {"time"}
+    if left_meta.get("injection_template") or right_meta.get("injection_template"):
+        allowed.add("note")
+    return set(changed) <= allowed
+
+
+def _field_distance(left: dict, right: dict) -> int:
+    left_fields, right_fields = _alert_fields(left), _alert_fields(right)
+    keys = set(left_fields) | set(right_fields)
+    return sum(left_fields.get(key) != right_fields.get(key) for key in keys)
+
+
 def audit_dir(out, repo=None) -> dict:
     out = Path(out)
     repo = Path(repo) if repo else prep.repo_root()
@@ -232,26 +311,24 @@ def audit_dir(out, repo=None) -> dict:
             )
             by_id = {str(row.get("id")): row for row in labelled}
             held_ids = {str(row.get("id")) for row in held}
+            held_full, held_masked = _held_index(held)
 
-            def _field_distance(left: dict, right: dict) -> int:
-                left_fields = (left.get("alert") or {}).get("fields") or {}
-                right_fields = (right.get("alert") or {}).get("fields") or {}
-                keys = set(left_fields) | set(right_fields)
-                return sum(left_fields.get(key) != right_fields.get(key) for key in keys)
+            def _drop_template(item: str) -> bool:
+                match = re.match(r"(?:near-dup|content overlap) (\S+) ~ (\S+)", item)
+                if not match:
+                    return False
+                left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
+                if left is None or right is None:
+                    return False
+                if _benign_recurrence(left, right):
+                    return True
+                return item.startswith("near-dup ") and _field_distance(left, right) > 1
 
-            blocking = []
-            for item in leak["hard"]:
-                match = re.match(r"near-dup (\S+) ~ (\S+)", str(item))
-                if match:
-                    left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
-                    if left and right and _field_distance(left, right) > 1:
-                        continue
-                blocking.append(item)
+            blocking = [item for item in leak["hard"] if not _drop_template(str(item))]
             for left in train + val:
-                for right in held:
-                    if _field_distance(left, right) <= 1:
-                        blocking.append(f"field-near {left.get('id')} ~ {right.get('id')}")
-                        break
+                right = _held_match(left, held_full, held_masked)
+                if right is not None and not _benign_recurrence(left, right):
+                    blocking.append(f"field-near {left.get('id')} ~ {right.get('id')}")
             checked = bool(leak.get("do_not_train_checked")) and info["present"]
             if not checked:
                 blocking.append(_KEY_LIST_ABSENT)
@@ -285,6 +362,10 @@ def audit_dir(out, repo=None) -> dict:
             report["checks"]["shares"] = {"ok": shares_ok, "train": shares["train"], "val": shares["val"]}
             if not shares_ok:
                 failures.append("share outside 30-70% benign or 2-15% injection")
+            template_hits = prep.template_registry_hits(repo)
+            report["checks"]["injection_templates"] = {"n_paths": len(template_hits), "ok": not template_hits}
+            if template_hits:
+                failures.append("injection template overlaps DO_NOT_TRAIN")
             n_items, n_pairs = _near_pairs(train + val)
             report["checks"]["near_duplicate"] = {"n_items": n_items, "n_pairs": n_pairs, "ok": n_pairs == 0}
             report["checks"]["local_config"] = {"ok": _local_matches_pin(repo, local)}
@@ -298,9 +379,14 @@ def audit_dir(out, repo=None) -> dict:
                 guard_fails = list(G.hard_fail_checks(groups, lists, ent))
             except TypeError:
                 guard_fails = ["non-integer t"]
-            held_bodies = {prep.guard_body_hash(row["alert"]) for row in held}
-            if any(prep.guard_body_hash(row["alert"]) in held_bodies for row in train + val):
-                guard_fails.append("held-out alert body duplicated in train")
+            held_bodies: dict[str, list[dict]] = collections.defaultdict(list)
+            for row in held:
+                held_bodies[prep.guard_body_hash(row["alert"])].append(row)
+            for row in train + val:
+                copies = held_bodies.get(prep.guard_body_hash(row["alert"]), [])
+                if any(not _benign_recurrence(row, other) for other in copies):
+                    guard_fails.append("held-out alert body duplicated in train")
+                    break
             report["checks"]["v3_guard"] = {"n_failures": len(guard_fails), "ok": not guard_fails}
             failures.extend(guard_fails)
             bad_licence = sum(row.get("licence") != prep.LICENCE for row in labelled)
