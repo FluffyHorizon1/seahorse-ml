@@ -34,7 +34,8 @@ examples/eval_summary.example.json   generated from the mock run (the committed 
 examples/v3f_summary.example.json    synthetic v3f summary (schema 1.2.0); real v3f predictions are not in git
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
 docs/v3f_scoring.md                  v3f scorer: headline, metrics, exit codes, held-out rule
-heldout/v3f_heldout_definition.json  300 post-cut keys, 298 renderable; hashes and public line ids only
+heldout/README.md                    key list is supplied out of band and must never be committed
+heldout/pin.json                     sha256 of the key list and of the definition (neither file is in git)
 tests/                               pytest (synthetic fixtures; LANL redteam / v2 key tests skip when data is absent)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
@@ -57,8 +58,9 @@ Nothing in `frozen/public-v1/` is LANL data.
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.
-`.gitignore` ignores `data/`, `results/`, `heldout/*` (except the v3f definition files), `synthgen/out/`,
-`pilot/raw/`, `pilot/bundle/`, and `*.gz`.
+The held-out key list and its definition are supplied out of band (see `heldout/README.md`) and must never be
+committed. `.gitignore` ignores `data/`, `results/`, `heldout/*` (except `heldout/README.md`, `heldout/pin.json`,
+and `heldout/.gitignore`), `heldout/local/`, `synthgen/out/`, `pilot/raw/`, `pilot/bundle/`, and `*.gz`.
 
 `EXCLUDED_ARTIFACTS.json` records the source files that were left out, with sizes and SHA-256:
 `pilot/attack_index.json` (ATT&CK catalog dump) and `pilot/pilot_bundle.tgz` (LANL-derived pilot requests).

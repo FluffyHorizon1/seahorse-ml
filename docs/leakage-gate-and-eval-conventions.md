@@ -209,7 +209,9 @@ Held-out scoring uses QA's frozen definition: score only the renderable
 post-cut keys; fail if any renderable key has no prediction row, if a listed
 unrenderable key appears in the predictions or keys file, or if a renderable
 key's gold label is not malicious. The exact key counts and the unrenderable
-list live in the held-out definition file, not in this document.
+list live in the held-out definition file, not in this document. That file and
+the key list are supplied out of band and must never be committed. The
+repository pins only the sha256 of the sorted, normalised key list.
 
 ## 5. Licence registry
 

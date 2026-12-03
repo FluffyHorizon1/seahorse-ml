@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /data/
+# Held-out key list. Supplied out of band. Never commit it.
+eval/heldout/local/
+# Scoring output. Never commit or post it.
+eval_summary.json
 
 # v3 prep sidecars. Key and id lists stay in the work directory.
 *.event_keys.txt

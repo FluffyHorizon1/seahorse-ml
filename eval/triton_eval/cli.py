@@ -30,6 +30,7 @@ def _v3f(a) -> int:
             train_path=a.train,
             baseline_path=a.baseline_pred,
             heldout_def=a.heldout_def,
+            heldout_keys=a.heldout_keys,
             probe=a.probe,
             split=a.split or None,
             classes=[c for c in a.classes.split(",") if c],
@@ -96,7 +97,14 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--keys", help="eval rows JSONL used to infer missing source/record_type/gold/redteam_key")
     v.add_argument("--train", help="train rows JSONL (dummy baselines fitted per record type)")
     v.add_argument("--baseline-pred", help="baseline predictions JSONL; LANL red-team recall regression = FAIL")
-    v.add_argument("--heldout-def", help="held-out definition JSON (default: heldout/v3f_heldout_definition.json)")
+    v.add_argument(
+        "--heldout-def",
+        help="held-out definition JSON (default: eval/heldout/local/, or TRITON_HELDOUT_DEF). Do not commit it.",
+    )
+    v.add_argument(
+        "--heldout-keys",
+        help="held-out key list file or directory (default: eval/heldout/local/, or TRITON_HELDOUT_KEYS). Do not commit it.",
+    )
     v.add_argument("--probe", action="store_true", help="treat the predictions as a shortcut probe (lift <= 0.02)")
     v.add_argument("--split", default="test", help="split to score when rows carry one ('' = all rows)")
     v.add_argument("--classes", default="malicious,suspicious,benign")
