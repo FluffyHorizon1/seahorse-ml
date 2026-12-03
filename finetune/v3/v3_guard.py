@@ -212,8 +212,8 @@ class UF:
 
 # Small bands are compared in full, which is what the existing near-dup tests cover.
 # A band that holds a whole templated split is only walked by a fixed set of neighbours.
-_LSH_EXACT_BUCKET = 48
-_LSH_NEIGHBOR_STEPS = (1, 2, 3, 5, 8, 13, 21, 34)
+_LSH_EXACT_BUCKET = 256
+_LSH_NEIGHBOR_STEPS = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89)
 
 
 def _minhash_numpy(items, thr: float, perms: int, bands: int):

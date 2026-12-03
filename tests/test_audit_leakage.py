@@ -425,6 +425,16 @@ def test_sha256_event_keys_are_not_card_numbers(tmp_path):
     assert any("payment-card" in h for h in flagged["hard"])
 
 
+def test_digit_only_row_id_is_not_a_payment_card(tmp_path):
+    mod = load()
+    pan = "4111111111111111"
+    made = row("k", "benign", {"note": "ordinary authentication"})
+    made["id"] = pan
+    made["alert"]["id"] = pan
+    report = run(mod, {"train": [made], "heldout": [row("h", "benign", {"note": "other"})]}, write_excl(tmp_path))
+    assert not any("payment-card" in h for h in report["hard"])
+
+
 @pytest.mark.parametrize(
     ("split", "t", "ok_window"),
     [

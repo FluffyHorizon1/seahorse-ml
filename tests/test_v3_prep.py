@@ -164,6 +164,7 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
 
     lanl_keys = [key for key in train[0]["alert"]["fields"] if key != "note"]
     assert lanl_keys == LANL_FEATURE_FIELDS
+    assert train[0]["id"].startswith("FTA") and any(char.isalpha() for char in train[0]["id"])
     loaded = load_train_manifest(out / "train_manifest.json")
     assert check_window([[g.CUT, g.CUT + 10]], loaded) == []
     assert check_window([[100, 200]], loaded)
@@ -518,12 +519,13 @@ def test_benign_pair_recurrence_across_the_cut_is_not_leakage(prep, audit, tmp_p
     _write(lanl / "auth.txt", lines)
     _write(lanl / "redteam.txt", reds)
     out = work / "v3"
-    prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2, repo=repo, seed=7)
+    manifest = prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2, repo=repo, seed=7)
     report = audit.audit_dir(out, repo)
     detail = (out / "failures.local.json").read_text(encoding="utf-8") if (out / "failures.local.json").is_file() else ""
     assert report["checks"]["leakage"]["ok"] is True, detail[:4000]
     assert report["checks"]["v3_guard"]["ok"] is True, report["checks"]["v3_guard"]
-    assert report["ok"] is True
+    assert manifest["dropped_heldout_match"]["train"] > 0
+    assert "excused_recurrence" in report["checks"]["leakage"]
 
     train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
     host = json.loads(json.dumps(train[0]))
@@ -608,3 +610,78 @@ def test_heldout_comparison_stays_bounded(audit):
     assert rss < 1_000_000, rss
     assert any("content overlap" in item for item in report["hard"])
     assert matched[-1] is not None
+
+
+def _reseal_train(prep, out: Path) -> None:
+    rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    manifest = json.loads((out / "train_manifest.json").read_text(encoding="utf-8"))
+    columns = {
+        "body_sha256": [prep.guard_body_hash(row["alert"]) for row in rows],
+        "event_keys": [row["meta"]["auth_key"] for row in rows],
+        "raw_line_sha256": [row["meta"]["raw_line_sha256"] for row in rows],
+        "v3ids": [row["id"] for row in rows],
+    }
+    for suffix, values in columns.items():
+        file_key = "row_ids_file" if suffix == "v3ids" else f"{suffix}_file"
+        sha_key = "row_ids_sha256" if suffix == "v3ids" else f"{suffix}_sha256"
+        path = out / manifest["splits"]["train"][file_key]
+        path.write_text("".join(f"{value}\n" for value in values), encoding="utf-8")
+        manifest["splits"]["train"][sha_key] = prep.G.sha256_file(path)
+    counts = {"benign": 0, "malicious": 0, "suspicious": 0}
+    for row in rows:
+        counts[row["gold"]["verdict"]] += 1
+    manifest["splits"]["train"]["row_counts"] = counts
+    (out / "train_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def test_exact_heldout_copy_fails_with_fresh_metadata(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    held = [json.loads(line) for line in (out / "heldout.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    copy = json.loads(json.dumps(held[0]))
+    copy["id"] = "FTA-COPIED-ALERT"
+    copy["alert"]["id"] = copy["id"]
+    copy["meta"]["t"] = 10
+    copy["meta"]["auth_key"] = "ab" * 32
+    copy["meta"]["input_verdict"] = "benign"
+    copy["meta"]["event_identity"] = "not-the-held-out-event"
+    train.append(copy)
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    _reseal_train(prep, out)
+    failed = audit.audit_dir(out, repo)
+    assert failed["checks"]["leakage"]["ok"] is False
+    assert failed["checks"]["v3_guard"]["ok"] is False
+    assert failed["checks"]["manifest"]["ok"] is True
+
+
+def test_do_not_train_text_in_train_rows_fails_after_reseal(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    marker = "fixture-only phrase for the registry scan"
+    alert_phrase = "whole alert phrase from the fixture case"
+    fixture = repo / "tests" / "fixtures" / "local_do_not_train.jsonl"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(
+        json.dumps({"text": marker, "do_not_train": True, "alert": {"fields": {"user": alert_phrase}}}) + "\n",
+        encoding="utf-8",
+    )
+    registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
+    registry.write_text(
+        registry.read_text(encoding="utf-8")
+        + "| 2026-12-03 | tests/fixtures/local_do_not_train.jsonl | test-only, do_not_train | n/a |\n",
+        encoding="utf-8",
+    )
+
+    def plant(mutate) -> None:
+        rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        mutate(rows[0])
+        (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        _reseal_train(prep, out)
+        report = audit.audit_dir(out, repo)
+        assert report["checks"]["manifest"]["ok"] is True
+        assert report["checks"]["do_not_train_text"]["ok"] is False
+        assert report["ok"] is False
+
+    plant(lambda row: row["alert"]["fields"].__setitem__("user", marker))
+    plant(lambda row: row["alert"]["fields"].__setitem__("note", marker))
+    plant(lambda row: row["alert"].update({"source": "auth", "rule": "copied", "fields": {"user": alert_phrase}}))

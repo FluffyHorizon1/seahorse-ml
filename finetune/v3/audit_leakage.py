@@ -195,6 +195,9 @@ def _walk(obj, found: list[tuple[str, str]]) -> None:
             if isinstance(key, str) and key.lower() in SECRET_KEYS and isinstance(value, str):
                 if len(value) >= 8 and value.lower() not in PLACEHOLDERS and not value.startswith("<"):
                     found.append(("hard", "credential"))
+            if key == "id" and isinstance(value, str):
+                found.extend(item for item in _scan_text(value) if item[1] != "payment-card")
+                continue
             _walk(value, found)
     elif isinstance(obj, list):
         for value in obj:
