@@ -494,18 +494,31 @@ def _alert_strings(obj, found: list[str]) -> None:
             _alert_strings(value, found)
 
 
-def _case_strings(obj, found: list[str]) -> None:
+def _long_alert_strings(obj, found: list[str]) -> None:
+    """Long alert strings only. Single-word scaffolding is not a needle."""
+    if isinstance(obj, str):
+        if len(obj) >= 16:
+            found.append(obj)
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            _long_alert_strings(value, found)
+    elif isinstance(obj, list):
+        for value in obj:
+            _long_alert_strings(value, found)
+
+
+def _case_strings(obj, found: list[str], long_alert: list[str]) -> None:
     if isinstance(obj, dict):
         for key, value in obj.items():
             if key in {"text", "plaintext"} and isinstance(value, str):
                 found.append(value)
             elif key == "alert":
-                _alert_strings(value, found)
+                _long_alert_strings(value, long_alert)
             elif isinstance(value, (dict, list)):
-                _case_strings(value, found)
+                _case_strings(value, found, long_alert)
     elif isinstance(obj, list):
         for value in obj:
-            _case_strings(value, found)
+            _case_strings(value, found, long_alert)
 
 
 def _fixture_registry_text(text: str) -> str:
@@ -519,8 +532,8 @@ def _fixture_registry_text(text: str) -> str:
 def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str], list[str], list[str]]:
     """Long needles, short needles, and registry files that were not read.
 
-    Long needles are matched as substrings. Short ones match a whole field value or a whole token,
-    so a brief fixture phrase is not a hit inside ordinary text.
+    Long needles are matched as substrings. Short needles are the case text only, and they match
+    a whole field or that same phrase, not a bare word inside a field.
     """
     repo = Path(repo)
     body = text if text is not None else _registry_text(repo, None)
@@ -537,18 +550,19 @@ def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str]
         except OSError:
             skipped.append(path.relative_to(repo.resolve()).as_posix())
             continue
-        blobs: list[str] = []
+        case_text: list[str] = []
+        long_alert: list[str] = []
         try:
             if path.suffix.lower() == ".jsonl":
                 for line in raw.splitlines():
                     if line.strip():
-                        _case_strings(json.loads(line), blobs)
+                        _case_strings(json.loads(line), case_text, long_alert)
             else:
-                _case_strings(json.loads(raw), blobs)
+                _case_strings(json.loads(raw), case_text, long_alert)
         except json.JSONDecodeError:
             skipped.append(path.relative_to(repo.resolve()).as_posix())
             continue
-        for item in blobs:
+        for item in case_text:
             norm = _norm_text(item)
             if not norm:
                 continue
@@ -556,11 +570,22 @@ def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str]
                 long_needles.add(norm)
             else:
                 short_needles.add(norm)
+        for item in long_alert:
+            norm = _norm_text(item)
+            if len(norm) >= 16:
+                long_needles.add(norm)
     return sorted(long_needles), sorted(short_needles), skipped
 
 
+def _phrase_in(field_norm: str, needle: str) -> bool:
+    """Whole field, or the full phrase bounded by spaces. Not a bare word from a longer token."""
+    if field_norm == needle:
+        return True
+    return f" {needle} " in f" {field_norm} "
+
+
 def row_contains_forbidden(row: dict, long_needles: list[str], short_needles: list[str]) -> bool:
-    """True when fixture text is in the alert. Short texts must fill a field or a token."""
+    """True when fixture text is in the alert. Short case texts match a whole field or that phrase."""
     if long_needles and any(needle in row_haystack(row) for needle in long_needles):
         return True
     if not short_needles:
@@ -568,14 +593,11 @@ def row_contains_forbidden(row: dict, long_needles: list[str], short_needles: li
     alert = row.get("alert") if isinstance(row.get("alert"), dict) else {}
     texts: list[str] = []
     _alert_strings(alert, texts)
-    exact: set[str] = set()
     for text in texts:
         norm = _norm_text(text)
-        if not norm:
-            continue
-        exact.add(norm)
-        exact.update(part for part in norm.split(" ") if part)
-    return any(needle in exact for needle in short_needles)
+        if norm and any(_phrase_in(norm, needle) for needle in short_needles):
+            return True
+    return False
 
 
 def row_haystack(row: dict) -> str:
