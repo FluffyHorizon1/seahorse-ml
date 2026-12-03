@@ -97,7 +97,7 @@ def test_body_hash_matches_v3_guard():
 def test_lanl_pin_matches_guard_and_is_not_committed():
     man = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
     assert man["committed"] is False
-    # Retired v3f pin. These numbers stay on this file and are not the live D1' guard constants.
+    # Retired v3f pin. These numbers stay on this file and are not the merged D1' guard constants.
     assert man["time_cut_t"] == 1078024
     assert man["train_end"] == 950400
     assert man["val_start"] == 1036800

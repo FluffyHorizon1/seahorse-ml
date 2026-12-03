@@ -216,8 +216,9 @@ repository pins only the sha256 of the sorted, normalised key list.
 That v3f definition is retired. The scorer refuses to load it as a gate and
 names the registry row `v3f-heldout-definition`. It stays loadable for
 historical reporting. The pin remains so the exposed list can be recognised
-by hash and count. Section 6 is the exclusion rule. D1' is the live split:
-train `[1, 424800)` and `[525600, 950400)`; buffers `[424800, 432000)` and
+by hash and count. Section 6 is the exclusion rule. D1' as merged; adoption
+as the gate is pending the owner's own written sign-off. Train is
+`[1, 424800)` and `[525600, 950400)`; buffers `[424800, 432000)` and
 `[518400, 525600)`; validation day 5 `[432000, 518400)`; held-out block
 `[1036800, 1078024)` minus the previously exposed 300 and the dropped
 held-out host; burned `t >= 1078024`. The retired v3f set stays loaded as
@@ -324,7 +325,7 @@ and secret patterns are in `docs/audits/data-quality.md`.
 
 | Check | Threshold or rule | Severity |
 |---|---|---|
-| Time split on the time-stamped corpus | D1' train `[1, 424800)` and `[525600, 950400)`. Buffers `[424800, 432000)` and `[518400, 525600)`. Validation day 5 `[432000, 518400)`. Held-out block `[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host. Burned `t >= 1078024`. No train or validation row in a buffer, the gap, the held-out block, or the burned region. | Hard fail |
+| Time split on the time-stamped corpus | D1' as merged; adoption as the gate is pending the owner's own written sign-off. Train `[1, 424800)` and `[525600, 950400)`. Buffers `[424800, 432000)` and `[518400, 525600)`. Validation day 5 `[432000, 518400)`. Held-out block `[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host. Burned `t >= 1078024`. No train or validation row in a buffer, the gap, the held-out block, or the burned region. | Hard fail |
 | Designated held-out host | Absent from train and validation at every time. | Hard fail |
 | Identical alert bodies across splits | None between train and val/test (non-injection rows). | Fail or warn as implemented in the audit |
 | Command-line near-duplicates | Jaccard similarity of normalised bodies `>= 0.85`; bodies shorter than 30 characters ignored. | Hard fail if across the train/held-out cut |
@@ -341,16 +342,29 @@ Confidence must vary within each `(source, verdict)` group (more than three
 distinct values). Rendered login entities, before masking, must be disjoint
 from every test login entity, and no rendered login rows may appear in test.
 
-Finnian approved superseding that entity-disjointness rule for LANL on
-3 Dec 2026. For LANL the same-host false-positive rate is reported and is
-not a gate. This is a recorded decision. It is pending the owner's written
-gate-decision file, and it is not final policy beyond that record.
+Owner answer, relayed by Han on 3 Dec 2026: entity disjointness (section 7)
+is superseded for LANL v3g only; same-source-host benign FPR is reported,
+not a gate. Not waived for other datasets. It does not authorise retraining,
+a model swap, a serving change, a deploy, the history purge, or changes to
+old prepared builds.
 
-Run size is `N = min(1500, cap)`, where `cap` is the maximum row count the
-30–70% benign band allows for the kept train positives. The audit computes
-`cap` from those kept counts and hard-fails when the train row count exceeds
-it. A pilot is about 1000 examples. Real kept counts come from the off-git
-re-prep and are not in this repository.
+Recall on v3g partly measures memorisation of the shared source host and its
+users. One source host originates all held-out events; many held-out events
+share a user with train. The no-leakage claim covers keys, windows, the held
+host and near-duplicates, not entities.
+
+Run size is N = 2 x kept positives, as reported by the audit. `_compose`
+ties benign rows to the non-benign count (50:50), so the kept train size the
+audit reports is twice the kept positives. About 2 x 302 = 604 train rows,
+or 42 for 21 validation positives, is what that report would show for those
+kept counts, not a promise. The pilot is a pipeline and signal check, not a
+final model. A larger run needs more positive sources or a policy change
+(the 50:50 mix or the 30–70% band), which is the owner's decision. `cap` is
+an upper bound only: the most rows the 30–70% band allows for the kept
+positives. The audit still hard-fails when the train row count exceeds that
+cap. The finding guards hand-edited or foreign train files and cannot fire
+on a `_compose` build. Real kept counts come from the off-git re-prep and
+are not in this repository.
 
 ## 8. Gate-decision files
 

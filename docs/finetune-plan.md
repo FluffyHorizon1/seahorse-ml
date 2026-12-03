@@ -11,10 +11,16 @@ Publishing a model card still needs the owner's approval. This file is not that 
 
 A QLoRA adapter on the local base model. No adapter is in this repository. No serving model is named.
 
-The run size is `N = min(1500, cap)`. `cap` is the maximum row count the 30–70% benign band allows
-for the kept train positives, and the audit computes it from those kept counts. A pilot is about
-1000 examples. Real kept counts come from the off-git re-prep and are not in this repository.
-No learning rate, adapter rank, batch size, or sequence length is set in this plan.
+The run size is N = 2 x kept positives, as reported by the audit. `_compose` ties benign rows to
+the non-benign count (50:50), so the kept train size the audit reports is twice the kept positives.
+About 2 x 302 = 604 train rows, or 42 for 21 validation positives, is what that report would show
+for those kept counts, not a promise. The pilot is a pipeline and signal check, not a final model.
+A larger run needs more positive sources or a policy change (the 50:50 mix or the 30–70% band),
+which is the owner's decision. `cap` is an upper bound only: the most rows the 30–70% band allows.
+The audit still hard-fails when train rows exceed that cap. That finding guards hand-edited or
+foreign train files and cannot fire on a `_compose` build. Real kept counts come from the off-git
+re-prep and are not in this repository. No learning rate, adapter rank, batch size, or sequence
+length is set in this plan.
 
 ## Data
 
@@ -28,8 +34,11 @@ destination) plus the four baseline features. This plan does not define a new la
 preparation step in #23. The leakage guard already expects a row shaped as `id`, `alert`, `gold`, and
 `meta` (`finetune/v3/v3_guard.py`).
 
-The split is D1', the one in `lanl_split` (merged). The v3f windows are retired. The v3f set stays
-loaded as do-not-train and is not a scoring gate.
+The split is D1' as merged; adoption as the gate is pending the owner's own written sign-off. It is
+the one in `lanl_split`. The v3f windows are retired. The v3f set stays loaded as do-not-train and
+is not a scoring gate. Recall on v3g partly measures memorisation of the shared source host and its
+users. One source host originates all held-out events; many held-out events share a user with train.
+The no-leakage claim covers keys, windows, the held host and near-duplicates, not entities.
 
 | Region | Window | Role |
 | --- | --- | --- |
@@ -49,7 +58,8 @@ Validation must be non-empty and must keep at least 5 malicious rows after rende
 (about 21 are expected on day 5). Its benign share stays inside 30–70%. The validation row count is
 reported and has no floor.
 
-`N = min(1500, cap)` counts train-split examples only. Validation examples are not part of that run.
+N = 2 x kept positives, as reported by the audit, counts train-split examples only. Validation
+examples are not part of that run.
 
 Every training example carries a `source` field and a `licence` field (#15, #23). Which corpora may be
 used is `docs/audits/dataset_sources.json`. LANL-derived rows are allowed there. A research-only or
@@ -96,9 +106,10 @@ not call a live model (#3).
 
 ### G0 — frozen baseline and gold set
 
-The #3 prompt baseline can be reproduced from the harness on the LANL v3 test split. The #4 gold set is
-frozen: at least 100 alerts, group-wise rather than row-wise, with a checksum manifest, and never used
-as training data. It includes the injection case. Triton QA accepts the freeze. Later comparison uses
+The #3 prompt baseline can be reproduced from the harness on the exposed set. That baseline is not
+a gate. The #4 gold set is frozen: at least 100 alerts, group-wise rather than row-wise, with a checksum
+manifest, and never used as training data. It includes the injection case. Triton QA accepts the freeze.
+Later comparison uses
 this freeze and no later edit of it.
 
 ### G1 — licence register
@@ -118,7 +129,7 @@ passes:
 
 - Benign share is 30–70%.
 - Validation is non-empty, has at least 5 malicious rows after rendering and dedupe, and stays inside that benign band. The validation row count is reported and has no floor.
-- The train row count does not exceed the compose cap. Planned run size is `N = min(1500, cap)`. A pilot is about 1000 examples. Real kept counts come from the off-git re-prep.
+- The train row count does not exceed the compose cap. That cap is an upper bound only and guards hand-edited or foreign train files. It cannot fire on a `_compose` build. Planned run size is N = 2 x kept positives, as reported by the audit. The pilot is a pipeline and signal check, not a final model. A larger run needs more positive sources or a policy change (the 50:50 mix or the 30–70% band), which is the owner's decision.
 - Injection share is 2–15%.
 - Inter-annotator kappa is at least 0.70 on a sample of max(100 rows, 5%).
 - Any `DO_NOT_TRAIN` hit, or any held-out leakage hit, is an automatic fail.
@@ -137,9 +148,9 @@ memory probe. The probe does not train and does not emit an adapter. The note do
 The run does not start until G0, G1, and G2 are accepted and the owner approves this run, not training
 in general. The private run request records the base model identifier, the example count, the number of
 epochs, and the data time window. This public plan does not name that model. The run size is
-`N = min(1500, cap)` train-split examples, for one epoch, on the D1' train windows, with the buffers,
-the gap, burned rows, and `HOLD_HOST` excluded. A pilot is about 1000 examples. Paid cloud compute
-needs the same approval. After the run, the
+N = 2 x kept positives, as reported by the audit, for one epoch, on the D1' train windows, with the
+buffers, the gap, burned rows, and `HOLD_HOST` excluded. The pilot is a pipeline and signal check,
+not a final model. Paid cloud compute needs the same approval. After the run, the
 ship gate above is scored against the G0 freeze. If that gate fails, the adapter is not promoted and
 `v0` stays the default.
 

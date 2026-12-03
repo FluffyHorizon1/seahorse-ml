@@ -30,6 +30,7 @@ from pathlib import Path
 DATASET_ID = "lanl-cyber1"
 LICENCE = "CC0-1.0"
 PIN_REL = "eval/frozen/lanl-cyber1-v3.json"
+PIN_ROW_ID = "lanl-cyber1-v3-heldout"
 HELDOUT_PIN_REL = "eval/heldout/pin.json"
 EXPOSED_ID = "v3f-post-cut-exposed"
 DEFINITION_ID = "v3f-heldout-definition"
@@ -419,7 +420,7 @@ def lanl_list_entry(pin: dict) -> dict:
     return {
         "kind": "lanl-cyber1-v1",
         "n_keys": pin["n_keys"],
-        "name": "lanl-cyber1-v3-heldout",
+        "name": PIN_ROW_ID,
         "path": str(pin["keys_relpath"]).replace("\\", "/"),
         "scope": ["train", "val"],
         "sha256": pin["keys_sha256"],
@@ -641,7 +642,8 @@ def burned_field() -> dict[str, int]:
 
 # At least this many malicious val rows after render and dedupe. There is no val row-count floor.
 VAL_MIN_POSITIVES = 5
-# Planned run size is min(this, the compose cap). A pilot is about 1000 examples.
+# Upper bound only. Not the planned run, and not applied to planned_n.
+# Planned N is 2 x kept positives, as reported by the audit.
 RUN_SIZE_CEILING = 1500
 
 
@@ -650,11 +652,12 @@ def _positives(rows: list[dict]) -> int:
 
 
 def compose_cap(n_positives: int) -> int:
-    """Maximum rows the 30–70% benign band allows for this many kept non-benign rows.
+    """Upper bound only: most rows the 30–70% band allows for this many kept positives.
 
-    This is the same upper bound ``_compose`` uses when enough benign rows are available.
-    The kept positive count comes from the audited rows. Real kept counts from a re-prep
-    are not in this repository.
+    Not the planned run. Planned N is 2 x kept positives, as reported by the audit.
+    The hard finding when a train file has more rows than this cap guards hand-edited
+    or foreign files. A ``_compose`` build ties benign rows to the non-benign count,
+    so it cannot reach the cap.
     """
     if n_positives < 1:
         return 0
@@ -662,9 +665,13 @@ def compose_cap(n_positives: int) -> int:
     return high + n_positives
 
 
-def planned_run_size(cap: int) -> int:
-    """N = min(ceiling, cap). The ceiling is not a planned example count by itself."""
-    return min(RUN_SIZE_CEILING, max(0, cap))
+def planned_run_size(n_positives: int) -> int:
+    """N = 2 x kept positives, as reported by the audit.
+
+    The compose cap and ``RUN_SIZE_CEILING`` are upper bounds only. Neither is
+    applied here. The pilot is a pipeline and signal check, not a final model.
+    """
+    return 2 * max(0, n_positives)
 
 
 def val_count_findings(rows: list[dict]) -> tuple[dict[str, int], list[str]]:
@@ -688,11 +695,15 @@ def val_count_findings(rows: list[dict]) -> tuple[dict[str, int], list[str]]:
 
 
 def run_size_finding(rows: list[dict]) -> tuple[dict[str, int], list[str]]:
-    """Cap from kept train positives. Hard when the train row count exceeds that cap."""
+    """Report N = 2 x kept positives. ``cap`` in the counts is an upper bound only.
+
+    Hard when the train row count exceeds that cap. The finding guards hand-edited
+    or foreign train files. A ``_compose`` build cannot fire it.
+    """
     positives = _positives(rows)
     cap = compose_cap(positives)
     n = len(rows)
-    counts = {"cap": cap, "n": n, "planned_n": planned_run_size(cap), "positives": positives}
+    counts = {"cap": cap, "n": n, "planned_n": planned_run_size(positives), "positives": positives}
     return counts, ["run-size"] if n > cap else []
 
 
@@ -1070,12 +1081,19 @@ class _SplitSample:
 
 
 def _pin_row_id(rules: list[KeyRule], pin: dict) -> str:
-    """Registry row id for the pinned key list. The message does not include a path."""
+    """Registry row id for the pinned key list. The message does not include a path.
+
+    A path match wins. If the pin path does not match a row, the fallback is the
+    real row id recorded on the registry rule, not a stand-in name.
+    """
     rel = str(pin["keys_relpath"]).replace("\\", "/").strip("/")
     for rule in rules:
         if rule.rel.replace("\\", "/").strip("/") == rel and rule.row_id:
             return rule.row_id
-    return "lanl-cyber1-v3-heldout"
+    for rule in rules:
+        if rule.row_id == PIN_ROW_ID:
+            return rule.row_id
+    return PIN_ROW_ID
 
 
 def _folder_row(rule: KeyRule) -> bool:
@@ -1211,7 +1229,7 @@ def prepare(
             if pentest_cfg.is_file():
                 pentest_cfg.unlink()
         lists.extend(extra)
-    present_extra = [item for item in local_lists if item["name"] != "lanl-cyber1-v3-heldout"]
+    present_extra = [item for item in local_lists if item["name"] != PIN_ROW_ID]
     if present_extra:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
             json.dump({"entity_regex": list(G.DEFAULT_ENTITY_RE), "lists": present_extra}, handle)

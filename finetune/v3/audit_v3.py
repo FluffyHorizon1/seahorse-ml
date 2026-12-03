@@ -140,7 +140,8 @@ def _manifest_problems(man: dict, out: Path, groups: dict[str, list[dict]], inpu
     problems = []
     if man.get("time_ranges") != prep.policy_ranges():
         problems.append("time-ranges")
-    # A missing field, or the old closed pair [start, start], does not match.
+    # Isolated from time_ranges. A missing field, or any start other than the burned
+    # boundary, is a finding even when the train, val, and test ranges match.
     if man.get("burned") != prep.burned_field():
         problems.append("burned")
     if man.get("licence") != prep.LICENCE or man.get("dataset") != prep.DATASET_ID:

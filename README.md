@@ -119,11 +119,15 @@ ruff check . && ruff format --check . && pytest
 and capture day, with a sha256 manifest. The labels are AI-drafted by `bc-df8e05b0` and pending human/QA
 review. `finetune/v3/exclusions.public.json` makes the v3 leakage guard reject those row ids and alert-body
 hashes in train and val. The labelling rules are in `eval/docs/public_heldout_labelling.md`. LANL events are
-not in this set. D1' is the live LANL split: train `[1, 424800)` and `[525600, 950400)`; buffers
-`[424800, 432000)` and `[518400, 525600)`; validation day 5 `[432000, 518400)`; held-out block
-`[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host; burned
+not in this set. D1' as merged; adoption as the gate is pending the owner's own written sign-off.
+Train is `[1, 424800)` and `[525600, 950400)`; buffers are `[424800, 432000)` and
+`[518400, 525600)`; validation is day 5, `[432000, 518400)`; the held-out block is
+`[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host; burned is
 `t >= 1078024`. The v3f set is retired, stays loaded as do-not-train, and is not a scoring gate.
-The historical v3 pin is `eval/frozen/lanl-cyber1-v3.json`.
+The historical v3 pin is `eval/frozen/lanl-cyber1-v3.json`. Recall on v3g partly measures
+memorisation of the shared source host and its users. One source host originates all held-out
+events; many held-out events share a user with train. The no-leakage claim covers keys, windows,
+the held host and near-duplicates, not entities.
 
 The harness itself is documented in `eval/README.md`.
 

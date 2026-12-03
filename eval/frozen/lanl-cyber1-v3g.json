@@ -10,7 +10,7 @@
   "keys_status": "fail-closed-placeholder",
   "n_keys": null,
   "note": "Hash and count are not in this tree. They arrive out of band. Do not commit the key list. This file is not a sealed pin until keys_sha256 and n_keys are real.",
-  "policy": "Test is TEST_START <= t < burned_start. t >= burned_start is burned and is never train, val, or test. A benign row whose trailing feature window reaches the burned region is burned. The held-out host constant is dropped in every region. Train is two ranges. Day 5 is validation. The gaps on either side of day 5, and the gap before the test block, are buffers.",
+  "policy": "Test is TEST_START <= t < burned_start. t >= burned_start is burned and is never train, val, or test. A benign row whose forward feature window reaches the burned region is burned. The held-out host constant is dropped in every region. Train is two ranges. Day 5 is validation. The gaps on either side of day 5, and the gap before the test block, are buffers.",
   "schema": "triton-heldout-manifest/v1",
   "set_id": "lanl-cyber1-v3g",
   "split_unit": "time-and-host",
