@@ -256,7 +256,7 @@ def test_triage_decoy_with_legacy_id_and_null_fields():
         "next_steps": [],
     }
     alert = {"id": "42", "source": "decoy", "rule": None, "fields": "NULL"}
-    result = triage(alert, LocalModelClient(ModelConfig(), opener=_fake(reply, seen)), IDX)
+    result = triage(alert, LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=_fake(reply, seen)), IDX)
     assert result.ok and result.needs_human
     assert result.result["verdict"] == "malicious"
     assert result.result["severity"] == "medium"
@@ -268,5 +268,5 @@ def test_triage_decoy_with_legacy_id_and_null_fields():
 
 
 def test_unreadable_alert_is_not_benign():
-    result = triage([], LocalModelClient(ModelConfig(), opener=lambda *a, **k: None))
+    result = triage([], LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=lambda *a, **k: None))
     assert result.ok is False and result.needs_human is True and result.result is None

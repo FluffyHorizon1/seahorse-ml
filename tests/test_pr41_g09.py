@@ -139,5 +139,5 @@ def test_deep_alert_does_not_crash_triage():
         body = {"message": {"role": "assistant", "content": json.dumps(reply)}, "eval_count": 1}
         return _Resp(json.dumps(body).encode())
 
-    result = triage(alert, LocalModelClient(ModelConfig(), opener=opener), IDX)
+    result = triage(alert, LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=opener), IDX)
     assert result.needs_human is True

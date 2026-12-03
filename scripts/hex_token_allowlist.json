@@ -103,6 +103,7 @@
     "875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52",
     "b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8",
     "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f",
+    "c090f9c86b968fc93cf618c6afdf1c13387d5e8c100e07df1fc930d9f3b52832",
     "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
     "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc",
     "ec0896da805176e1b784372d33497839b55637662a1317b2f316d6a2c7a1221b"
@@ -431,6 +432,12 @@
   ],
   "tests/test_frozen_heldout.py": [
     "6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532",
+    "875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52"
+  ],
+  "tests/test_pentest_benchmark_exclusion.py": [
+    "c090f9c86b968fc93cf618c6afdf1c13387d5e8c100e07df1fc930d9f3b52832"
+  ],
+  "tests/test_v3_prep.py": [
     "875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52"
   ]
 }

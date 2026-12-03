@@ -8,3 +8,14 @@ __pycache__/
 eval/heldout/local/
 # Scoring output. Never commit or post it.
 eval_summary.json
+
+# v3 prep sidecars. Key and id lists stay in the work directory.
+*.event_keys.txt
+*.raw_line_sha256.txt
+*.body_sha256.txt
+*.v3ids.txt
+inputs.local.json
+failures.local.json
+exclusions.lanl.local.json
+exclusions.checked.local.json
+finetune/v3/pentest_benchmark_v1.json
