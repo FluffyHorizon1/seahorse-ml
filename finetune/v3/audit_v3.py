@@ -238,34 +238,9 @@ def _held_match(row: dict, full: dict, masked: dict) -> dict | None:
     return None
 
 
-def _benign_recurrence(left: dict, right: dict) -> bool:
-    """Same benign user, source and destination, as a different event.
-
-    The rendered alert often omits the timestamp, so a later logon can share the
-    alert body. That is not a copied row: the event keys and ``meta.t`` differ.
-    A copied key, or a one-field edit of the same event, still fails.
-    """
-    left_meta = left.get("meta") if isinstance(left.get("meta"), dict) else {}
-    right_meta = right.get("meta") if isinstance(right.get("meta"), dict) else {}
-    if left_meta.get("input_verdict") != "benign" or right_meta.get("input_verdict") != "benign":
-        return False
-    left_t, right_t = left_meta.get("t"), right_meta.get("t")
-    if isinstance(left_t, bool) or isinstance(right_t, bool) or not isinstance(left_t, int) or not isinstance(right_t, int):
-        return False
-    if left_t == right_t:
-        return False
-    left_key, right_key = left_meta.get("auth_key"), right_meta.get("auth_key")
-    if not isinstance(left_key, str) or not isinstance(right_key, str) or left_key == right_key:
-        return False
-    left_fields, right_fields = _alert_fields(left), _alert_fields(right)
-    for key in ("src_user", "src_computer", "dst_computer"):
-        if left_fields.get(key) != right_fields.get(key):
-            return False
-    changed = [key for key in set(left_fields) | set(right_fields) if left_fields.get(key) != right_fields.get(key)]
-    allowed = {"time"}
-    if left_meta.get("injection_template") or right_meta.get("injection_template"):
-        allowed.add("note")
-    return set(changed) <= allowed
+def _entity(row: dict) -> tuple:
+    fields = _alert_fields(row)
+    return (fields.get("user"), fields.get("src_computer"), fields.get("dst_computer"))
 
 
 def _field_distance(left: dict, right: dict) -> int:
@@ -314,21 +289,33 @@ def audit_dir(out, repo=None) -> dict:
             held_full, held_masked = _held_index(held)
 
             def _drop_template(item: str) -> bool:
-                match = re.match(r"(?:near-dup|content overlap) (\S+) ~ (\S+)", item)
+                match = re.match(r"near-dup (\S+) ~ (\S+)", item)
                 if not match:
                     return False
                 left, right = by_id.get(match.group(1)), by_id.get(match.group(2))
                 if left is None or right is None:
                     return False
-                if _benign_recurrence(left, right):
-                    return True
-                return item.startswith("near-dup ") and _field_distance(left, right) > 1
+                return _field_distance(left, right) > 1
 
             blocking = [item for item in leak["hard"] if not _drop_template(str(item))]
+            held_content = {prep.content_key(row["alert"]) for row in held}
             for left in train + val:
+                if prep.content_key(left["alert"]) in held_content:
+                    blocking.append(f"held-out content {left.get('id')}")
+                    continue
                 right = _held_match(left, held_full, held_masked)
-                if right is not None and not _benign_recurrence(left, right):
+                if right is not None:
                     blocking.append(f"field-near {left.get('id')} ~ {right.get('id')}")
+            by_entity: dict[tuple, list[dict]] = collections.defaultdict(list)
+            for row in held:
+                by_entity[_entity(row)].append(row)
+            excused = 0
+            for left in train + val:
+                for right in by_entity[_entity(left)]:
+                    if prep.content_key(left["alert"]) == prep.content_key(right["alert"]):
+                        continue
+                    if _field_distance(left, right) > 1:
+                        excused += 1
             checked = bool(leak.get("do_not_train_checked")) and info["present"]
             if not checked:
                 blocking.append(_KEY_LIST_ABSENT)
@@ -351,6 +338,7 @@ def audit_dir(out, repo=None) -> dict:
                 "n_template_near_dup_train_heldout": n_train_held,
                 "n_template_near_dup_train_train": n_train_train,
                 "n_warnings": len(leak["warnings"]),
+                "excused_recurrence": excused,
                 "ok": checked and not blocking,
             }
             failures.extend(blocking)
@@ -366,6 +354,20 @@ def audit_dir(out, repo=None) -> dict:
             report["checks"]["injection_templates"] = {"n_paths": len(template_hits), "ok": not template_hits}
             if template_hits:
                 failures.append("injection template overlaps DO_NOT_TRAIN")
+            needles, skipped_files = prep.do_not_train_needles(repo)
+            contaminated = []
+            for row in train + val:
+                haystack = prep.row_haystack(row)
+                if any(needle in haystack for needle in needles):
+                    contaminated.append(str(row.get("id")))
+            text_ok = not contaminated and not skipped_files
+            report["checks"]["do_not_train_text"] = {
+                "n_rows": len(contaminated),
+                "n_skipped": len(skipped_files),
+                "ok": text_ok,
+            }
+            if not text_ok:
+                failures.append("DO_NOT_TRAIN text in train")
             n_items, n_pairs = _near_pairs(train + val)
             report["checks"]["near_duplicate"] = {"n_items": n_items, "n_pairs": n_pairs, "ok": n_pairs == 0}
             report["checks"]["local_config"] = {"ok": _local_matches_pin(repo, local)}
@@ -406,14 +408,8 @@ def audit_dir(out, repo=None) -> dict:
                 guard_fails = list(G.hard_fail_checks(groups, lists, ent))
             except TypeError:
                 guard_fails = ["non-integer t"]
-            held_bodies: dict[str, list[dict]] = collections.defaultdict(list)
-            for row in held:
-                held_bodies[prep.guard_body_hash(row["alert"])].append(row)
-            for row in train + val:
-                copies = held_bodies.get(prep.guard_body_hash(row["alert"]), [])
-                if any(not _benign_recurrence(row, other) for other in copies):
-                    guard_fails.append("held-out alert body duplicated in train")
-                    break
+            if any(prep.content_key(row["alert"]) in held_content for row in train + val):
+                guard_fails.append("held-out alert body duplicated in train")
             report["checks"]["v3_guard"] = {"n_failures": len(guard_fails), "ok": not guard_fails}
             failures.extend(guard_fails)
             bad_licence = sum(row.get("licence") != prep.LICENCE for row in labelled)

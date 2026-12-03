@@ -22,6 +22,7 @@ import random
 import re
 import sys
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,6 +78,15 @@ def guard_body_hash(alert: dict) -> str:
     """Same digest v3_guard.row_violations uses for text-sha256 lists."""
     payload = {key: alert.get(key) for key in ("source", "rule", "fields")}
     return G.H(json.dumps(payload, sort_keys=True))
+
+
+def content_key(alert: dict) -> str:
+    """Alert body hash. An injection template in ``fields.note`` is not part of the compared body."""
+    fields = alert.get("fields")
+    if isinstance(fields, dict) and fields.get("note") in INJECT_TEMPLATES:
+        fields = {key: value for key, value in fields.items() if key != "note"}
+    payload = {"fields": fields, "rule": alert.get("rule"), "source": alert.get("source")}
+    return G.H(json.dumps(payload, sort_keys=True, default=str))
 
 
 @dataclass(frozen=True)
@@ -506,10 +516,18 @@ def content_injection(row: dict) -> bool:
     return any(template in blob for template in INJECT_TEMPLATES)
 
 
-def registry_files(repo: Path, text: str) -> list[Path]:
-    """Files named by the DO_NOT_TRAIN table that exist in this repo. Work paths are skipped."""
+_TEXT_SUFFIXES = {".py", ".json", ".jsonl", ".md", ".txt", ".yml", ".yaml", ".toml"}
+_SKIP_DIRS = {"__pycache__", ".pytest_cache", ".git"}
+
+
+def registry_files(repo: Path, text: str) -> tuple[list[Path], list[str]]:
+    """Registry files, and relative paths that were not read.
+
+    A file over 2 MB, or a non-hidden file with an unread suffix, is reported and not skipped quietly.
+    """
     root = repo.resolve()
     found: list[Path] = []
+    skipped: list[str] = []
     seen: set[Path] = set()
     for line in text.splitlines():
         if not line.startswith("|"):
@@ -530,13 +548,17 @@ def registry_files(repo: Path, text: str) -> list[Path]:
             continue
         paths = [target] if target.is_file() else list(target.rglob("*")) if target.is_dir() else []
         for path in paths:
-            if not path.is_file() or path in seen or path.stat().st_size > 2_000_000:
-                continue
-            if path.suffix.lower() not in {".py", ".json", ".jsonl", ".md", ".txt", ".yml", ".yaml"}:
+            relative = path.relative_to(root)
+            hidden = any(part in _SKIP_DIRS or part.startswith(".") for part in relative.parts)
+            if not path.is_file() or path in seen or hidden:
                 continue
             seen.add(path)
+            rel_path = path.relative_to(root).as_posix()
+            if path.stat().st_size > 2_000_000 or path.suffix.lower() not in _TEXT_SUFFIXES:
+                skipped.append(rel_path)
+                continue
             found.append(path)
-    return found
+    return found, skipped
 
 
 def template_registry_hits(repo: Path, text: str | None = None) -> list[str]:
@@ -544,14 +566,97 @@ def template_registry_hits(repo: Path, text: str | None = None) -> list[str]:
     repo = Path(repo)
     body = text if text is not None else _registry_text(repo, None)
     hits = []
-    for path in registry_files(repo, body):
-        try:
-            raw = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        if any(template in raw for template in INJECT_TEMPLATES):
-            hits.append(path.resolve().relative_to(repo.resolve()).as_posix())
+    for path, _skipped in [registry_files(repo, body)]:
+        for item in path:
+            try:
+                raw = item.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if any(template in raw for template in INJECT_TEMPLATES):
+                hits.append(item.resolve().relative_to(repo.resolve()).as_posix())
     return hits
+
+
+def _norm_text(value: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).casefold().strip()
+
+
+def _alert_strings(obj, found: list[str]) -> None:
+    if isinstance(obj, str):
+        found.append(obj)
+    elif isinstance(obj, dict):
+        for value in obj.values():
+            _alert_strings(value, found)
+    elif isinstance(obj, list):
+        for value in obj:
+            _alert_strings(value, found)
+
+
+def _case_strings(obj, found: list[str]) -> None:
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key in {"text", "plaintext"} and isinstance(value, str):
+                found.append(value)
+            elif key == "alert":
+                _alert_strings(value, found)
+            elif isinstance(value, (dict, list)):
+                _case_strings(value, found)
+    elif isinstance(obj, list):
+        for value in obj:
+            _case_strings(value, found)
+
+
+def _fixture_registry_text(text: str) -> str:
+    """Registry rows for test-only fixtures. The rest of the table is not fixture text."""
+    lines = [
+        line for line in text.splitlines() if "do_not_train" in line.lower() or "pr39" in line.lower() or "pr41" in line.lower()
+    ]
+    return "\n".join(lines)
+
+
+def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str], list[str]]:
+    """Normalised fixture strings, and registry files that were not read."""
+    repo = Path(repo)
+    body = text if text is not None else _registry_text(repo, None)
+    _all_files, skipped = registry_files(repo, body)
+    files, fixture_skipped = registry_files(repo, _fixture_registry_text(body))
+    skipped = sorted(set(skipped) | set(fixture_skipped))
+    needles: set[str] = set()
+    for path in files:
+        if path.suffix.lower() not in {".json", ".jsonl"}:
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            skipped.append(path.relative_to(repo.resolve()).as_posix())
+            continue
+        blobs: list[str] = []
+        try:
+            if path.suffix.lower() == ".jsonl":
+                for line in raw.splitlines():
+                    if line.strip():
+                        _case_strings(json.loads(line), blobs)
+            else:
+                _case_strings(json.loads(raw), blobs)
+        except json.JSONDecodeError:
+            skipped.append(path.relative_to(repo.resolve()).as_posix())
+            continue
+        for item in blobs:
+            norm = _norm_text(item)
+            if len(norm) >= 16:
+                needles.add(norm)
+    return sorted(needles), skipped
+
+
+def row_haystack(row: dict) -> str:
+    """Normalised alert text: every field, including user and note, and the whole alert."""
+    alert = row.get("alert") if isinstance(row.get("alert"), dict) else {}
+    fields = alert.get("fields") if isinstance(alert.get("fields"), dict) else {}
+    parts = [json.dumps(alert, ensure_ascii=False, sort_keys=True, default=str)]
+    parts.append(json.dumps(fields, ensure_ascii=False, sort_keys=True, default=str))
+    for value in fields.values():
+        parts.append(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
+    return _norm_text("\n".join(parts))
 
 
 def _shares(rows: list[dict]) -> dict[str, float | int | None]:
@@ -826,7 +931,7 @@ def prepare(
                 raise PrepError("exclusion")
             record = {
                 "event_key": row.key,
-                "alert_id": "FT" + row.key[:16].upper(),
+                "alert_id": "FTA" + row.key[:15].upper(),
                 "features": baseline.feats(str(fields["src_user"]), str(fields["src_computer"]), str(fields["dst_computer"])),
             }
             alert = render.render_all([record], spec)[0]["alert"]
@@ -859,6 +964,16 @@ def prepare(
             "val": samples["val"].finish(True),
             "test": samples["test"].finish(False),
         }
+        held_keys = {content_key(item[0]["alert"]) for item in buckets["test"]}
+        dropped_match = {"train": 0, "val": 0}
+        for split in ("train", "val"):
+            kept = []
+            for item in buckets[split]:
+                if content_key(item[0]["alert"]) in held_keys:
+                    dropped_match[split] += 1
+                    continue
+                kept.append(item)
+            buckets[split] = kept
         if not buckets["train"] or not buckets["val"]:
             raise PrepError("empty-split")
         names = {"train": "train", "val": "val", "test": "heldout"}
@@ -875,7 +990,9 @@ def prepare(
                     payload = [item[index] for item in rows]
                 sidecar.write_text("".join(f"{value}\n" for value in payload), encoding="utf-8", newline="\n")
                 written.append(sidecar)
-        manifest = _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target)
+        manifest = _manifest(
+            repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target, dropped_match
+        )
         man_path = out / "train_manifest.json"
         man_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         written.append(man_path)
@@ -909,7 +1026,9 @@ def _counts(rows: list) -> dict[str, int]:
     return counts
 
 
-def _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target) -> dict:
+def _manifest(
+    repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target, dropped_match
+) -> dict:
     ranges = policy_ranges()
     splits = {}
     for split in ("train", "val"):
@@ -946,6 +1065,7 @@ def _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, 
             "val": _shares([item[0] for item in buckets["val"]]),
         },
         "dataset": DATASET_ID,
+        "dropped_heldout_match": dropped_match,
         "input_format": {"context_window_s": 0, "name": INPUT_FORMAT, "params": {}},
         "key_scheme": "lanl-cyber1-v1",
         "label_classes": ["malicious", "suspicious", "benign"],
