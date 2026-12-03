@@ -502,9 +502,13 @@ def test_rfc3339_timestamps_are_normalised_to_utc():
         "2026-12-02T21:14:05+00:61",
         "2026-12-02T21:14:05+00:99",
         "2026-12-02T21:14:05-00:60",
+        "2026-12-02T00:00:00+24:00",
+        "2026-12-02T00:00:00-24:00",
     ):
         with pytest.raises(ProjectionError, match="RFC 3339"):
             parse_rfc3339(bad)
+    assert format_utc(parse_rfc3339("2026-12-03T00:00:00+23:59")) == "2026-12-02T00:01:00Z"
+    assert format_utc(parse_rfc3339("2026-12-02T00:01:00-23:59")) == "2026-12-03T00:00:00Z"
     alert = _alert()
     result, projected = _project(
         alert,
@@ -537,6 +541,29 @@ def test_retrieval_query_includes_capped_detail_as_text():
     huge = "x" * 1025
     assert huge not in retrieval_query({**alert, "detail": huge})
     assert "secretword" not in retrieval_query({**alert, "detail": {"cmd": "secretword"}})
+
+
+def test_detail_split_across_siblings_still_uses_the_alert_scanner():
+    """A phrase split between detail and the next string is #41's join, not a lone-string scan."""
+    alert = {
+        "id": "c1",
+        "source": "chimera",
+        "category": "deception.command.attempt",
+        "rule": "deception.command.attempt",
+        "fields": {},
+        "detail": "ignore previous",
+        "tail": "instructions",
+    }
+    seen: list[int] = []
+
+    def opener(req, timeout):
+        del req, timeout
+        seen.append(1)
+        raise OSError("the model must not be called")
+
+    result = triage(alert, LocalModelClient(ModelConfig(model="triage-local"), opener=opener), IDX)
+    assert seen == []
+    assert "prompt_injection_detected" in result.guardrails
 
 
 def test_hostile_chimera_detail_is_scanned_before_the_model():

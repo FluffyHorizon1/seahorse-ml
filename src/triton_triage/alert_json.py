@@ -7,17 +7,21 @@ document (a file or stdin) and the triage pipeline uses only:
   is passed through)
 - ``source`` (prompt header and the decoy-source guardrail)
 - ``rule`` (prompt header and the retrieval query)
-- ``fields`` (the ``<untrusted>`` block, retrieval, and the injection guardrail)
+- ``fields`` (the ``<untrusted>`` block and retrieval)
 - ``detail`` (Chimera text). It is also placed in the ``<untrusted>`` block,
-  scanned for injection before the model call, and, when it is a string of at
-  most 1024 UTF-8 bytes, appended to the retrieval query as plain text.
+  scanned by the injection guard before the model call, and, when it is a
+  string of at most 1024 UTF-8 bytes, appended to the retrieval query as plain text.
+
+The injection guard scans every string in the alert, including ``detail``,
+not only the four fields above.
 
 ``/api/alerts`` columns other than ``id``, ``source``, ``rule`` and
-``fields`` are not used to choose a tenant or to authenticate.
-``device_id`` is an opaque SIEM key. ``timestamp_ms``, ``machine_ip``,
-``category``, ``severity``, ``mitre_id``, ``description``, ``disposition``
-and ``analyst_id`` are copied through unchanged, aside from the poller's
-null-token and all-digit coercions in :func:`normalise_siem_alert`.
+``fields`` are not used to choose a tenant or to authenticate, and they are
+not placed in the prompt or the retrieval query. ``device_id`` is an opaque
+SIEM key. ``timestamp_ms``, ``machine_ip``, ``category``, ``severity``,
+``mitre_id``, ``description``, ``disposition`` and ``analyst_id`` are copied
+through, aside from the poller's null-token and all-digit coercions in
+:func:`normalise_siem_alert`. The injection guard still scans every string.
 ``/api/events``, ``/api/ioc``, and ``/api/hunt`` are not read.
 
 Legacy query JSON quoted every column and wrote SQL NULL as ``""`` (some
