@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import re
+import shutil
 import socket
 import sys
 from pathlib import Path
@@ -145,7 +146,7 @@ def _fixture(tmp_path: Path, prep, *, newline="\n"):
     lines.append(_auth("C9$@DOM1", "C9", "C200", 50))
     lines.append(_auth("U4@DOM1", "C120", "C220", g.TRAIN_END))
     lines.append(_auth("U8@DOM1", "C130", "C230", g.TRAIN_SECOND_START))
-    for i in range(5):
+    for i in range(8):
         lines.append(_auth(f"VB{i}@DOM1", f"C{700 + i}", f"C{800 + i}", g.VAL_START + i))
         lines.append(_auth(f"VM{i}@DOM1", f"C{900 + i}", f"C{910 + i}", g.VAL_START + 10 + i))
         reds.append(f"{g.VAL_START + 10 + i},VM{i}@DOM1,C{900 + i},C{910 + i}")
@@ -339,12 +340,13 @@ def test_prepare_renders_splits_and_audit_passes(prep, audit, tmp_path):
     assert set(shared) == {"events", "tuples", "users"}
     assert all(isinstance(shared[key], int) for key in shared)
     assert report["checks"]["val_counts"]["ok"] is True
-    assert report["checks"]["val_counts"]["positives"] >= prep.VAL_MIN_POSITIVES
+    assert report["checks"]["val_counts"]["positives"] > prep.VAL_MIN_POSITIVES
     assert report["checks"]["val_counts"]["n"] == len(val)
     run = report["checks"]["run_size"]
     assert run["ok"] is True
     assert run["n"] <= run["cap"]
-    assert run["planned_n"] == min(prep.RUN_SIZE_CEILING, run["cap"])
+    assert run["planned_n"] == 2 * run["positives"]
+    assert prep.RUN_SIZE_CEILING == 1500
     assert report["checks"]["leakage"]["do_not_train_checked"] is True
     assert report["checks"]["exclusions"]["present"] is True
     assert report["checks"]["shares"]["ok"] is True
@@ -931,9 +933,9 @@ def test_fresh_prep_passes_with_the_fixture_present(prep, audit, tmp_path):
     assert report["ok"] is True, detail[:2000]
 
 
-def _reseal_train(prep, out: Path) -> None:
-    rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+def _reseal_train(prep, out: Path, split: str = "train") -> None:
+    rows = [json.loads(line) for line in (out / f"{split}.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    (out / f"{split}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     manifest = json.loads((out / "train_manifest.json").read_text(encoding="utf-8"))
     columns = {
         "body_sha256": [prep.guard_body_hash(row["alert"]) for row in rows],
@@ -944,13 +946,13 @@ def _reseal_train(prep, out: Path) -> None:
     for suffix, values in columns.items():
         file_key = "row_ids_file" if suffix == "v3ids" else f"{suffix}_file"
         sha_key = "row_ids_sha256" if suffix == "v3ids" else f"{suffix}_sha256"
-        path = out / manifest["splits"]["train"][file_key]
+        path = out / manifest["splits"][split][file_key]
         path.write_text("".join(f"{value}\n" for value in values), encoding="utf-8")
-        manifest["splits"]["train"][sha_key] = prep.G.sha256_file(path)
+        manifest["splits"][split][sha_key] = prep.G.sha256_file(path)
     counts = {"benign": 0, "malicious": 0, "suspicious": 0}
     for row in rows:
         counts[row["gold"]["verdict"]] += 1
-    manifest["splits"]["train"]["row_counts"] = counts
+    manifest["splits"][split]["row_counts"] = counts
     (out / "train_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
@@ -1028,7 +1030,19 @@ def test_val_counts_have_no_row_floor_and_run_size_uses_the_cap(prep):
     assert run_counts["n"] > run_counts["cap"]
     legal_counts, legal_findings = prep.run_size_finding(five)
     assert legal_findings == []
-    assert legal_counts["planned_n"] == min(prep.RUN_SIZE_CEILING, legal_counts["cap"])
+    assert legal_counts["planned_n"] == 2 * legal_counts["positives"]
+    assert legal_counts["positives"] == 5
+    assert prep.RUN_SIZE_CEILING == 1500
+    assert prep.compose_cap(0) == 0
+    for positives in range(1, 3001):
+        assert prep.compose_cap(positives) == (positives * 7) // 3 + positives
+    at_cap = [labelled("malicious")] * 5 + [labelled("benign")] * (prep.compose_cap(5) - 5)
+    assert prep.run_size_finding(at_cap)[1] == []
+    assert prep.run_size_finding(at_cap + [labelled("benign")])[1] == ["run-size"]
+    suspicious = [labelled("suspicious")] * 4 + five
+    suspicious_counts, _suspicious_findings = prep.run_size_finding(suspicious)
+    assert suspicious_counts["positives"] == 5
+    assert suspicious_counts["planned_n"] == 10
     assert "burned" not in prep.policy_ranges()
     assert prep.burned_field() == {"start": prep.G.BURNED_START}
 
@@ -1178,3 +1192,156 @@ def test_missing_registered_list_fails_prep_and_names_the_row(prep, tmp_path):
     assert row_name not in str(caught.value)
     assert digest not in str(caught.value)
     assert not (work / "v3" / "heldout.jsonl").exists()
+
+
+def _findings(out: Path) -> list[str]:
+    return json.loads((out / "failures.local.json").read_text(encoding="utf-8"))["findings"]
+
+
+def _copy_out(out: Path, dest: Path) -> Path:
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(out, dest)
+    return dest
+
+
+def test_audit_wires_val_and_run_size_findings(prep, audit, tmp_path):
+    """audit_dir records the val findings and the run-size finding, not only the helpers."""
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    base = tmp_path / "base-out"
+    shutil.copytree(out, base)
+
+    empty = _copy_out(base, tmp_path / "val-empty")
+    (empty / "val.jsonl").write_text("", encoding="utf-8")
+    _reseal_train(prep, empty, "val")
+    empty_report = audit.audit_dir(empty, repo)
+    empty_findings = _findings(empty)
+    assert empty_report["ok"] is False
+    assert empty_report["checks"]["val_counts"]["ok"] is False
+    assert "val-empty" in empty_findings
+    assert "val-positives" in empty_findings
+
+    short = _copy_out(base, tmp_path / "val-short")
+    short_rows = [json.loads(line) for line in (short / "val.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    malicious = [row for row in short_rows if row["gold"]["verdict"] == "malicious"]
+    benign = [row for row in short_rows if row["gold"]["verdict"] == "benign"]
+    assert len(malicious) > 5 and len(benign) >= 4
+    kept = malicious[:4] + benign[:4]
+    (short / "val.jsonl").write_text("".join(json.dumps(row) + "\n" for row in kept), encoding="utf-8")
+    _reseal_train(prep, short, "val")
+    short_report = audit.audit_dir(short, repo)
+    short_findings = _findings(short)
+    assert short_report["checks"]["val_counts"]["ok"] is False
+    assert short_report["checks"]["val_counts"]["positives"] == 4
+    assert "val-positives" in short_findings
+    assert "val-empty" not in short_findings
+    assert "val-band" not in short_findings
+
+    skewed = _copy_out(base, tmp_path / "val-band")
+    skewed_rows = [json.loads(line) for line in (skewed / "val.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    malicious = [row for row in skewed_rows if row["gold"]["verdict"] == "malicious"]
+    benign = [row for row in skewed_rows if row["gold"]["verdict"] == "benign"]
+    kept = malicious[:5] + benign[:1]
+    (skewed / "val.jsonl").write_text("".join(json.dumps(row) + "\n" for row in kept), encoding="utf-8")
+    _reseal_train(prep, skewed, "val")
+    skewed_report = audit.audit_dir(skewed, repo)
+    skewed_findings = _findings(skewed)
+    assert skewed_report["checks"]["val_counts"]["ok"] is False
+    assert "val-band" in skewed_findings
+    assert "val-positives" not in skewed_findings
+    assert "val-empty" not in skewed_findings
+
+    over = _copy_out(base, tmp_path / "over-cap")
+    train = [json.loads(line) for line in (over / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    positives = sum(row["gold"]["verdict"] == "malicious" for row in train)
+    cap = prep.compose_cap(positives)
+    donor = next(row for row in train if row["gold"]["verdict"] == "benign")
+    for index in range(cap + 1 - len(train)):
+        extra = json.loads(json.dumps(donor))
+        extra["id"] = f"FTA-EXTRA-{index}"
+        extra["alert"]["id"] = extra["id"]
+        extra["meta"]["auth_key"] = hashlib.sha256(f"foreign-train-{index}".encode()).hexdigest()
+        extra["alert"]["fields"]["note"] = f"hand edited train row {index}"
+        train.append(extra)
+    (over / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    _reseal_train(prep, over, "train")
+    over_report = audit.audit_dir(over, repo)
+    assert over_report["checks"]["run_size"]["ok"] is False
+    assert over_report["checks"]["run_size"]["n"] == cap + 1
+    assert over_report["checks"]["run_size"]["planned_n"] == 2 * positives
+    assert "run-size" in _findings(over)
+    assert over_report["ok"] is False
+
+
+def test_audit_reports_nonzero_shared_entity_counts(prep, audit, tmp_path):
+    """Shared users, tuples, and events are counts. The report does not carry the values."""
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    held = [json.loads(line) for line in (out / "heldout.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    source = next(row for row in train if row["gold"]["verdict"] == "malicious")
+    fields = source["alert"]["fields"]
+    target = held[0]["alert"]["fields"]
+    user, src, dst = fields["user"], fields["src_computer"], fields["dst_computer"]
+    target["user"] = user
+    target["src_computer"] = src
+    target["dst_computer"] = dst
+    target["note"] = "held side of a shared tuple"
+    target["pair_seen_in_baseline"] = "held-only"
+    (out / "heldout.jsonl").write_text("".join(json.dumps(row) + "\n" for row in held), encoding="utf-8")
+    report = audit.audit_dir(out, repo)
+    shared = report["checks"]["leakage"]["shared_entities"]
+    assert shared["users"] >= 1
+    assert shared["tuples"] >= 1
+    assert shared["events"] >= 1
+    blob = (out / "audit_report.json").read_text(encoding="utf-8")
+    assert user not in blob and src not in blob and dst not in blob
+    if (out / "failures.local.json").is_file():
+        detail = (out / "failures.local.json").read_text(encoding="utf-8")
+        assert user not in detail and src not in detail and dst not in detail
+
+
+def test_burned_field_fails_when_time_ranges_match(prep, audit, tmp_path):
+    """The burned comparison is separate from the time-range check."""
+    _work, out, manifest, repo = _fixture(tmp_path, prep)
+    g = prep.G
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    val = [json.loads(line) for line in (out / "val.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    inputs = json.loads((out / "inputs.local.json").read_text(encoding="utf-8"))
+    groups = {"train": train, "val": val}
+    manifest["burned"] = {"start": g.BURNED_START + 1}
+    (out / "train_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    problems = audit._manifest_problems(manifest, out, groups, inputs, repo)
+    assert "burned" in problems
+    assert "time-ranges" not in problems
+    report = audit.audit_dir(out, repo)
+    assert report["checks"]["manifest"]["ok"] is False
+    assert report["ok"] is False
+
+    manifest.pop("burned")
+    (out / "train_manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    missing = audit._manifest_problems(manifest, out, groups, inputs, repo)
+    assert "burned" in missing
+    assert "time-ranges" not in missing
+    assert audit.audit_dir(out, repo)["checks"]["manifest"]["ok"] is False
+
+
+def test_public_v1_key_rows_have_ids_and_keep_their_pins(prep, tmp_path):
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    _folders, keys = prep.parse_registry(text)
+    by_rel = {rule.rel: rule for rule in keys}
+    row_ids = by_rel["eval/frozen/public-v1/row_ids.txt"]
+    bodies = by_rel["eval/frozen/public-v1/body_sha256.txt"]
+    assert row_ids.row_id == "public-v1-row-ids"
+    assert bodies.row_id == "public-v1-body-hashes"
+    assert row_ids.sha256 == hashlib.sha256((ROOT / row_ids.rel).read_bytes()).hexdigest()
+    assert bodies.sha256 == hashlib.sha256((ROOT / bodies.rel).read_bytes()).hexdigest()
+    pin = {"keys_relpath": "eval/heldout/not-the-pinned-path.txt"}
+    assert prep._pin_row_id(keys, pin) == "lanl-cyber1-v3-heldout"
+    assert prep._pin_row_id(keys, {"keys_relpath": "eval/heldout/v3_test_redteam_keys.txt"}) == "lanl-cyber1-v3-heldout"
+    repo = tmp_path / "bare"
+    repo.mkdir()
+    with pytest.raises(prep.PrepError, match="exclusion") as caught:
+        prep._extra_lists(repo, [row_ids, bodies], pin, set(), strict=True)
+    message = str(caught.value)
+    assert message == "exclusion: public-v1-row-ids, public-v1-body-hashes"
+    assert "registry-row" not in message

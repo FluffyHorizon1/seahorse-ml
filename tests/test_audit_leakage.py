@@ -504,6 +504,31 @@ def test_burned_or_misplaced_heldout_is_a_hard_fail(tmp_path):
     assert not any("outside the test block" in item for item in clean["hard"])
 
 
+def test_burned_time_alone_is_labelled_burned(tmp_path):
+    """A row at t >= the burned boundary carries the burned label and no other finding."""
+    mod = load()
+    g = mod.G
+    sample = row(
+        "later",
+        "malicious",
+        {"src_computer": "C1", "dst_computer": "C2", "note": "after the cut"},
+        meta={"source": "lanl-cyber1", "t": g.BURNED_START},
+    )
+    hard, warn = mod._time_findings("heldout", sample, "later", True)
+    assert hard == ["row later: LANL held-out row is outside the test block (burned)"]
+    assert warn == []
+    anchor = row(
+        "anchor",
+        "benign",
+        {"src_computer": "C1", "dst_computer": "C2", "note": "anchor"},
+        meta={"source": "lanl-cyber1", "t": 10},
+    )
+    report = run(mod, {"train": [anchor], "heldout": [sample]}, write_excl(tmp_path))
+    assert "row later: LANL held-out row is outside the test block (burned)" in report["hard"]
+    about = [item for item in report["hard"] if "later" in item]
+    assert not any("held-out host" in item or "buffer" in item for item in about)
+
+
 def test_shared_entity_report_is_counts_only(tmp_path):
     mod = load()
     g = mod.G

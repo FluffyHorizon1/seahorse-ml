@@ -78,7 +78,7 @@ def build_v3_heldout(
         "keys_file": "v3_test_redteam_keys.txt",
         "keys_sha256": sha256_text("".join(k + "\n" for k in keys)),
         "benign_source": (
-            f"MUST come from t>={cut_t} (benign features use a trailing window); built when auth.txt.gz reaches that t"
+            f"MUST come from t>={cut_t} (benign features use a forward window); built when auth.txt.gz reaches that t"
         ),
         "train_overlap_vs_v2_keys": sorted(set(keys) & set(train_redteam_keys)),
         "train_overlap_note": "overlap is against the v2 516-key superset; v3 holds out host C22409 entirely and all "

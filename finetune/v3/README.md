@@ -3,17 +3,21 @@
 `v3_guard.py` holds the Triton v3 leakage rules that `prep_v3.py` and `audit_leakage.py` both import, so CI can test them
 with no data and no network:
 
-- the D1' LANL cyber1 slice. Train is `[1, 424800)` and `[525600, 950400)`. Buffers are
-  `[424800, 432000)` and `[518400, 525600)`. The gap `[950400, 1036800)` stays a gap. Validation is
-  day 5, `[432000, 518400)`. The held-out block is `[1036800, 1078024)`, minus the previously exposed
-  300 and the dropped held-out host. `t >= 1078024` is burned. The v3f set is retired. It stays loaded
-  as do-not-train and is not a scoring gate. The held-out host constant is `HOLD_HOST` in `v3_guard.py`
+- the D1' LANL cyber1 slice, as merged. Adoption as the gate is pending the owner's own written
+  sign-off. Train is `[1, 424800)` and `[525600, 950400)`. Buffers are `[424800, 432000)` and
+  `[518400, 525600)`. The gap `[950400, 1036800)` stays a gap. Validation is day 5, `[432000, 518400)`.
+  The held-out block is `[1036800, 1078024)`, minus the previously exposed 300 and the dropped held-out
+  host. `t >= 1078024` is burned. The v3f set is retired. It stays loaded as do-not-train and is not a
+  scoring gate. The held-out host constant is `HOLD_HOST` in `v3_guard.py`. Recall on v3g partly
+  measures memorisation of the shared source host and its users. One source host originates all
+  held-out events; many held-out events share a user with train. The no-leakage claim covers keys,
+  windows, the held host and near-duplicates, not entities.
 - the `lanl-cyber1-v1` key scheme
 - `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`).
   `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
   `load_exclusions(path, root=<repo>)`. The registry sha256 is the raw LF bytes of that file, the same
   digest and size the public-v1 manifest stores. Prep does not canonicalise the JSON. A CRLF copy fails
-  with `exclusion-hash`.   The LANL key file stays out of git; its expected sha256 and count
+  with `exclusion-hash`. The LANL key file stays out of git; its expected sha256 and count
   are read from `eval/frozen/lanl-cyber1-v3.json`.
   The exposed v3f post-cut list is a separate exclusion. Its hash and count are
   `eval/heldout/pin.json` (`keys_sha256` and `n_keys`). The file stays out of git.
@@ -57,12 +61,12 @@ Assumptions the owner should check against the real LANL files:
 - Event identity is on `meta` only. A train row whose alert body matches a held-out alert, or whose fields differ by one field that is not the event time, fails leakage and the guard.
 - Prep drops a train or val row whose alert body matches a held-out alert before it balances the benign share, and records `dropped_heldout_match`. The audit recomputes that match from the rows and fails if any remain. The same user, source and destination may occur again only when the alert body differs, and the audit reports how many such pairs it left in place. A copied alert and a one-field edit of a held-out alert still fail. The held-out host and a key-list hit still fail.
 - Held-out rows stay unsampled. Distance at most 1 is a hash lookup (the full field hash, and one hash per field with that field removed). Near-duplicate text uses band buckets; a bucket larger than 256 items is walked by a fixed neighbour set, not by every pair.
-- Run size is `N = min(1500, cap)`. `cap` is the maximum row count the 30–70% benign band allows for the kept train positives. The audit computes that cap from the kept counts and hard-fails when the train row count exceeds it. A pilot is about 1000 examples. Real kept counts come from the off-git re-prep and are not in this repository.
+- Run size is N = 2 x kept positives, as reported by the audit. `_compose` ties benign rows to the non-benign count (50:50), so the kept train size the audit reports is twice the kept positives. About 2 x 302 = 604 train rows, or 42 for 21 validation positives, is what that report would show for those kept counts, not a promise. The pilot is a pipeline and signal check, not a final model. A larger run needs more positive sources or a policy change (the 50:50 mix or the 30–70% band), which is the owner's decision. `cap` is an upper bound only. The audit hard-fails when the train row count exceeds it. That finding guards hand-edited or foreign train files and cannot fire on a `_compose` build. Real kept counts come from the off-git re-prep and are not in this repository.
 - Injection templates are an exact match on `alert.fields`. They are not the public held-out phrases, and the audit fails if one of them appears in a path named by the DO_NOT_TRAIN registry.
 
 ## Re-prep
 
-`prepare` fails closed unless both the 315-key list and the exposed 300-key list are supplied out of band. A missing list is reported by its registry row id. A sealed v3g list needs a registry needle row. The v3g pin hash and count arrive out of band. Until they replace the unsealed placeholder, the v3g loader stays fail-closed. The audit report is counts only: validation row count and positives, the compose cap, planned `N`, and shared-entity counts (users, tuples, events).
+`prepare` fails closed unless both the 315-key list and the exposed 300-key list are supplied out of band. A missing list is reported by its registry row id. A sealed v3g list needs a registry needle row. The v3g pin hash and count arrive out of band. Until they replace the unsealed placeholder, the v3g loader stays fail-closed. The audit report is counts only: validation row count and positives, the compose cap labelled as an upper bound only, planned N = 2 x kept positives, and shared-entity counts (users, tuples, events). The pilot is a pipeline and signal check, not a final model.
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 
