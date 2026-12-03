@@ -1,6 +1,8 @@
 {
   "algorithm": "sha256",
+  "definition_sha256": "e053fe93f0f89baaa95078dd491f8e47023df5dc0f08586d50bd04ec4bd8500e",
   "keys_sha256": "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f",
   "n_keys": 300,
-  "normalisation": "UTF-8, strip each line, drop blank lines, lowercase, unique, sort, join with a newline, trailing newline"
+  "normalisation": "keys: UTF-8, strip each line, drop blank lines, lowercase, unique, sort, join with a newline, trailing newline. definition: parsed JSON, sorted keys, compact separators, trailing newline",
+  "renderable_expected": 298
 }

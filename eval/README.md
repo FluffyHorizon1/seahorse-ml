@@ -35,7 +35,7 @@ examples/v3f_summary.example.json    synthetic v3f summary (schema 1.2.0); real 
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
 docs/v3f_scoring.md                  v3f scorer: headline, metrics, exit codes, held-out rule
 heldout/README.md                    key list is supplied out of band and must never be committed
-heldout/pin.json                     sha256 of the sorted, normalised key list (the list itself is not in git)
+heldout/pin.json                     sha256 of the key list and of the definition (neither file is in git)
 tests/                               pytest (synthetic fixtures; LANL redteam / v2 key tests skip when data is absent)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```

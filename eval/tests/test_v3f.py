@@ -13,10 +13,32 @@ ROOT = Path(__file__).resolve().parents[1]
 jsonschema = pytest.importorskip("jsonschema")
 
 
+def _install_pin(tmp_path, monkeypatch, def_path):
+    """Point the loader at a pin that matches this synthetic definition and its key file."""
+    definition = json.loads(Path(def_path).read_text(encoding="utf-8"))
+    keys = v3f.normalise_key_list((Path(def_path).parent / definition["post_cut_keys_file"]).read_text(encoding="utf-8"))
+    unr = {str(u["key"]).strip().lower() for u in definition.get("unrenderable") or []}
+    pin_path = tmp_path / "pin.json"
+    pin_path.write_text(
+        json.dumps(
+            {
+                "keys_sha256": v3f.key_list_sha256(keys),
+                "n_keys": len(keys),
+                "definition_sha256": v3f.definition_sha256(definition),
+                "renderable_expected": len(set(keys) - unr),
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(v3f, "PIN_PATH", pin_path)
+    return pin_path
+
+
 @pytest.fixture()
-def fx(tmp_path):
+def fx(tmp_path, monkeypatch):
     p = make_v3f_fixture(tmp_path / "fx")
     p["tmp"] = tmp_path
+    _install_pin(tmp_path, monkeypatch, p["heldout"])
     return p
 
 
@@ -95,19 +117,89 @@ def _write_fake_def(directory, keys, *, digest=None, unrenderable=None, name="he
     return path
 
 
-def test_fake_keys_load_and_optional_pin_must_match(tmp_path):
-    keys = _fake_keys()
-    digest = v3f.key_list_sha256(keys)
-    path = _write_fake_def(tmp_path, keys, digest=digest)
-    loaded = v3f.load_heldout(path)
+def _load_via(path_kind, def_path, directory, monkeypatch):
+    monkeypatch.delenv(v3f.ENV_DEF, raising=False)
+    monkeypatch.delenv(v3f.ENV_KEYS, raising=False)
+    key_file = directory / "keys.txt"
+    if path_kind == "default":
+        monkeypatch.setattr(v3f, "DEFAULT_DEF", def_path)
+        return v3f.load_heldout()
+    if path_kind == "env":
+        monkeypatch.setenv(v3f.ENV_DEF, str(def_path))
+        monkeypatch.setenv(v3f.ENV_KEYS, str(key_file))
+        return v3f.load_heldout()
+    if path_kind == "heldout_keys":
+        return v3f.load_heldout(def_path, keys_path=key_file)
+    if path_kind == "heldout_def":
+        return v3f.load_heldout(def_path)
+    raise AssertionError(path_kind)
+
+
+@pytest.mark.parametrize("path_kind", ["default", "env", "heldout_keys", "heldout_def"])
+@pytest.mark.parametrize("n_keys", [1, 3])
+def test_every_load_path_rejects_an_altered_list(tmp_path, monkeypatch, path_kind, n_keys):
+    directory = tmp_path / path_kind
+    def_path = _write_fake_def(directory, _fake_keys(n_keys), unrenderable=[])
+    with pytest.raises(v3f.V3fInputError, match="pinned sha256"):
+        _load_via(path_kind, def_path, directory, monkeypatch)
+
+
+@pytest.mark.parametrize("path_kind", ["default", "env", "heldout_keys", "heldout_def"])
+def test_every_load_path_accepts_a_matching_pin(tmp_path, monkeypatch, path_kind):
+    directory = tmp_path / path_kind
+    keys = _fake_keys(4)
+    def_path = _write_fake_def(directory, keys)
+    _install_pin(tmp_path, monkeypatch, def_path)
+    loaded = _load_via(path_kind, def_path, directory, monkeypatch)
     assert loaded["post_cut_keys"] == set(keys)
     assert loaded["renderable"] == set(keys[1:])
-    assert keys[0] in loaded["unrenderable"]
-    assert not (loaded["renderable"] & set(loaded["unrenderable"]))
-    bad_dir = tmp_path / "bad"
-    bad = _write_fake_def(bad_dir, keys, digest="0" * 64)
-    with pytest.raises(v3f.V3fInputError, match="pinned sha256"):
-        v3f.load_heldout(bad)
+
+
+def test_missing_pin_fails_closed(tmp_path, monkeypatch):
+    directory = tmp_path / "local"
+    def_path = _write_fake_def(directory, _fake_keys(2), unrenderable=[])
+    monkeypatch.setattr(v3f, "PIN_PATH", tmp_path / "missing-pin.json")
+    with pytest.raises(v3f.V3fInputError, match="pin not found"):
+        v3f.load_heldout(def_path)
+
+
+def test_empty_unrenderable_list_fails_the_definition_pin(tmp_path, monkeypatch):
+    directory = tmp_path / "local"
+    keys = _fake_keys(4)
+    def_path = _write_fake_def(directory, keys)
+    _install_pin(tmp_path, monkeypatch, def_path)
+    assert v3f.load_heldout(def_path)["renderable"] == set(keys[1:])
+    body = json.loads(def_path.read_text(encoding="utf-8"))
+    body["unrenderable"] = []
+    body["renderable_expected"] = len(keys)
+    def_path.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(v3f.V3fInputError, match="definition does not match the pinned sha256"):
+        v3f.load_heldout(def_path)
+
+
+def test_non_utf8_key_file_is_a_clean_error(tmp_path):
+    directory = tmp_path / "local"
+    def_path = _write_fake_def(directory, _fake_keys(2), unrenderable=[])
+    (directory / "keys.txt").write_bytes(b"\xff\xfe not text")
+    with pytest.raises(v3f.V3fInputError, match="not valid UTF-8"):
+        v3f.load_heldout(def_path)
+
+
+def test_non_utf8_definition_is_a_clean_error(tmp_path):
+    def_path = tmp_path / "heldout_def.json"
+    def_path.write_bytes(b"\xff")
+    with pytest.raises(v3f.V3fInputError, match="not valid UTF-8"):
+        v3f.load_heldout(def_path)
+
+
+def test_definition_missing_post_cut_expected_is_a_clean_error(tmp_path):
+    def_path = tmp_path / "heldout_def.json"
+    def_path.write_text(
+        json.dumps({"renderable_expected": 1, "post_cut_keys_file": "keys.txt", "unrenderable": []}),
+        encoding="utf-8",
+    )
+    with pytest.raises(v3f.V3fInputError, match="missing post_cut_expected"):
+        v3f.load_heldout(def_path)
 
 
 def test_missing_key_list_fails_closed(tmp_path):
@@ -135,28 +227,13 @@ def test_default_heldout_missing_fails_closed(tmp_path, monkeypatch):
         v3f.load_heldout()
 
 
-def test_default_load_checks_repo_pin_and_env_dir(tmp_path, monkeypatch):
-    keys = _fake_keys(3)
-    local = tmp_path / "local"
-    _write_fake_def(local, keys, unrenderable=[])
-    pin_path = tmp_path / "pin.json"
-    pin_path.write_text(json.dumps({"keys_sha256": v3f.key_list_sha256(keys), "n_keys": 3}), encoding="utf-8")
-    monkeypatch.setattr(v3f, "DEFAULT_DEF", local / "heldout_def.json")
-    monkeypatch.setattr(v3f, "PIN_PATH", pin_path)
-    monkeypatch.delenv(v3f.ENV_DEF, raising=False)
-    monkeypatch.setenv(v3f.ENV_KEYS, str(local))
-    loaded = v3f.load_heldout()
-    assert loaded["post_cut_keys"] == set(keys)
-    pin_path.write_text(json.dumps({"keys_sha256": "ab" * 32, "n_keys": 3}), encoding="utf-8")
-    with pytest.raises(v3f.V3fInputError, match="pinned sha256"):
-        v3f.load_heldout()
-
-
 def test_committed_pin_is_hash_only():
     pin_path = ROOT / "heldout" / "pin.json"
     pin = json.loads(pin_path.read_text(encoding="utf-8"))
     assert pin["n_keys"] == 300
+    assert pin["renderable_expected"] == 298
     assert pin["keys_sha256"] == "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f"
+    assert pin["definition_sha256"] == "e053fe93f0f89baaa95078dd491f8e47023df5dc0f08586d50bd04ec4bd8500e"
     assert "keys" not in pin
     hexes = []
     token = ""
@@ -169,7 +246,7 @@ def test_committed_pin_is_hash_only():
             token = ""
     if len(token) == 64:
         hexes.append(token)
-    assert hexes == [pin["keys_sha256"]]
+    assert set(hexes) == {pin["keys_sha256"], pin["definition_sha256"]}
     assert not (ROOT / "heldout" / "v3f_test_redteam_keys_post_cut.txt").exists()
     assert not (ROOT / "heldout" / "v3f_heldout_definition.json").exists()
 
@@ -190,6 +267,9 @@ def test_missing_renderable_key_fails(fx):
     res = _run(fx, _write(fx["tmp"] / "p.jsonl", preds))
     assert res["verdict"] == "FAIL" and _status(res, "H1") == "FAIL"
     assert res["heldout"]["missing_keys"] == 1
+    detail = next(c["detail"] for c in res["checks"] if c["id"] == "H1")
+    assert "missing 1" in detail and "[" not in detail
+    assert res["heldout"]["missing_key_examples"] == []
     assert res["headline"]["value"] == pytest.approx(7 / 8)  # missing counts as a miss, denominator stays 298-style
 
 

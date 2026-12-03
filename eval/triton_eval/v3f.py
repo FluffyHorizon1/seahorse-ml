@@ -11,7 +11,8 @@ Inputs (all JSONL, one JSON object per line). Native format is Tech Lead's test_
                source / record_type / gold are inferred from keys when missing; conflicts are fatal.
   train        training rows (gold, record_type, source) used to fit the dummy baselines.
   heldout def  supplied out of band (default eval/heldout/local/). Never commit it or the key list.
-               eval/heldout/pin.json stores only the sha256 of the sorted, normalised key list.
+               eval/heldout/pin.json stores the sha256 of the sorted key list and of the definition.
+               Every load checks that pin. A missing pin is an error.
   attack       ATT&CK Enterprise v20.1 catalog or attack_index JSON, for technique validity.
 
 Field names. test_eval / flat: `source` = dataset source, `record_type` = auth|endpoint|netflow|...
@@ -261,11 +262,24 @@ def key_list_sha256(keys: list[str]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _read_json_object(path: Path, kind: str) -> dict[str, Any]:
+def definition_sha256(definition: dict[str, Any]) -> str:
+    """sha256 of the definition's canonical JSON (sorted keys, compact separators, trailing newline)."""
+    payload = (json.dumps(definition, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _read_text(path: Path, kind: str) -> str:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise V3fInputError(f"{path.name}: {kind} is not valid UTF-8") from None
     except OSError as e:
         raise V3fInputError(f"cannot read {kind} {path.name}: {e.strerror}") from None
+
+
+def _read_json_object(path: Path, kind: str) -> dict[str, Any]:
+    try:
+        data = json.loads(_read_text(path, kind))
     except json.JSONDecodeError:
         raise V3fInputError(f"{path.name}: {kind} is not valid JSON") from None
     if not isinstance(data, dict):
@@ -311,41 +325,53 @@ def _resolve_keys_path(def_path: Path, definition: dict[str, Any], keys_path: st
     return LOCAL_DIR / DEFAULT_KEYS_NAME
 
 
-def _pin_digests(definition: dict[str, Any], *, use_repo_pin: bool) -> list[tuple[str, str]]:
-    """(label, digest) pairs to check. Empty when no pin applies to this load."""
-    found: list[tuple[str, str]] = []
-    field = definition.get("keys_sha256")
-    if isinstance(field, str) and field.strip():
-        found.append(("definition keys_sha256", field.strip().lower()))
-    if use_repo_pin and PIN_PATH.is_file():
-        pin = _read_json_object(PIN_PATH, "pin")
-        digest = pin.get("keys_sha256")
+def _load_pin() -> dict[str, Any]:
+    """The repo pin is mandatory on every load. A missing file is a hard error."""
+    if not PIN_PATH.is_file():
+        raise V3fInputError(f"held-out pin not found at {PIN_PATH}. Scoring refuses to run without eval/heldout/pin.json.")
+    pin = _read_json_object(PIN_PATH, "pin")
+    for field in ("keys_sha256", "definition_sha256"):
+        digest = pin.get(field)
         if not isinstance(digest, str) or len(digest.strip()) != 64:
-            raise V3fInputError(f"{PIN_PATH.name}: keys_sha256 pin is missing")
-        found.append((PIN_PATH.name, digest.strip().lower()))
-        n_keys = pin.get("n_keys")
-        if n_keys is not None:
-            found.append((f"{PIN_PATH.name} n_keys", str(n_keys)))
-    return found
+            raise V3fInputError(f"{PIN_PATH.name}: {field} pin is missing")
+        pin[field] = digest.strip().lower()
+    for field in ("n_keys", "renderable_expected"):
+        if not isinstance(pin.get(field), int) or isinstance(pin.get(field), bool):
+            raise V3fInputError(f"{PIN_PATH.name}: {field} pin is missing")
+    return pin
 
 
-def _verify_key_pin(keys: list[str], definition: dict[str, Any], *, use_repo_pin: bool) -> None:
+def _verify_pin(keys: list[str], definition: dict[str, Any], renderable: set[str]) -> None:
+    pin = _load_pin()
     digest = key_list_sha256(keys)
-    for label, expected in _pin_digests(definition, use_repo_pin=use_repo_pin):
-        if label.endswith("n_keys"):
-            if str(len(keys)) != expected:
-                raise V3fInputError(f"held-out key list has {len(keys)} keys; {label} expects {expected}")
-            continue
-        if digest != expected:
-            raise V3fInputError(f"held-out key list does not match the pinned sha256 (expected {expected}, got {digest})")
+    if digest != pin["keys_sha256"] or len(keys) != pin["n_keys"]:
+        raise V3fInputError(
+            "held-out key list does not match the pinned sha256 "
+            f"(expected {pin['keys_sha256']}, got {digest}; {len(keys)} keys, pin expects {pin['n_keys']})"
+        )
+    def_digest = definition_sha256(definition)
+    if def_digest != pin["definition_sha256"]:
+        raise V3fInputError(
+            f"held-out definition does not match the pinned sha256 (expected {pin['definition_sha256']}, got {def_digest})"
+        )
+    if len(renderable) != pin["renderable_expected"]:
+        raise V3fInputError(
+            f"held-out definition has {len(renderable)} renderable keys; pin expects {pin['renderable_expected']}"
+        )
+
+
+def _require_definition_fields(definition: dict[str, Any], name: str) -> None:
+    for field in ("post_cut_expected", "renderable_expected"):
+        if field not in definition:
+            raise V3fInputError(f"{name}: held-out definition is missing {field}")
 
 
 def load_heldout(path: str | Path | None = None, keys_path: str | Path | None = None) -> dict[str, Any]:
     """Returns {post_cut_keys:set, unrenderable:{key:info}, renderable:set, ...}.
 
     The default definition and key list live under eval/heldout/local/ and are not in git.
-    A missing file is an error. When a pin is present, the loaded list must match it.
-    An explicit definition (tests) is checked only against its own keys_sha256 field.
+    Every path (default, env, explicit definition, explicit key file) checks eval/heldout/pin.json.
+    A missing pin, a mismatched list, or a changed definition is an error.
     """
     explicit_def = path is not None
     if explicit_def:
@@ -356,14 +382,11 @@ def load_heldout(path: str | Path | None = None, keys_path: str | Path | None = 
     if not p.is_file():
         raise V3fInputError(_missing_def_message(p))
     d = _read_json_object(p, "held-out definition")
+    _require_definition_fields(d, p.name)
     key_file = _resolve_keys_path(p, d, keys_path, explicit_def=explicit_def)
     if not key_file.is_file():
         raise V3fInputError(_missing_keys_message(key_file))
-    try:
-        post = normalise_key_list(key_file.read_text(encoding="utf-8"))
-    except OSError as e:
-        raise V3fInputError(f"cannot read held-out key list {key_file.name}: {e.strerror}") from None
-    _verify_key_pin(post, d, use_repo_pin=not explicit_def)
+    post = normalise_key_list(_read_text(key_file, "held-out key list"))
     un: dict[str, Any] = {}
     for entry in d.get("unrenderable") or []:
         if not isinstance(entry, dict) or "key" not in entry:
@@ -377,6 +400,7 @@ def load_heldout(path: str | Path | None = None, keys_path: str | Path | None = 
     renderable = set(post) - set(un)
     if len(renderable) != d["renderable_expected"]:
         raise V3fInputError(f"held-out definition: {len(renderable)} renderable keys, expected {d['renderable_expected']}")
+    _verify_pin(post, d, renderable)
     return {
         "definition": d,
         "post_cut_keys": set(post),
@@ -844,7 +868,7 @@ def heldout_check(
         "footnote": held["footnote"],
         "n_scored": n - len(missing),
         "missing_keys": len(missing),
-        "missing_key_examples": [m[:16] for m in missing[:5]],
+        "missing_key_examples": [],
         "unrenderable_present": len(seen_unr),
         "unrenderable_present_examples": [m[:16] for m in seen_unr],
         "invalid_labels": invalid,
@@ -983,7 +1007,7 @@ def run_v3f(
     checks = []
     h1_detail = f"{ho['renderable_keys'] - ho['missing_keys']}/{ho['renderable_keys']} present"
     if ho["missing_keys"]:
-        h1_detail += f"; missing e.g. {ho['missing_key_examples']}"
+        h1_detail += f"; missing {ho['missing_keys']}"
         if not cand["info"].get("keys_provided"):
             h1_detail += "; pass --keys (prepared test rows with meta.redteam_key) to join the held-out keys"
     checks.append(

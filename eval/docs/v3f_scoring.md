@@ -65,9 +65,9 @@ FAIL H3 if a renderable key's gold label is not malicious.
 
 The key list and the definition are supplied out of band and must never be committed. Put them in
 `heldout/local/` (see `heldout/README.md`), or pass `--heldout-keys` / `--heldout-def`, or set
-`TRITON_HELDOUT_KEYS` / `TRITON_HELDOUT_DEF`. `heldout/pin.json` stores only the sha256 of the sorted,
-normalised key list. When that pin is present the scorer refuses a list that does not match it. A missing
-list or definition fails closed.
+`TRITON_HELDOUT_KEYS` / `TRITON_HELDOUT_DEF`. `heldout/pin.json` stores the sha256 of the sorted,
+normalised key list and the sha256 of the definition. Every load path checks that pin. A missing pin, a
+list that does not match, or a changed definition fails closed. A missing list or definition also fails closed.
 
 **Regression gate** (`--baseline-pred`): FAIL R1 when LANL red-team recall drops below the baseline's by more than
 `--regression-tol` (default 0: any drop), even if overall macro-F1 rises (`masked_by_overall_gain: true` is recorded).
