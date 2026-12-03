@@ -16,8 +16,9 @@ The injection guard scans every string in the alert, including ``detail``,
 not only the four fields above.
 
 ``/api/alerts`` columns other than ``id``, ``source``, ``rule`` and
-``fields`` are not used to choose a tenant or to authenticate, and they are
-not placed in the prompt or the retrieval query. ``device_id`` is an opaque
+``fields`` are not used to choose a tenant or to authenticate. Chimera
+``detail`` is also included in the prompt (inside ``<untrusted>``) and in
+the retrieval query (as a string of at most 1024 bytes). ``device_id`` is an opaque
 SIEM key. ``timestamp_ms``, ``machine_ip``, ``category``, ``severity``,
 ``mitre_id``, ``description``, ``disposition`` and ``analyst_id`` are copied
 through, aside from the poller's null-token and all-digit coercions in
