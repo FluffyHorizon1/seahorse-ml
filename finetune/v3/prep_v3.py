@@ -30,6 +30,13 @@ from pathlib import Path
 DATASET_ID = "lanl-cyber1"
 LICENCE = "CC0-1.0"
 PIN_REL = "eval/frozen/lanl-cyber1-v3.json"
+HELDOUT_PIN_REL = "eval/heldout/pin.json"
+EXPOSED_ID = "v3f-post-cut-exposed"
+DEFINITION_ID = "v3f-heldout-definition"
+EXPOSED_REL = "eval/heldout/local/v3f_test_redteam_keys_post_cut.txt"
+EXPOSED_STATUS = "exposed, retired as held-out"
+DEFINITION_STATUS = "retired"
+EXPOSED_SCOPE = ("heldout", "test", "train", "val")
 PUBLIC_REL = "finetune/v3/exclusions.public.json"
 LOCAL_NAME = "exclusions.lanl.local.json"
 INPUT_FORMAT = "triton_lanl_auth_features_v1"
@@ -248,6 +255,127 @@ def require_pentest(repo: Path, text: str) -> dict | None:
     if len(doc["ids"]) + len(doc["strings"]) != count:
         raise PrepError("exclusion-hash")
     return doc
+
+
+def registry_rows(text: str) -> list[list[str]]:
+    """Body rows of the DO_NOT_TRAIN table. The header and the separator are skipped."""
+    rows = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if not cells or cells[0].lower() == "added" or set(cells[0]) <= set("-: "):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def registry_row(text: str, ident: str) -> list[str] | None:
+    for cells in registry_rows(text):
+        if len(cells) > 4 and cells[4] == ident:
+            return cells
+    return None
+
+
+def _scope_parts(cell: str) -> list[str]:
+    return [part.strip() for part in re.split(r"[/,]", cell) if part.strip()]
+
+
+def _heldout_pin(repo: Path) -> dict | None:
+    path = repo / HELDOUT_PIN_REL
+    if not path.is_file():
+        return None
+    pin = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(pin, dict):
+        raise PrepError("registry")
+    return pin
+
+
+def retirement_problems(text: str, pin: dict) -> list[str]:
+    """The v3f definition stays, marked retired. The exposed list stays, by the pin's hash and count.
+
+    Old rows are retired, never deleted. A missing definition row, a changed pin hash, or a
+    status that is not the retired status is a problem. This does not read key values.
+    """
+    problems = []
+    exposed = registry_row(text, EXPOSED_ID)
+    definition = registry_row(text, DEFINITION_ID)
+    if exposed is None or len(exposed) < 11:
+        problems.append("exposed-row")
+    else:
+        if exposed[1].replace("\\", "/") != EXPOSED_REL:
+            problems.append("exposed-path")
+        if exposed[3].lower() != str(pin.get("keys_sha256", "")).lower():
+            problems.append("exposed-hash")
+        if exposed[5] != "lanl-cyber1-v1":
+            problems.append("exposed-kind")
+        if exposed[6] != str(pin.get("n_keys")):
+            problems.append("exposed-count")
+        if not set(EXPOSED_SCOPE) <= set(_scope_parts(exposed[7])):
+            problems.append("exposed-scope")
+        if exposed[10] != EXPOSED_STATUS:
+            problems.append("exposed-status")
+    if definition is None or len(definition) < 11:
+        problems.append("definition-row")
+    else:
+        raw = str(pin.get("definition_file_sha256", "")).lower()
+        if definition[3].lower() != raw or not re.fullmatch(r"[0-9a-f]{64}", raw):
+            problems.append("definition-hash")
+        if definition[10] != DEFINITION_STATUS:
+            problems.append("definition-status")
+    if pin.get("status") != DEFINITION_STATUS:
+        problems.append("pin-status")
+    for field in ("definition_sha256", "keys_sha256"):
+        digest = pin.get(field)
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest.lower()):
+            problems.append(f"pin-{field}")
+    if not isinstance(pin.get("n_keys"), int) or isinstance(pin.get("n_keys"), bool):
+        problems.append("pin-count")
+    return problems
+
+
+def require_exposed(repo: Path, text: str) -> dict:
+    """Load the exposed list. Hash and count must match the registry row, and the pin when it is present.
+
+    The file stays out of git. A missing row, a missing file, or a hash or count mismatch fails closed.
+    The returned entry excludes train, val, test, and held-out scoring.
+    """
+    cells = registry_row(text, EXPOSED_ID)
+    if cells is None or len(cells) < 11:
+        raise PrepError("exclusion")
+    if cells[1].replace("\\", "/") != EXPOSED_REL or cells[10] != EXPOSED_STATUS:
+        raise PrepError("registry")
+    digest = cells[3].lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise PrepError("exclusion")
+    try:
+        count = int(cells[6])
+    except ValueError:
+        raise PrepError("exclusion") from None
+    scope = _scope_parts(cells[7])
+    if not set(EXPOSED_SCOPE) <= set(scope):
+        raise PrepError("exclusion")
+    pin = _heldout_pin(repo)
+    if pin is not None and retirement_problems(text, pin):
+        raise PrepError("registry")
+    path = repo / EXPOSED_REL
+    if not path.is_file():
+        raise PrepError("exclusion")
+    try:
+        body = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise PrepError("exclusion-hash") from exc
+    if G.normalised_list_sha256(body) != digest or len(G.normalised_key_list(body)) != count:
+        raise PrepError("exclusion-hash")
+    return {
+        "kind": "lanl-cyber1-v1",
+        "name": EXPOSED_ID,
+        "n_keys": count,
+        "path": EXPOSED_REL,
+        "scope": scope,
+        "sha256": digest,
+        "sha256_kind": "sorted-normalised-list",
+    }
 
 
 def cidr_hit(text: str, markers: list[str]) -> bool:
@@ -866,12 +994,13 @@ class _SplitSample:
         return out
 
 
-def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[str]) -> list[dict]:
+def _extra_lists(repo: Path, rules: list[KeyRule], pin: dict, public_paths: set[str], skip: set[str] | None = None) -> list[dict]:
     pin_rel = str(pin["keys_relpath"]).replace("\\", "/")
+    skipped = skip or set()
     found = []
     for rule in rules:
         rel = rule.rel.replace("\\", "/")
-        if rel == pin_rel or rel in public_paths:
+        if rel == pin_rel or rel in public_paths or rel in skipped:
             continue
         if not (repo / rel).is_file():
             continue
@@ -926,6 +1055,7 @@ def prepare(
     key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
     if not key_file.is_file():
         raise PrepError("exclusion")
+    exposed = require_exposed(repo, text)
     pentest_doc = require_pentest(repo, text)
     out.mkdir(parents=True, exist_ok=True)
     if (out / "train_manifest.json").exists() and not replace:
@@ -935,7 +1065,8 @@ def prepare(
         baseline_lines = features.BASELINE_LINES
     public_lists, ent, public_cfg = load_public(repo)
     public_paths = {str(item["path"]).replace("\\", "/") for item in public_cfg["lists"]}
-    local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths)
+    local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths, skip={exposed["path"]})
+    local_lists.append(exposed)
     local_path = out / LOCAL_NAME
     written: list[Path] = []
     lists = list(public_lists)

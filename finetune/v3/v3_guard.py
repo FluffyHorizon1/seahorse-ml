@@ -29,6 +29,17 @@ def sha256_file(p, chunk: int = 1 << 22) -> str:
     return h.hexdigest()
 
 
+def normalised_key_list(text: str) -> list[str]:
+    """Strip, drop blanks, lowercase, unique, sort. This is the form the held-out pin hashes."""
+    return sorted({line.strip().lower() for line in text.splitlines() if line.strip()})
+
+
+def normalised_list_sha256(text: str) -> str:
+    """sha256 of a sorted, normalised key list (newline-joined, trailing newline)."""
+    payload = ("\n".join(normalised_key_list(text)) + "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def lanl_key(source: str, raw_line: str, occurrence: int) -> str:
     """lanl-cyber1-v1 key scheme shared with QA."""
     return H("lanl-cyber1", source, raw_line, occurrence)
@@ -87,11 +98,25 @@ def load_exclusions(cfg_path, base_dir=None, root=None):
             p = Path(root) / rel
         else:
             p = rel
-        got = sha256_file(p)
+        sha_kind = L.get("sha256_kind") or "file"
+        body = None
+        if sha_kind == "file":
+            got = sha256_file(p)
+        elif sha_kind == "sorted-normalised-list":
+            try:
+                body = Path(p).read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"HARD FAIL: exclusion list {L['name']} is not utf-8") from exc
+            got = normalised_list_sha256(body)
+        else:
+            raise ValueError(f"HARD FAIL: unknown sha256_kind {sha_kind} in {L['name']}")
         if got != L["sha256"]:
             raise ValueError(f"HARD FAIL: exclusion list {L['name']} sha256 {got} != expected {L['sha256']}")
         if L["kind"] in ("lanl-cyber1-v1", "text-sha256"):
-            ks = _keys(p)
+            if sha_kind == "sorted-normalised-list":
+                ks = set(normalised_key_list(body or ""))
+            else:
+                ks = _keys(p)
             n = len(ks)
         elif L["kind"] == "content-json":
             o = json.load(open(p, encoding="utf-8"))

@@ -210,3 +210,35 @@ def test_registered_row_id_fails_without_marker_in_text(registry):
     lists, ent, *_ = registry
     fails = G.hard_fail_checks({"train": [other_row("MA-EVAL-0007", "benign looking command")]}, lists, ent)
     assert any("malware-eval" in f for f in fails)
+
+
+def test_sorted_normalised_list_refuses_a_matching_row_in_every_split(tmp_path):
+    keys = [G.H("synthetic-exposed", index) for index in range(3)]
+    text = "\n\n".join(reversed([key.upper() for key in keys])) + "\n"
+    (tmp_path / "exposed.txt").write_text(text, encoding="utf-8")
+    digest = G.normalised_list_sha256(text)
+    assert digest == G.normalised_list_sha256("\n".join(sorted(keys)) + "\n")
+    cfg = {
+        "lists": [
+            {
+                "kind": "lanl-cyber1-v1",
+                "name": "exposed",
+                "n_keys": 3,
+                "path": "exposed.txt",
+                "scope": ["heldout", "test", "train", "val"],
+                "sha256": digest,
+                "sha256_kind": "sorted-normalised-list",
+            }
+        ]
+    }
+    (tmp_path / "exclusions.json").write_text(json.dumps(cfg), encoding="utf-8")
+    lists, ent, _ = G.load_exclusions(tmp_path / "exclusions.json", base_dir=tmp_path)
+    hit = lanl_row("row-hit", 10, auth_key=keys[1])
+    clean = lanl_row("row-clean", 10, auth_key=G.H("synthetic-other", 0))
+    for split in ("train", "val", "test", "heldout"):
+        assert any("DO_NOT_TRAIN" in item for item in G.row_violations(split, hit, lists, ent))
+        assert all("DO_NOT_TRAIN" not in item for item in G.row_violations(split, clean, lists, ent))
+    cfg["lists"][0]["sha256"] = G.H("not-the-list", 0)
+    (tmp_path / "exclusions.json").write_text(json.dumps(cfg), encoding="utf-8")
+    with pytest.raises(ValueError, match="sha256"):
+        G.load_exclusions(tmp_path / "exclusions.json", base_dir=tmp_path)

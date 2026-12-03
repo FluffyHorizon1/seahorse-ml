@@ -10,8 +10,13 @@ with no data, network or GPU:
   `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
   `load_exclusions(path, root=<repo>)`. The registry sha256 is the raw LF bytes of that file, the same
   digest and size the public-v1 manifest stores. Prep does not canonicalise the JSON. A CRLF copy fails
-  with `exclusion-hash`. The LANL key file stays out of git; its expected sha256 and count
+  with `exclusion-hash`.   The LANL key file stays out of git; its expected sha256 and count
   are read from `eval/frozen/lanl-cyber1-v3.json`.
+  The exposed v3f post-cut list is a separate exclusion. Its hash and count are
+  `eval/heldout/pin.json` (`keys_sha256` and `n_keys`). The file stays out of git.
+  Prep and the audit refuse a matching row in train, val, test, and held-out scoring.
+  A missing file, or a hash or count that does not match, fails closed. The v3f
+  definition is retired and is not deleted.
   `pentest-benchmark-v1` is also gitignored. The registry pins its sha256 and count. A missing file or a
   hash or count that does not match the registry fails prep and audit. `ids` and `files_sha256` stay
   provisional until ground-truth files exist, and `verified_by` is empty for QA. `LAB_BENCHMARK=1`
@@ -43,6 +48,7 @@ Assumptions the owner should check against the real LANL files:
 - Every row has `meta.source` `lanl-cyber1`, integer `meta.t`, and `licence` `CC0-1.0`.
 - Train is `t < 950400` and val is `1036800 <= t < 1070824`. Rows with `t >= 1078024` are written to `heldout.jsonl` for the audit and are not a training split. Host `C22409` below that cut is omitted. Both train and val must be non-empty.
 - The gitignored LANL key file named by the pin is required. Prep raises `exclusion` when it is missing and `exclusion-hash` when the sha256 or count does not match. The audit passes that list only through `load_exclusions` (`--exclusions`). It is never a hash-only held-out file. A hash-only held-out input is a hard failure. `do_not_train_checked: false` makes the audit fail.
+- The exposed v3f post-cut list is required as well. Its sorted-normalised hash and count come from `eval/heldout/pin.json`. A row whose key is in that list fails prep and the audit in every split, including held-out scoring. The v3f definition is retired. Old registry rows stay.
 - `--sample-target` caps train and val per class. Without it, every non-benign row is kept and benign rows are sampled only to the 30–70% band. Held-out rows are never sampled. The manifest records seen, kept and dropped. The audit fails when held-out kept is not seen.
 - A 2–15% slice is labelled suspicious, with the phrase in `alert.fields` and a next step that sends the alert to a human. The share is an exact match of those templates. They are not the public held-out injection phrases.
 - Event identity is on `meta` only. A train row whose alert body matches a held-out alert, or whose fields differ by one field that is not the event time, fails leakage and the guard.

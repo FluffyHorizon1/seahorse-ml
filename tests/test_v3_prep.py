@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import re
 import socket
 import sys
 from pathlib import Path
@@ -47,6 +48,41 @@ def _write(path: Path, lines: list[str], newline="\n") -> None:
     path.write_bytes(("".join(line + newline for line in lines)).encode("utf-8"))
 
 
+def _normalised_digest(keys: list[str]) -> str:
+    payload = ("\n".join(sorted({key.strip().lower() for key in keys if key.strip()})) + "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _rewrite_exposed_row(text: str, digest: str, count: int) -> str:
+    found = False
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) > 4 and cells[4] == "v3f-post-cut-exposed":
+                cells[2] = re.sub(r"\(\d+\)", f"({count})", cells[2], count=1)
+                cells[3] = digest
+                cells[6] = str(count)
+                line = "| " + " | ".join(cells) + " |"
+                found = True
+        lines.append(line)
+    if not found:
+        raise AssertionError("exposed registry row missing")
+    return "\n".join(lines) + "\n"
+
+
+def _install_exposed(repo: Path, keys: list[str]) -> str:
+    """Point the copied registry at a synthetic list. The digest is computed here; no committed key."""
+    rel = "eval/heldout/local/v3f_test_redteam_keys_post_cut.txt"
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
+    digest = _normalised_digest(keys)
+    registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
+    registry.write_text(_rewrite_exposed_row(registry.read_text(encoding="utf-8"), digest, len(keys)), encoding="utf-8")
+    return digest
+
+
 def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     """A repo copy whose key file matches its own pin. Independent of the real list."""
     repo = tmp_path / "repo"
@@ -66,6 +102,7 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     )
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
+    text = _rewrite_exposed_row(text, _normalised_digest(["ab" * 32]), 1)
     marker_doc = {"files_sha256": {}, "ids": [], "strings": [".lab.test", "192.0.2.0/24"]}
     raw = json.dumps(marker_doc, sort_keys=True) + "\n"
     (repo / "finetune" / "v3").mkdir(parents=True)
@@ -75,6 +112,9 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
         f"| 2026-11-30 | finetune/v3/pentest_benchmark_v1.json | content-json ({len(marker_doc['strings'])}) | {marker_sha} |\n"
     )
     (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(text, encoding="utf-8")
+    exposed = repo / "eval" / "heldout" / "local" / "v3f_test_redteam_keys_post_cut.txt"
+    exposed.parent.mkdir(parents=True, exist_ok=True)
+    exposed.write_text(("ab" * 32) + "\n", encoding="utf-8")
     pin = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
     pin["keys_sha256"] = digest
     pin["n_keys"] = len(keys)
@@ -130,6 +170,64 @@ def test_registry_folders_and_pin_agreement(prep):
     prep._agree_with_pin(keys, pin)
     assert prep.lanl_list_entry(pin)["sha256"] == pin["keys_sha256"]
     assert prep.lanl_list_entry(pin)["n_keys"] == pin["n_keys"]
+
+
+def test_exposed_list_retirement_matches_the_pin(prep):
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    pin = json.loads((ROOT / prep.HELDOUT_PIN_REL).read_text(encoding="utf-8"))
+    assert prep.retirement_problems(text, pin) == []
+    assert pin["status"] == "retired"
+    assert pin["n_keys"] == 300
+    definition = prep.registry_row(text, prep.DEFINITION_ID)
+    assert definition is not None and definition[10] == prep.DEFINITION_STATUS
+    assert definition[3] == pin["definition_file_sha256"]
+    assert not (ROOT / prep.EXPOSED_REL).exists()
+    with pytest.raises(prep.PrepError, match="exclusion"):
+        prep.require_exposed(ROOT, text)
+    dropped = "\n".join(line for line in text.splitlines() if prep.DEFINITION_ID not in line) + "\n"
+    assert "definition-row" in prep.retirement_problems(dropped, pin)
+    exposed = prep.registry_row(text, prep.EXPOSED_ID)
+    assert exposed is not None
+    changed = text.replace(exposed[10], "active", 1)
+    assert "exposed-status" in prep.retirement_problems(changed, pin)
+
+
+def test_prep_and_audit_refuse_an_exposed_key(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    exposed = (repo / prep.EXPOSED_REL).read_text(encoding="utf-8").splitlines()[0]
+    assert audit.audit_dir(out, repo)["ok"]
+    for split in ("train", "val", "heldout"):
+        path = out / f"{split}.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        original = rows[0]["meta"].get("auth_key")
+        rows[0]["meta"]["auth_key"] = exposed
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        failed = audit.audit_dir(out, repo)
+        assert failed["ok"] is False
+        assert failed["checks"]["v3_guard"]["ok"] is False
+        assert failed["checks"]["exposed"]["ok"] is True
+        rows[0]["meta"]["auth_key"] = original
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert audit.audit_dir(out, repo)["ok"]
+
+
+def test_prepare_refuses_a_redteam_key_on_the_exposed_list(prep, tmp_path):
+    repo = _isolated_repo(tmp_path)
+    raw = "30,M0@DOM1,C500,C600"
+    key = hashlib.sha256(f"lanl-cyber1|redteam|{raw}|0".encode()).hexdigest()
+    _install_exposed(repo, [key])
+    work = tmp_path / "work"
+    lanl = work / "lanl"
+    lanl.mkdir(parents=True)
+    lines = [
+        _auth("U1@DOM1", "C100", "C200", 1),
+        _auth("U1@DOM1", "C100", "C201", 2),
+        _auth("M0@DOM1", "C500", "C600", 30),
+    ]
+    _write(lanl / "auth.txt", lines)
+    _write(lanl / "redteam.txt", [raw])
+    with pytest.raises(prep.PrepError, match="exclusion"):
+        prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, baseline_lines=2, repo=repo)
 
 
 def test_backslash_work_folder_is_excluded(prep, tmp_path):

@@ -278,12 +278,28 @@ def audit_dir(out, repo=None) -> dict:
                 lists, ent, paths = [], G.entity_regex(), []
                 info = {"n_keys": 0, "present": False}
                 report["checks"]["exclusions"] = {"n_keys": 0, "ok": False, "present": False}
+            exposed_cfg = out / ".exposed-audit.json"
+            try:
+                exposed = prep.require_exposed(repo, prep._registry_text(repo, None))
+                prep.write_local_config(exposed_cfg, [exposed])
+                more, _exposed_ent, _cfg = G.load_exclusions(exposed_cfg, root=repo)
+                lists.extend(more)
+                paths = [*paths, exposed_cfg]
+                report["checks"]["exposed"] = {"n_keys": exposed["n_keys"], "ok": True}
+            except (OSError, ValueError, prep.PrepError) as exc:
+                code = exc.code if isinstance(exc, prep.PrepError) else "exclusion"
+                report["checks"]["exposed"] = {"code": code, "ok": False}
+                failures.append(f"exposed {code}")
             # Held-out rows go in as JSONL. The LANL key list is an exclusion config, never a hash-only --heldout.
-            leak = leakage.audit(
-                {"heldout": held, "train": train, "val": val},
-                exclusions=paths or None,
-                exclusion_root=repo,
-            )
+            try:
+                leak = leakage.audit(
+                    {"heldout": held, "train": train, "val": val},
+                    exclusions=paths or None,
+                    exclusion_root=repo,
+                )
+            finally:
+                if exposed_cfg.is_file():
+                    exposed_cfg.unlink()
             by_id = {str(row.get("id")): row for row in labelled}
             held_ids = {str(row.get("id")) for row in held}
             held_full, held_masked = _held_index(held)
@@ -404,7 +420,8 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["pentest"] = {"ok": False, "code": exc.code}
                 failures.append(f"pentest {exc.code}")
             try:
-                guard_fails = list(G.hard_fail_checks(groups, lists, ent))
+                guard_groups = {"test": held, "train": train, "val": val}
+                guard_fails = list(G.hard_fail_checks(guard_groups, lists, ent))
             except TypeError:
                 guard_fails = ["non-integer t"]
             if any(prep.content_key(row["alert"]) in held_content for row in train + val):

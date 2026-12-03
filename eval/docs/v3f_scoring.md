@@ -1,5 +1,7 @@
 # v3f scoring mode
 
+The v3f held-out definition is retired. The scorer below still loads the definition it is given and checks `heldout/pin.json`. The key list and the definition stay out of git. A later change retires this scoring use. This note does not define a replacement test window.
+
 `python -m triton_eval v3f-score` scores **any predictions JSONL** against the v3f eval rows. It makes no model calls and
 no network calls (CPU, a few seconds for the real test split). Real v3f predictions are not in this repo yet; the GPU
 eval re-run is pending.
