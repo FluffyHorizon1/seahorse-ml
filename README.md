@@ -119,9 +119,11 @@ ruff check . && ruff format --check . && pytest
 and capture day, with a sha256 manifest. The labels are AI-drafted by `bc-df8e05b0` and pending human/QA
 review. `finetune/v3/exclusions.public.json` makes the v3 leakage guard reject those row ids and alert-body
 hashes in train and val. The labelling rules are in `eval/docs/public_heldout_labelling.md`. LANL events are
-not in this set. The LANL v3 definition (test is t >= 1078024; C22409 before that cut is dropped, not labelled
-test; checksum of the gitignored key list; `build_v3_heldout` on main and the decompressed redteam.txt sha256)
-is `eval/frozen/lanl-cyber1-v3.json`.
+not in this set. D1' is the live LANL split: train `[1, 424800)` and `[525600, 950400)`; buffers
+`[424800, 432000)` and `[518400, 525600)`; validation day 5 `[432000, 518400)`; held-out block
+`[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host; burned
+`t >= 1078024`. The v3f set is retired, stays loaded as do-not-train, and is not a scoring gate.
+The historical v3 pin is `eval/frozen/lanl-cyber1-v3.json`.
 
 The harness itself is documented in `eval/README.md`.
 

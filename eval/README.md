@@ -49,11 +49,15 @@ sha256. Labels are credited to `bc-df8e05b0 (AI-drafted, pending human/QA review
 `finetune/v3/exclusions.public.json` is what the v3 leakage guard loads so those ids and alert-body hashes
 cannot enter train or val. Labelling rules: `docs/public_heldout_labelling.md`.
 
-`frozen/lanl-cyber1-v3.json` pins the LANL v3 held-out (test is t >= 1078024; C22409 before that cut is
-dropped rather than labelled test; 315 keys, sha256 `875e7ccc…`). The keys come from
-`triton_eval.lanl_eval_sets.build_v3_heldout` on main, over decompressed `redteam.txt` sha256
-`6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532` (749 lines). The key file stays gitignored.
-Nothing in `frozen/public-v1/` is LANL data.
+D1' is the live LANL split. Train is `[1, 424800)` and `[525600, 950400)`. Buffers are
+`[424800, 432000)` and `[518400, 525600)`. Validation is day 5, `[432000, 518400)`. The held-out
+block is `[1036800, 1078024)`, minus the previously exposed 300 and the dropped held-out host.
+`t >= 1078024` is burned. The v3f set is retired. It stays loaded as do-not-train, and `v3f-score`
+refuses it as a gate. `frozen/lanl-cyber1-v3.json` is the historical v3 pin (315 keys, sha256
+`875e7ccc…`). That pin records the decompressed redteam file sha256
+`6bbc0c7dff64e476efb08fef260822b058fd09d44d17ec488a16e80474d1e532` (749 lines), a public pin
+already stored on the historical file. The key file stays gitignored. Nothing in `frozen/public-v1/`
+is LANL data.
 
 ## Not in git
 

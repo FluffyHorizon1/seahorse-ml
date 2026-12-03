@@ -213,9 +213,15 @@ list live in the held-out definition file, not in this document. That file and
 the key list are supplied out of band and must never be committed. The
 repository pins only the sha256 of the sorted, normalised key list.
 
-That v3f definition is retired. The pin remains so the exposed list can be
-recognised by hash and count. Section 6 is the exclusion rule. This section
-does not define a replacement test window.
+That v3f definition is retired. The scorer refuses to load it as a gate and
+names the registry row `v3f-heldout-definition`. It stays loadable for
+historical reporting. The pin remains so the exposed list can be recognised
+by hash and count. Section 6 is the exclusion rule. D1' is the live split:
+train `[1, 424800)` and `[525600, 950400)`; buffers `[424800, 432000)` and
+`[518400, 525600)`; validation day 5 `[432000, 518400)`; held-out block
+`[1036800, 1078024)` minus the previously exposed 300 and the dropped
+held-out host; burned `t >= 1078024`. The retired v3f set stays loaded as
+do-not-train.
 
 ## 5. Licence registry
 
@@ -318,7 +324,7 @@ and secret patterns are in `docs/audits/data-quality.md`.
 
 | Check | Threshold or rule | Severity |
 |---|---|---|
-| Time split on the time-stamped corpus | Train `t < 950400`. Validation `1036800 <= t < 1070824`. Test `t >= 1078024`. No train or validation row at or past the cut `1078024`. | Hard fail |
+| Time split on the time-stamped corpus | D1' train `[1, 424800)` and `[525600, 950400)`. Buffers `[424800, 432000)` and `[518400, 525600)`. Validation day 5 `[432000, 518400)`. Held-out block `[1036800, 1078024)` minus the previously exposed 300 and the dropped held-out host. Burned `t >= 1078024`. No train or validation row in a buffer, the gap, the held-out block, or the burned region. | Hard fail |
 | Designated held-out host | Absent from train and validation at every time. | Hard fail |
 | Identical alert bodies across splits | None between train and val/test (non-injection rows). | Fail or warn as implemented in the audit |
 | Command-line near-duplicates | Jaccard similarity of normalised bodies `>= 0.85`; bodies shorter than 30 characters ignored. | Hard fail if across the train/held-out cut |
@@ -326,7 +332,7 @@ and secret patterns are in `docs/audits/data-quality.md`.
 | Labels mixed under every underlying dataset | Maximum class share must be `< 0.95`. | Hard fail |
 | Frequent entity purity in train | A value with `>= 20` rows and `>= 95%` one verdict is reported. | WARN |
 | Class balance | Every verdict `>= 5%` of each split. | WARN if missed |
-| Validation size | `val >= 500` rows, and at least 85% of the pre-drop size when that size is known. | Hard fail (exceptions only via a gate-decision file) |
+| Validation counts | At least 5 malicious validation rows after rendering and dedupe (about 21 expected on day 5). The validation set is non-empty. Its benign share stays inside 30–70%. The validation row count is reported and has no floor. | Hard fail on the three checks. The row count is informational |
 | Login-attack floor (later wording) | At least 48 non-held-out login-source malicious rows in train and 5 in validation. The earlier wording is `min(100, 5% of login-source rows)` in the same splits. | Hard fail when login training is in scope |
 | Retrieval candidate count | Recorded `k` must be 8. | Checked in the audit |
 | Integrity | Each split file's sha256 must match the split manifest. | Hard fail |
@@ -334,6 +340,17 @@ and secret patterns are in `docs/audits/data-quality.md`.
 Confidence must vary within each `(source, verdict)` group (more than three
 distinct values). Rendered login entities, before masking, must be disjoint
 from every test login entity, and no rendered login rows may appear in test.
+
+Finnian approved superseding that entity-disjointness rule for LANL on
+3 Dec 2026. For LANL the same-host false-positive rate is reported and is
+not a gate. This is a recorded decision. It is pending the owner's written
+gate-decision file, and it is not final policy beyond that record.
+
+Run size is `N = min(1500, cap)`, where `cap` is the maximum row count the
+30–70% benign band allows for the kept train positives. The audit computes
+`cap` from those kept counts and hard-fails when the train row count exceeds
+it. A pilot is about 1000 examples. Real kept counts come from the off-git
+re-prep and are not in this repository.
 
 ## 8. Gate-decision files
 

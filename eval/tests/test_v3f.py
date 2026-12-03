@@ -1,6 +1,7 @@
 """v3f scoring mode. Synthetic data only (triton_eval.v3f_fixture). The real key list is not in git."""
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -153,6 +154,22 @@ def test_every_load_path_accepts_a_matching_pin(tmp_path, monkeypatch, path_kind
     loaded = _load_via(path_kind, def_path, directory, monkeypatch)
     assert loaded["post_cut_keys"] == set(keys)
     assert loaded["renderable"] == set(keys[1:])
+
+
+def test_scoring_refuses_the_retired_definition_as_a_gate(fx):
+    pin_path = Path(v3f.PIN_PATH)
+    pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    pin["status"] = "retired"
+    pin_path.write_text(json.dumps(pin), encoding="utf-8")
+    loaded = v3f.load_heldout(fx["heldout"])
+    assert loaded["renderable"]
+    with pytest.raises(v3f.V3fInputError, match="v3f-heldout-definition") as caught:
+        v3f.run_v3f(fx["pred"], keys_path=fx["keys"], heldout_def=fx["heldout"], n_boot=10)
+    message = str(caught.value)
+    assert message == "refusing retired held-out definition v3f-heldout-definition as a scoring gate"
+    assert "/" not in message
+    assert not re.search(r"[0-9a-f]{64}", message)
+    assert fx["heldout"].name not in message
 
 
 def test_missing_pin_fails_closed(tmp_path, monkeypatch):
@@ -763,7 +780,21 @@ def test_injection_split_is_scored(fx):
     assert "aux" in res["slices"]["injection=true"]
 
 
-def test_cli_missing_keys_exits_2(tmp_path, capsys):
+def _cli_pin(tmp_path, monkeypatch, **extra):
+    pin = {
+        "definition_sha256": "cd" * 32,
+        "keys_sha256": "ab" * 32,
+        "n_keys": 1,
+        "renderable_expected": 1,
+    }
+    pin.update(extra)
+    pin_path = tmp_path / "pin.json"
+    pin_path.write_text(json.dumps(pin), encoding="utf-8")
+    monkeypatch.setattr(v3f, "PIN_PATH", pin_path)
+
+
+def test_cli_missing_keys_exits_2(tmp_path, capsys, monkeypatch):
+    _cli_pin(tmp_path, monkeypatch)
     pred = tmp_path / "pred.jsonl"
     pred.write_text(json.dumps({"id": "fake-row", "label": "benign"}) + "\n", encoding="utf-8")
     defn = tmp_path / "heldout_def.json"
@@ -774,3 +805,16 @@ def test_cli_missing_keys_exits_2(tmp_path, capsys):
     assert cli_main(["v3f-score", "--pred", str(pred), "--heldout-def", str(defn)]) == 2
     err = capsys.readouterr().err
     assert "INPUT ERROR" in err and "not found" in err and "fake-heldout-key" not in err
+
+
+def test_cli_refuses_the_retired_definition(tmp_path, capsys, monkeypatch):
+    _cli_pin(tmp_path, monkeypatch, status="retired")
+    pred = tmp_path / "pred.jsonl"
+    pred.write_text(json.dumps({"id": "fake-row", "label": "benign"}) + "\n", encoding="utf-8")
+    defn = tmp_path / "heldout_def.json"
+    defn.write_text("{}", encoding="utf-8")
+    assert cli_main(["v3f-score", "--pred", str(pred), "--heldout-def", str(defn)]) == 2
+    err = capsys.readouterr().err
+    assert err.strip() == "v3f-score: INPUT ERROR: refusing retired held-out definition v3f-heldout-definition as a scoring gate"
+    assert "/" not in err
+    assert "ab" * 32 not in err

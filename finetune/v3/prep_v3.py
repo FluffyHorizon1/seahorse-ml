@@ -113,6 +113,7 @@ class KeyRule:
     n_keys: int | None
     kind: str
     row: str = ""
+    row_id: str = ""
 
 
 def _split_root(path: str) -> tuple[str, str]:
@@ -158,7 +159,10 @@ def parse_registry(text: str) -> tuple[list[FolderRule], list[KeyRule]]:
         if kind is None or not re.fullmatch(r"[0-9a-f]{64}", digest):
             continue
         found = re.search(r"\((\d+)\)", contents)
-        keys.append(KeyRule(Path(rel).name, rel, digest, int(found.group(1)) if found else None, kind, path))
+        row_id = cells[4].strip() if len(cells) > 4 else ""
+        if not row_id or row_id.lower() == "id" or set(row_id) <= set("-: "):
+            row_id = ""
+        keys.append(KeyRule(Path(rel).name, rel, digest, int(found.group(1)) if found else None, kind, path, row_id))
     if not folders:
         raise PrepError("registry")
     return folders, keys
@@ -622,13 +626,74 @@ def _key_hit(keys: list[str], lists) -> bool:
 
 
 def policy_ranges() -> dict[str, list[list[int]]]:
-    """Closed integer seconds. Burned has no end; the pair records the first burned second."""
+    """Closed integer seconds for train, val, and the held-out block. Burned is not a range."""
     return {
         "train": [[1, G.TRAIN_FIRST_END - 1], [G.TRAIN_SECOND_START, G.TRAIN_END - 1]],
         "val": [[G.VAL_START, G.VAL_END - 1]],
         "test": [[G.TEST_START, G.BURNED_START - 1]],
-        "burned": [[G.BURNED_START, G.BURNED_START]],
     }
+
+
+def burned_field() -> dict[str, int]:
+    """t >= start is burned. The region has no end, so it is not a closed pair."""
+    return {"start": G.BURNED_START}
+
+
+# At least this many malicious val rows after render and dedupe. There is no val row-count floor.
+VAL_MIN_POSITIVES = 5
+# Planned run size is min(this, the compose cap). A pilot is about 1000 examples.
+RUN_SIZE_CEILING = 1500
+
+
+def _positives(rows: list[dict]) -> int:
+    return sum((row.get("gold") or {}).get("verdict") == "malicious" for row in rows)
+
+
+def compose_cap(n_positives: int) -> int:
+    """Maximum rows the 30–70% benign band allows for this many kept non-benign rows.
+
+    This is the same upper bound ``_compose`` uses when enough benign rows are available.
+    The kept positive count comes from the audited rows. Real kept counts from a re-prep
+    are not in this repository.
+    """
+    if n_positives < 1:
+        return 0
+    high = math.floor((BENIGN_SHARE[1] / BENIGN_SHARE[0]) * n_positives + 1e-9)
+    return high + n_positives
+
+
+def planned_run_size(cap: int) -> int:
+    """N = min(ceiling, cap). The ceiling is not a planned example count by itself."""
+    return min(RUN_SIZE_CEILING, max(0, cap))
+
+
+def val_count_findings(rows: list[dict]) -> tuple[dict[str, int], list[str]]:
+    """Counts-only val checks. The row count is reported and is not a floor.
+
+    Hard when the split is empty, when malicious rows are below ``VAL_MIN_POSITIVES``,
+    or when the benign share is outside the 30–70% band ``_compose`` already uses.
+    """
+    n = len(rows)
+    positives = _positives(rows)
+    benign = sum((row.get("gold") or {}).get("verdict") == "benign" for row in rows)
+    counts = {"benign": benign, "n": n, "positives": positives}
+    findings: list[str] = []
+    if n == 0:
+        findings.append("val-empty")
+    if positives < VAL_MIN_POSITIVES:
+        findings.append("val-positives")
+    if n and not _band(benign / n, BENIGN_SHARE):
+        findings.append("val-band")
+    return counts, findings
+
+
+def run_size_finding(rows: list[dict]) -> tuple[dict[str, int], list[str]]:
+    """Cap from kept train positives. Hard when the train row count exceeds that cap."""
+    positives = _positives(rows)
+    cap = compose_cap(positives)
+    n = len(rows)
+    counts = {"cap": cap, "n": n, "planned_n": planned_run_size(cap), "positives": positives}
+    return counts, ["run-size"] if n > cap else []
 
 
 BENIGN_SHARE = (0.30, 0.70)
@@ -1004,6 +1069,15 @@ class _SplitSample:
         return out
 
 
+def _pin_row_id(rules: list[KeyRule], pin: dict) -> str:
+    """Registry row id for the pinned key list. The message does not include a path."""
+    rel = str(pin["keys_relpath"]).replace("\\", "/").strip("/")
+    for rule in rules:
+        if rule.rel.replace("\\", "/").strip("/") == rel and rule.row_id:
+            return rule.row_id
+    return "lanl-cyber1-v3-heldout"
+
+
 def _folder_row(rule: KeyRule) -> bool:
     raw = re.sub(r"\s*\([^)]*\)", "", (rule.row or "").replace("\\", "/")).strip()
     return raw.endswith("/")
@@ -1022,8 +1096,8 @@ def _extra_lists(
 
     ``skip`` is the exposed list path: ``require_exposed`` already loaded it. A directory row is a
     folder rule. prepare() passes strict=True. Any other missing list, including the pinned
-    315-key file, raises PrepError. The message names the registry row and nothing else. The
-    default leaves a missing list unloaded, so a check that does not prepare still runs.
+    315-key file, raises PrepError. The message names the registry row id and nothing else.
+    The default leaves a missing list unloaded, so a check that does not prepare still runs.
     """
     pin_rel = str(pin["keys_relpath"]).replace("\\", "/").strip("/")
     skipped = {item.replace("\\", "/").strip("/") for item in (skip or set())}
@@ -1038,7 +1112,7 @@ def _extra_lists(
             continue
         if not path.is_file():
             if strict:
-                missing.append(rule.row or rel)
+                missing.append(rule.row_id or "registry-row")
             continue
         if rel == pin_rel or rel in public_paths:
             continue
@@ -1094,7 +1168,7 @@ def prepare(
             raise PrepError(problem)
     key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
     if not key_file.is_file():
-        raise PrepError("exclusion", key_file.relative_to(repo).as_posix())
+        raise PrepError("exclusion", _pin_row_id(key_rules, pin))
     exposed = require_exposed(repo, text)
     pentest_doc = require_pentest(repo, text)
     out.mkdir(parents=True, exist_ok=True)
@@ -1332,6 +1406,7 @@ def _manifest(
             "auth": {"file": auth.name, "sha256": G.sha256_file(auth)},
             "redteam": {"file": redteam.name, "sha256": G.sha256_file(redteam)},
         },
+        "burned": burned_field(),
         "splits": splits,
         "target_schema": "triage-v1",
         "time_ranges": ranges,
