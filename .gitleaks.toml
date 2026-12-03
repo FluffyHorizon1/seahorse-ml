@@ -21,8 +21,19 @@ description = "Contract idempotency keys are SHA-256 digests"
 regexTarget = "match"
 regexes = ['''(?i)idempotency_key"\s*:\s*"[a-f0-9]{64}"''']
 
-# v3f held-out rows store the red-team event hash in a field named "key".
+# v3f red-team event hashes live in a JSON field named exactly "key".
+# The opening quote is part of the pattern so api_key / secret_key / private_key cannot match.
+# regexTarget is the whole line, because the generic-api-key match starts at "key" and drops that quote.
+# paths AND the regex: only these two files, and only that exact field.
+# Pinned gitleaks 8.30.1 still skips a path-matched file before the regex runs, so today
+# this entry allowlists those two files wholesale. The anchored regex is what applies
+# once path and regex are evaluated together, and it does not match a prefixed field.
 [[allowlists]]
 description = "v3f red-team event keys are SHA-256 digests"
-regexTarget = "match"
-regexes = ['''(?i)key"\s*:\s*"[a-f0-9]{64}"''']
+condition = "AND"
+paths = [
+  '''(?:^|/)eval/heldout/v3f_heldout_definition\.json$''',
+  '''(?:^|/)eval/examples/v3f_summary\.example\.json$''',
+]
+regexTarget = "line"
+regexes = ['''(?i)"key"\s*:\s*"[a-f0-9]{64}"''']
