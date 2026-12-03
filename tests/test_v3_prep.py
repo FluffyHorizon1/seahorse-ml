@@ -530,11 +530,14 @@ def test_benign_pair_recurrence_across_the_cut_is_not_leakage(prep, audit, tmp_p
     g = prep.G
     lines = [_auth("U0@DOM1", "C1", "C2", 1), _auth("U0@DOM1", "C1", "C3", 2)]
     reds = []
-    for i in range(6):
+    for i in range(8):
         lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", 100 + i))
-        lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", g.CUT + 10 + i))
+        if i < 6:
+            lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", g.CUT + 10 + i))
         lines.append(_auth(f"M{i}@DOM1", f"C{3000 + i}", f"C{4000 + i}", 200 + i))
         reds.append(f"{200 + i},M{i}@DOM1,C{3000 + i},C{4000 + i}")
+    for i in range(20):
+        lines.append(_auth(f"K{i}@DOM1", f"C{1100 + i}", f"C{2100 + i}", 300 + i))
     for i in range(14):
         lines.append(_auth(f"VB{i}@DOM1", f"C{5000 + i}", f"C{6000 + i}", g.VAL_START + i))
         lines.append(_auth(f"VM{i}@DOM1", f"C{7000 + i}", f"C{8000 + i}", g.VAL_START + 30 + i))
@@ -547,7 +550,8 @@ def test_benign_pair_recurrence_across_the_cut_is_not_leakage(prep, audit, tmp_p
     detail = (out / "failures.local.json").read_text(encoding="utf-8") if (out / "failures.local.json").is_file() else ""
     assert report["checks"]["leakage"]["ok"] is True, detail[:4000]
     assert report["checks"]["v3_guard"]["ok"] is True, report["checks"]["v3_guard"]
-    assert manifest["dropped_heldout_match"]["train"] > 0
+    assert manifest["dropped_heldout_match"]["train"] == 6
+    assert report["checks"]["shares"]["ok"] is True
     assert "excused_recurrence" in report["checks"]["leakage"]
 
     train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -633,6 +637,87 @@ def test_heldout_comparison_stays_bounded(audit):
     assert rss < 1_000_000, rss
     assert any("content overlap" in item for item in report["hard"])
     assert matched[-1] is not None
+
+
+def test_recurrence_rates_keep_the_benign_share(prep, audit, tmp_path):
+    """10%, 30% and 60% of benign pairs repeating still land in the share band."""
+    g = prep.G
+    for rate in (0.10, 0.30, 0.60):
+        repo = _isolated_repo(tmp_path / f"r{int(rate * 100)}")
+        work = tmp_path / f"w{int(rate * 100)}"
+        lanl = work / "lanl"
+        lanl.mkdir(parents=True)
+        lines = [_auth("U0@DOM1", "C1", "C2", 1), _auth("U0@DOM1", "C1", "C3", 2)]
+        reds = []
+        n_benign, n_mal = 100, 40
+        n_recur = int(n_benign * rate)
+        for i in range(n_benign):
+            lines.append(_auth(f"B{i}@DOM1", f"C{1000 + i}", f"D{1000 + i}", 100 + i))
+            if i < n_recur:
+                lines.append(_auth(f"B{i}@DOM1", f"C{1000 + i}", f"D{1000 + i}", g.CUT + i))
+        for i in range(n_mal):
+            lines.append(_auth(f"M{i}@DOM1", f"C{3000 + i}", f"D{3000 + i}", 400 + i))
+            reds.append(f"{400 + i},M{i}@DOM1,C{3000 + i},D{3000 + i}")
+        for i in range(14):
+            lines.append(_auth(f"VB{i}@DOM1", f"C{5000 + i}", f"D{5000 + i}", g.VAL_START + i))
+            lines.append(_auth(f"VM{i}@DOM1", f"C{7000 + i}", f"D{7000 + i}", g.VAL_START + 40 + i))
+            reds.append(f"{g.VAL_START + 40 + i},VM{i}@DOM1,C{7000 + i},D{7000 + i}")
+        _write(lanl / "auth.txt", lines)
+        _write(lanl / "redteam.txt", reds)
+        out = work / "v3"
+        manifest = prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2, repo=repo, seed=3)
+        report = audit.audit_dir(out, repo)
+        assert manifest["dropped_heldout_match"]["train"] == n_recur
+        assert report["checks"]["shares"]["ok"] is True, (rate, report["checks"]["shares"])
+
+
+def test_short_fixture_text_matches_a_whole_field_only(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    short = "测短句七个字"
+    longer = "前缀" + short + "后缀还要更长一些"
+    assert len(short) < 16
+    fixture = repo / "tests" / "fixtures" / "short_do_not_train.jsonl"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(json.dumps({"text": short, "do_not_train": True}) + "\n", encoding="utf-8")
+    registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
+    registry.write_text(
+        registry.read_text(encoding="utf-8")
+        + "| 2026-12-03 | tests/fixtures/short_do_not_train.jsonl | test-only, do_not_train | n/a |\n",
+        encoding="utf-8",
+    )
+
+    def plant(value: str) -> dict:
+        rows = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+        rows[0]["alert"]["fields"]["user"] = value
+        (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        _reseal_train(prep, out)
+        return audit.audit_dir(out, repo)
+
+    caught = plant(short)
+    assert caught["checks"]["do_not_train_text"]["ok"] is False
+    assert caught["checks"]["manifest"]["ok"] is True
+    missed = plant(longer)
+    assert missed["checks"]["do_not_train_text"]["ok"] is True
+
+
+def test_every_registered_fixture_text_is_caught_as_a_field(prep):
+    path = ROOT / "tests" / "fixtures" / "pr39_guard_gaps.jsonl"
+    texts = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        text = item.get("text")
+        if isinstance(text, str) and text.strip():
+            texts.append(text)
+    distinct = list(dict.fromkeys(texts))
+    assert len(distinct) == 41
+    long_needles, short_needles, skipped = prep.do_not_train_needles(ROOT)
+    assert skipped == []
+    for text in distinct:
+        for field in ("user", "note"):
+            row = {"alert": {"source": "auth", "rule": "rule", "fields": {field: text, "other": "ordinary authentication text"}}}
+            assert prep.row_contains_forbidden(row, long_needles, short_needles), len(text)
 
 
 def _reseal_train(prep, out: Path) -> None:

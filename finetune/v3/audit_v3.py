@@ -354,11 +354,10 @@ def audit_dir(out, repo=None) -> dict:
             report["checks"]["injection_templates"] = {"n_paths": len(template_hits), "ok": not template_hits}
             if template_hits:
                 failures.append("injection template overlaps DO_NOT_TRAIN")
-            needles, skipped_files = prep.do_not_train_needles(repo)
+            long_needles, short_needles, skipped_files = prep.do_not_train_needles(repo)
             contaminated = []
             for row in train + val:
-                haystack = prep.row_haystack(row)
-                if any(needle in haystack for needle in needles):
+                if prep.row_contains_forbidden(row, long_needles, short_needles):
                     contaminated.append(str(row.get("id")))
             text_ok = not contaminated and not skipped_files
             report["checks"]["do_not_train_text"] = {

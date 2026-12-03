@@ -315,5 +315,9 @@ def _minhash_banded(items, thr: float, bands: int):
 def minhash_pairs(items, thr: float = 0.8, perms: int = 64, bands: int = 16):
     """items: [(id, text)] -> [(id_a, id_b, jaccard)], exact 5-gram Jaccard >= thr (LSH candidates, exact verify)."""
     if len(items) <= _LSH_EXACT_BUCKET:
+        try:
+            import numpy  # noqa: F401
+        except ImportError:
+            return _minhash_banded(items, thr, bands)
         return _minhash_numpy(items, thr, perms, bands)
     return _minhash_banded(items, thr, bands)

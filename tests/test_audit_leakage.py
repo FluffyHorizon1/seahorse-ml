@@ -425,14 +425,25 @@ def test_sha256_event_keys_are_not_card_numbers(tmp_path):
     assert any("payment-card" in h for h in flagged["hard"])
 
 
-def test_digit_only_row_id_is_not_a_payment_card(tmp_path):
+def test_card_number_in_any_id_is_flagged_and_fta_ids_are_not(tmp_path):
     mod = load()
     pan = "4111111111111111"
-    made = row("k", "benign", {"note": "ordinary authentication"})
-    made["id"] = pan
-    made["alert"]["id"] = pan
-    report = run(mod, {"train": [made], "heldout": [row("h", "benign", {"note": "other"})]}, write_excl(tmp_path))
-    assert not any("payment-card" in h for h in report["hard"])
+    held = [row("h", "benign", {"note": "other"})]
+    cases = [
+        row("k", "benign", {"id": pan, "note": "ordinary authentication"}),
+        row("k", "benign", {"note": "ordinary authentication"}),
+    ]
+    cases[1]["alert"]["id"] = pan
+    row_id = row("k", "benign", {"note": "ordinary authentication"})
+    row_id["id"] = pan
+    for made in (*cases, row_id):
+        report = run(mod, {"train": [made], "heldout": held}, write_excl(tmp_path))
+        assert any("payment-card" in item for item in report["hard"])
+    fta = row("k", "benign", {"note": "ordinary authentication"})
+    fta["id"] = "FTA411111111111111"
+    fta["alert"]["id"] = "FTA411111111111111"
+    clean = run(mod, {"train": [fta], "heldout": held}, write_excl(tmp_path))
+    assert not any("payment-card" in item for item in clean["hard"])
 
 
 @pytest.mark.parametrize(
