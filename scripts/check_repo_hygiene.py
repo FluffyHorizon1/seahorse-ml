@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 MAX_BYTES = 10 * 1024 * 1024
 WEIGHT_EXT = {".safetensors", ".bin", ".pt", ".pth", ".ckpt", ".gguf", ".onnx", ".h5", ".pkl", ".joblib", ".npy", ".npz"}
@@ -39,23 +40,13 @@ ALLOWED_DATA_MAX = 256 * 1024  # small fixtures/examples only
 HELDOUT_PREFIX = "eval/heldout/"
 HELDOUT_ALLOWED = {".gitignore", "README", "README.md", "pin", "pin.json"}
 # A line that is only 64-hex tokens is the shape of a held-out key list.
-# Git SHAs are 40 hex and do not match. Lockfiles are skipped by name.
+# Git SHAs are 40 hex and do not match. Lockfile names are not exempt.
 # This one file is a registered public body-hash list. It is allowed only while
 # its bytes still match that digest; any edit is rejected. Not a directory blanket.
 BARE_HEX_FILE_DIGESTS = {
     "eval/frozen/public-v1/body_sha256.txt": "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc",
 }
-LOCK_NAMES = {
-    "cargo.lock",
-    "composer.lock",
-    "gemfile.lock",
-    "package-lock.json",
-    "packages.lock.json",
-    "pnpm-lock.yaml",
-    "poetry.lock",
-    "uv.lock",
-    "yarn.lock",
-}
+PIN_PATH = Path(__file__).resolve().parents[1] / "eval" / "heldout" / "pin.json"
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 _SPLIT = re.compile(r"[\s,]+")
 
@@ -80,11 +71,6 @@ def blob_bytes(path: str) -> bytes | None:
     return out.stdout if out.returncode == 0 else None
 
 
-def _is_lockfile(path: str) -> bool:
-    name = PurePosixPath(path).name.lower()
-    return name in LOCK_NAMES or name.endswith(".lock")
-
-
 def _bare_hex_tokens(line: str) -> list[str] | None:
     """Tokens when the line is nothing but 64-hex values. None if any other text is present."""
     if not line.strip():
@@ -105,8 +91,6 @@ def bare_hex_problems(files: dict[str, bytes]) -> list[str]:
     """Reject a lone 64-hex line and any run of them, outside the digest-pinned hash lists."""
     bad = []
     for path, data in files.items():
-        if _is_lockfile(path):
-            continue
         if path in BARE_HEX_FILE_DIGESTS and hashlib.sha256(data).hexdigest() == BARE_HEX_FILE_DIGESTS[path]:
             continue
         try:
@@ -141,7 +125,47 @@ def bare_hex_problems(files: dict[str, bytes]) -> list[str]:
     return bad
 
 
-def problems(paths: list[str], size_of=blob_size, read_bytes=blob_bytes) -> list[str]:
+def key_list_sha256(tokens: list[str]) -> str:
+    """Same digest as triton_eval.v3f.key_list_sha256: lowercase, unique, sorted, trailing newline."""
+    norm = sorted({tok.strip().lower() for tok in tokens if tok.strip()})
+    payload = ("\n".join(norm) + "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def load_pin_keys_sha256() -> str | None:
+    """Whole-list hash from pin.json. The pin has no per-key hashes, so subset checks are not possible."""
+    if not PIN_PATH.is_file():
+        return None
+    try:
+        data = json.loads(PIN_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    digest = data.get("keys_sha256") if isinstance(data, dict) else None
+    if isinstance(digest, str) and len(digest.strip()) == 64:
+        return digest.strip().lower()
+    return None
+
+
+def pinned_list_problems(files: dict[str, bytes], pin_keys_sha256: str | None) -> list[str]:
+    """Fail when a file's 64-hex tokens normalise to the pinned key list, in any surrounding text."""
+    if not pin_keys_sha256:
+        return []
+    expected = pin_keys_sha256.strip().lower()
+    bad = []
+    for path, data in files.items():
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        tokens = _HEX64.findall(text)
+        if not tokens:
+            continue
+        if key_list_sha256(tokens) == expected:
+            bad.append(f"{path}: normalised key-pattern tokens match the pinned key-list sha256")
+    return bad
+
+
+def problems(paths: list[str], size_of=blob_size, read_bytes=blob_bytes, pin_keys_sha256: str | None = None) -> list[str]:
     bad = []
     for p in paths:
         pp = PurePosixPath(p)
@@ -161,12 +185,12 @@ def problems(paths: list[str], size_of=blob_size, read_bytes=blob_bytes) -> list
                 bad.append(f"{p}: held-out directory may only track .gitignore, README, and the pin")
     texts: dict[str, bytes] = {}
     for p in paths:
-        if _is_lockfile(p):
-            continue
         data = read_bytes(p)
         if data:
             texts[p] = data
     bad.extend(bare_hex_problems(texts))
+    pin = load_pin_keys_sha256() if pin_keys_sha256 is None else pin_keys_sha256
+    bad.extend(pinned_list_problems(texts, pin))
     return bad
 
 
