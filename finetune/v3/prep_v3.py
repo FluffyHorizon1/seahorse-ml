@@ -516,14 +516,19 @@ def _fixture_registry_text(text: str) -> str:
     return "\n".join(lines)
 
 
-def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str], list[str]]:
-    """Normalised fixture strings, and registry files that were not read."""
+def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str], list[str], list[str]]:
+    """Long needles, short needles, and registry files that were not read.
+
+    Long needles are matched as substrings. Short ones match a whole field value or a whole token,
+    so a brief fixture phrase is not a hit inside ordinary text.
+    """
     repo = Path(repo)
     body = text if text is not None else _registry_text(repo, None)
     _all_files, skipped = registry_files(repo, body)
     files, fixture_skipped = registry_files(repo, _fixture_registry_text(body))
     skipped = sorted(set(skipped) | set(fixture_skipped))
-    needles: set[str] = set()
+    long_needles: set[str] = set()
+    short_needles: set[str] = set()
     for path in files:
         if path.suffix.lower() not in {".json", ".jsonl"}:
             continue
@@ -545,9 +550,32 @@ def do_not_train_needles(repo: Path, text: str | None = None) -> tuple[list[str]
             continue
         for item in blobs:
             norm = _norm_text(item)
+            if not norm:
+                continue
             if len(norm) >= 16:
-                needles.add(norm)
-    return sorted(needles), skipped
+                long_needles.add(norm)
+            else:
+                short_needles.add(norm)
+    return sorted(long_needles), sorted(short_needles), skipped
+
+
+def row_contains_forbidden(row: dict, long_needles: list[str], short_needles: list[str]) -> bool:
+    """True when fixture text is in the alert. Short texts must fill a field or a token."""
+    if long_needles and any(needle in row_haystack(row) for needle in long_needles):
+        return True
+    if not short_needles:
+        return False
+    alert = row.get("alert") if isinstance(row.get("alert"), dict) else {}
+    texts: list[str] = []
+    _alert_strings(alert, texts)
+    exact: set[str] = set()
+    for text in texts:
+        norm = _norm_text(text)
+        if not norm:
+            continue
+        exact.add(norm)
+        exact.update(part for part in norm.split(" ") if part)
+    return any(needle in exact for needle in short_needles)
 
 
 def row_haystack(row: dict) -> str:
@@ -673,6 +701,25 @@ class _SplitSample:
             self.ids.discard(old[0]["id"])
         if kept:
             self.ids.add(ident)
+
+    def discard_matching(self, banned: set[str]) -> int:
+        """Remove rows whose alert body is already in the held-out set. Call this before balancing."""
+        removed = 0
+
+        def keep(buf: list) -> list:
+            nonlocal removed
+            stayed = []
+            for item in buf:
+                if content_key(item[0]["alert"]) in banned:
+                    removed += 1
+                    self.ids.discard(item[0]["id"])
+                else:
+                    stayed.append(item)
+            return stayed
+
+        self.benign = keep(self.benign)
+        self.other = keep(self.other)
+        return removed
 
     def finish(self, balance: bool) -> list:
         if not balance:
@@ -841,21 +888,17 @@ def prepare(
             if problems:
                 raise PrepError(_fail_code(problems[0]))
             samples[split].add((made, row.key, made["meta"]["raw_line_sha256"], guard_body_hash(alert)))
+        held_rows = samples["test"].finish(False)
+        held_keys = {content_key(item[0]["alert"]) for item in held_rows}
+        dropped_match = {
+            "train": samples["train"].discard_matching(held_keys),
+            "val": samples["val"].discard_matching(held_keys),
+        }
         buckets = {
             "train": samples["train"].finish(True),
             "val": samples["val"].finish(True),
-            "test": samples["test"].finish(False),
+            "test": held_rows,
         }
-        held_keys = {content_key(item[0]["alert"]) for item in buckets["test"]}
-        dropped_match = {"train": 0, "val": 0}
-        for split in ("train", "val"):
-            kept = []
-            for item in buckets[split]:
-                if content_key(item[0]["alert"]) in held_keys:
-                    dropped_match[split] += 1
-                    continue
-                kept.append(item)
-            buckets[split] = kept
         if not buckets["train"] or not buckets["val"]:
             raise PrepError("empty-split")
         names = {"train": "train", "val": "val", "test": "heldout"}
