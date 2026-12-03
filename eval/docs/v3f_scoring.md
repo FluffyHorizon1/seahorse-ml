@@ -1,0 +1,93 @@
+# v3f scoring mode
+
+`python -m triton_eval v3f-score` scores **any predictions JSONL** against the v3f eval rows. It makes no model calls and
+no network calls (CPU, a few seconds for the real test split). Real v3f predictions are not in this repo yet; the GPU
+eval re-run is pending.
+
+```bash
+python -m triton_eval v3f-score \
+  --pred preds.jsonl            # id + label per row (see below) \
+  --keys test_rows.jsonl        # eval rows: infer source / record_type / gold / redteam_key missing from --pred \
+  --train train_rows.jsonl      # fit the per-record-type dummies \
+  [--baseline-pred base.jsonl]  # LANL red-team recall regression vs this file = FAIL \
+  [--probe]                     # treat --pred as a shortcut probe: lift over slice majority must be <= 0.02 \
+  --out results/v3f-<name>/     # eval_summary.json (schema 1.2.0) + report.txt
+```
+Exit code: `0` PASS, `1` FAIL (any FAIL check), `2` input error (message on stderr). `--json` prints the summary.
+
+## Inputs
+JSONL, one object per line. The native format is Tech Lead's `test_eval.jsonl` (one line per eval row):
+
+```json
+{"id":"FT-000765f65896",
+ "gold":{"verdict":"malicious","severity":"high","confidence":0.56,"attack_techniques":["T1078","T1021"],
+         "summary":"...","evidence":[],"next_steps":[]},
+ "pred":{"verdict":"benign","severity":"low","confidence":0.79,"attack_techniques":[],
+         "summary":"...","evidence":[],"next_steps":[]},
+ "raw":"<model text, up to 2000 chars>","latency":27.8,
+ "source":"lanl-cyber1","record_type":"auth","lanl_redteam":true,"injection":false}
+```
+
+The scored label is `pred.verdict` against `gold.verdict`. A missing or invalid `pred.verdict` goes in the `__invalid__`
+column (a miss for the gold class, a false positive for none). Flat rows (`id`/`alert_id` + `label`/`verdict`) still work.
+
+`--keys` is a JSONL of prepared eval rows, joined on `id == alert.id`. The held-out red-team key is
+`meta.redteam_key` (null when the row is not a red-team event), with `meta.key_scheme` = `lanl-cyber1-v1`.
+The formula, confirmed against `redteam.txt.gz` and Tech Lead's samples, is
+`sha256("lanl-cyber1|redteam|<line without EOL>|<occurrence from 0>")`. Predictions do not carry the key.
+`source` / `record_type` / gold are taken from the predictions when present, otherwise inferred from the keys;
+a conflict is fatal (exit 2). `meta.key_scheme`, when present, must be `lanl-cyber1-v1`.
+
+`--train` is prepared or flat train rows (gold + record_type) used to fit the dummies.
+`--attack` is an ATT&CK Enterprise v20.1 `attack_index.json` or catalog JSON. If omitted, the scorer looks in
+`data/attack/`. Jaccard is always computed; validity is skipped (WARN A0) when no catalog is found.
+A `.scores.json` next to the predictions file is ignored; scoring uses the JSONL only.
+
+Eval rows without a prediction count as invalid and raise WARN I1. Predictions for ids not in `--keys` are ignored (WARN I2).
+
+
+## What is reported
+Slices: `all`, `record_type=*`, `source=*`, `source=*|record_type=*`. Each slice has precision, recall and F1 per class,
+macro-F1 (classes with gold support), accuracy, a confusion matrix (last column `__invalid__`), 95% bootstrap CIs
+(macro-F1, malicious precision, malicious recall; `--n-boot`, `--seed`), and the dummy block.
+
+Each slice also reports, when the fields are present: mean Jaccard (and exact-set / micro F1) of `attack_techniques` vs gold, ATT&CK v20.1 validity of predicted IDs (active / revoked / deprecated / unknown / malformed), exact severity accuracy, a 10-bin verdict-confidence ECE, and latency p50/p95 (seconds). Rows with `injection=true` are scored as their own slice (`injection=true` / `injection=false`) as well as in the source and record-type slices.
+
+**Headline** (`lanl_redteam_recall_test_auth`): malicious recall on LANL test/auth over the **298 renderable** red-team keys,
+with a bootstrap CI and the footnote `excluded 2 unrenderable (source join gap)`. A cross-check against the LANL/auth slice
+recall is stored next to it.
+
+**Held-out rule** (`heldout/v3f_heldout_definition.json`, decision of Triton QA on check #17): the definition is 300 post-cut
+red-team keys; 2 are marked unrenderable (redteam lines `1081727,U1289@DOM1,C17693,C17640` and
+`1081813,U1289@DOM1,C17693,C17640`, reason `lanl_red_unmatched`). Recall is over the other 298.
+FAIL H1 if any of the 298 has no prediction row. FAIL H2 if either unrenderable key appears in the predictions or the keys file.
+FAIL H3 if a renderable key's gold label is not malicious.
+
+**Regression gate** (`--baseline-pred`): FAIL R1 when LANL red-team recall drops below the baseline's by more than
+`--regression-tol` (default 0: any drop), even if overall macro-F1 rises (`masked_by_overall_gain: true` is recorded).
+Per-slice macro-F1 deltas are listed for information.
+
+**Dummies**: majority and stratified, fitted on the *train slice of the same record type* and applied row by row, so a
+slice that mixes record types gets a mixture of per-type dummies. Stratified is the expected value over the train prior
+(deterministic). `lift_over_majority = macro-F1 - slice-majority dummy macro-F1`. With `--probe`, lift must be `<= 0.02`
+on `all` and on every record type, else FAIL `P:<slice>`. The **global** dummy (fitted on all train rows) is reported
+beside it (`dummy.global_dummy`, `lift_over_global_majority`) for transparency only. For test/auth, "always benign" scores
+macro-F1 0.429 and lift 0.0 against the auth majority dummy.
+
+## Summary JSON `triton-eval-summary` 1.2.0
+Additive over 1.0.0 / 1.1.0: new optional top-level `task: "v3f-scoring"` and `v3f` (verdict, checks, headline, heldout,
+regression, slices, params, inputs, notes). `run`, `systems` and `comparisons` keep the 1.0.0 shape (`systems[].views.raw`
+is the `all` slice), so a 1.0.0 or 1.1.0 reader that ignores unknown top-level keys keeps working. `schemas/eval_summary.v1_2.schema.json`
+describes it. Test: strip `task` and `v3f`, validate against `eval_summary.v1.schema.json`. No absolute paths, URLs or secrets.
+`compatible_with: ["1.0.0", "1.1.0"]` is recorded in `v3f`.
+
+## Fixtures
+`triton_eval/v3f_fixture.py` builds fully synthetic rows (ids and keys are `sha256("synthetic|...")`). The tests use no real data.
+
+## The 2 unrenderable keys (re-join, 2 Dec 2026)
+Re-joined against LANL `auth.txt` up to t=1,336,791 (beyond both keys). Under the strict `(t, src_user, src_computer,
+dst_computer)` join both stay UNMATCHED: no auth event for C17693 -> C17640 exists anywhere in that range, in either direction.
+Both have exactly one same-time, same-user, same-source candidate whose dst is C2195 (NTLM, Network, LogOn, Success).
+Across all 641 red-team lines with t <= 1,336,791, 627 match strictly and 14 match only on (t, user, src); all 14 have
+source C17693 and a different dst. So this is a systematic red-team-vs-auth destination mismatch, not a gap in the download.
+The held-out definition is unchanged (the 2 stay unrenderable); a relaxed join would be a labelling decision for QA and Tech Lead.

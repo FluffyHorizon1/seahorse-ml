@@ -7,8 +7,15 @@
 - Every key is always present; missing data is `null` (views carry `available` + `unavailable_reason`).
 - Privacy: no secrets, env values, endpoint URLs, raw LANL lines/event fields, or absolute paths (file names + SHA-256 only).
 
+## v3f scoring summary (1.2.0)
+
+`schemas/eval_summary.v1_2.schema.json` is additive over 1.0.0: optional top-level `task` (`v3f-scoring`) and `v3f`
+(verdict, checks, headline, held-out, regression, slices). Strip those two keys and the rest still validates against
+`eval_summary.v1.schema.json`. See `docs/v3f_scoring.md`. Synthetic example: `examples/v3f_summary.example.json`.
+Real v3f predictions are not in this repo; the GPU eval re-run is pending.
+
 ## Top-level keys
-`schema`, `schema_version`, `run`, `systems[]`, `comparisons[]`.
+`schema`, `schema_version`, `run`, `systems[]`, `comparisons[]`. Schema 1.2.0 also allows `task` and `v3f`.
 - `run`: run_id, created_at (UTC `Z`), harness {name, version, git_sha|null, source_sha256}, config_sha256, seed, mode
   (mock|live|file|mixed), live, synthetic_fixture, secondary_experiment, split, dataset {id, key_scheme, n_rows,
   counts_per_class, eval_sha256, event_keys_sha256, manifest_sha256, sources[]}, attack {version, modified, sha256, file},
