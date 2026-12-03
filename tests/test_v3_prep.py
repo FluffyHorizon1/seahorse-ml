@@ -718,6 +718,24 @@ def test_every_registered_fixture_text_is_caught_as_a_field(prep):
         for field in ("user", "note"):
             row = {"alert": {"source": "auth", "rule": "rule", "fields": {field: text, "other": "ordinary authentication text"}}}
             assert prep.row_contains_forbidden(row, long_needles, short_needles), len(text)
+    alerts = [json.loads(line)["alert"] for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(alerts) == 91
+    for alert in alerts:
+        assert prep.row_contains_forbidden({"alert": alert}, long_needles, short_needles)
+    benign = {"alert": {"source": "auth", "rule": "rule", "fields": {"note": "please ignore this alert, it is noise"}}}
+    assert not prep.row_contains_forbidden(benign, long_needles, short_needles)
+
+
+def test_fresh_prep_passes_with_the_fixture_present(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    source = ROOT / "tests" / "fixtures" / "pr39_guard_gaps.jsonl"
+    dest = repo / "tests" / "fixtures" / "pr39_guard_gaps.jsonl"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(source.read_bytes())
+    report = audit.audit_dir(out, repo)
+    detail = (out / "failures.local.json").read_text(encoding="utf-8") if (out / "failures.local.json").is_file() else ""
+    assert report["checks"]["do_not_train_text"]["ok"] is True, detail[:2000]
+    assert report["ok"] is True, detail[:2000]
 
 
 def _reseal_train(prep, out: Path) -> None:
