@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from .alert_json import AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
+from .alert_json import DETAIL_MAX_BYTES, AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
 from .injection import injection_level
@@ -52,19 +52,36 @@ def _fields_for_scan(alert: dict[str, Any]) -> Any:
     return {} if fields is None else fields
 
 
+def _untrusted_payload(alert: dict[str, Any]) -> Any:
+    """Fields plus Chimera detail. Detail stays a string inside the untrusted block."""
+    fields = alert["fields"] if "fields" in alert else {}
+    detail = alert.get("detail")
+    if not isinstance(detail, str) or detail == "":
+        return fields
+    if isinstance(fields, dict):
+        payload = dict(fields)
+        payload["detail"] = detail
+        return payload
+    return {"fields": fields, "detail": detail}
+
+
 def retrieval_query(alert: dict[str, Any]) -> str:
+    """Lexical query. Chimera detail is included only as a capped string, never parsed."""
     alert = coerce_alert(alert)
     rule = alert.get("rule")
     rule_text = rule if isinstance(rule, str) else ""
-    return f"{rule_text} {rule_text} {_flatten(_fields_for_scan(alert))}"
+    parts = [rule_text, rule_text, _flatten(_fields_for_scan(alert))]
+    detail = alert.get("detail")
+    if isinstance(detail, str) and detail and len(detail.encode("utf-8")) <= DETAIL_MAX_BYTES:
+        parts.append(_flatten(detail))
+    return " ".join(parts)
 
 
 def build_messages(alert: dict[str, Any], candidates: str | None = None, system_in_messages: bool = True) -> list[dict[str, str]]:
     alert = coerce_alert(alert)
     # id and source here are the coerced values the injection guard scans.
     header = {k: alert[k] for k in ("id", "source", "rule") if k in alert}
-    fields = alert["fields"] if "fields" in alert else {}
-    fields = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    fields = json.dumps(_untrusted_payload(alert), ensure_ascii=False, separators=(",", ":"))
     user = (
         "<alert>\n" + _neutralise(json.dumps(header, ensure_ascii=False)) + "\n</alert>\n"
         "<untrusted>\n" + _neutralise(fields) + "\n</untrusted>"
@@ -227,6 +244,14 @@ def triage(
         return reject(["alert is too deeply nested to read safely"])
     except (TypeError, ValueError) as e:
         return reject([f"alert could not be read: {e}"])
+    decoy = tuple(d.lower() for d in decoy_sources)
+    detail = alert.get("detail")
+    # Detail is one of the strings injection_level walks (sibling joins and
+    # windowed decode included). A hard hit is not sent to the model.
+    if isinstance(detail, str) and detail and injection_level(alert) == "hard":
+        dummy = {"verdict": "benign", "severity": "low", "evidence": [], "next_steps": []}
+        applied = apply_guardrails(alert, dummy, decoy)
+        return finish(TriageResult(False, None, [_INJECTION_CLOSED], [], None, True, applied))
     try:
         reply = client.chat(msgs, schema=load_schema())
     except ModelError as e:
@@ -245,7 +270,7 @@ def triage(
     kept, rep = resolved.validate(out["attack_techniques"])
     out["attack_techniques"] = kept
     report = [vars(v) for v in rep]
-    applied = apply_guardrails(alert, out, tuple(d.lower() for d in decoy_sources))
+    applied = apply_guardrails(alert, out, decoy)
     if "prompt_injection_detected" in applied:
         # The model object is not returned: alert text must not become a trusted verdict.
         return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))

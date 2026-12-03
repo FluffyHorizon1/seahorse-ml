@@ -10,6 +10,8 @@ Tests and the dry-run config use mocked outputs only. No secrets are printed (`d
 ## Layout
 ```
 triton_eval/
+  v3f.py       v3f scoring (`python -m triton_eval v3f-score`): per source / record type, held-out 298 rule (docs/v3f_scoring.md)
+  v3f_fixture.py  synthetic test_eval.jsonl fixtures for the v3f tests
   lanl.py      LANL cyber1 schemas (auth/proc/flows/dns/redteam), streaming .txt/.gz reader, event keys, licence
   dataset.py   deterministic held-out builder (time windows, seeded hash sampling, redteam positives) + manifest
   overlap.py   training-manifest loader + exclusion check (time windows, event keys, raw-line hashes, source hashes)
@@ -27,10 +29,13 @@ configs/lanl_heldout.template.yaml   real run; eval window deliberately UNSET; l
 fixtures/train_manifest.synthetic.json   example of the training-manifest format requested from Tech Lead
 configs/mock_fixture_secondary_context.yaml   secondary experiment (context-enriched input)
 docs/gold_labelling.md               hand-labelling guide (class + ATT&CK mapping rules for LANL auth/redteam)
-schemas/eval_summary.v1.schema.json, schemas/eval_index.v1.schema.json   dashboard contract
+schemas/eval_summary.v1.schema.json, schemas/eval_summary.v1_2.schema.json, schemas/eval_index.v1.schema.json
 examples/eval_summary.example.json   generated from the mock run (the committed eval_summary fixture)
+examples/v3f_summary.example.json    synthetic v3f summary (schema 1.2.0); real v3f predictions are not in git
 docs/eval_summary.md                 summary contract + proposed dashboard handoff
-tests/                               pytest (84 tests; 2 skip without LANL redteam or v2 key lists)
+docs/v3f_scoring.md                  v3f scorer: headline, metrics, exit codes, held-out rule
+heldout/v3f_heldout_definition.json  300 post-cut keys, 298 renderable; hashes and public line ids only
+tests/                               pytest (synthetic fixtures; LANL redteam / v2 key tests skip when data is absent)
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
@@ -52,7 +57,8 @@ Nothing in `frozen/public-v1/` is LANL data.
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.
-`.gitignore` ignores `data/`, `results/`, `heldout/`, `synthgen/out/`, `pilot/raw/`, `pilot/bundle/`, and `*.gz`.
+`.gitignore` ignores `data/`, `results/`, `heldout/*` (except the v3f definition files), `synthgen/out/`,
+`pilot/raw/`, `pilot/bundle/`, and `*.gz`.
 
 `EXCLUDED_ARTIFACTS.json` records the source files that were left out, with sizes and SHA-256:
 `pilot/attack_index.json` (ATT&CK catalog dump) and `pilot/pilot_bundle.tgz` (LANL-derived pilot requests).

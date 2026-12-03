@@ -1,0 +1,47 @@
+v3f scoring: synthetic-candidate  ->  FAIL
+
+HEADLINE  LANL red-team recall, test/auth: 0.8750 (95% CI 0.625-1.000)  [7/8 keys]
+  footnote: excluded 2 unrenderable (source join gap)
+  vs baseline: 1.0 -> 0.875 (delta -0.125); overall macro-F1 delta 0.137693  ** REGRESSION **
+
+Checks:
+  [PASS] H1: all 8 renderable red-team keys have a prediction - 8/8 present
+  [PASS] H2: neither unrenderable key appears - 0 of 2 present
+  [PASS] H3: renderable keys are gold-malicious - 0 keys with a non-malicious gold label
+  [PASS] H4: LANL test/auth slice present - n=48
+  [FAIL] R1: no regression of LANL red-team recall vs baseline - LANL red-team recall 1.0 -> 0.875 (delta -0.125, tol 0.0); overall macro-F1 delta 0.137693; REGRESSION MASKED BY OVERALL MACRO-F1 GAIN
+
+slice                                                          n  macroF1  P(mal)  R(mal)    maj  strat   glob    lift
+all                                                           96    0.991   1.000   0.960  0.396  0.435  0.272   0.595
+record_type=auth                                              60    0.973   1.000   0.917  0.444  0.500  0.444   0.529
+record_type=endpoint                                          20    1.000   1.000   1.000  0.133  0.306  0.222   0.867
+record_type=netflow                                           16    1.000   1.000   1.000  0.333  0.486  0.333   0.667
+source=cic-synthetic                                          36    1.000   1.000   1.000  0.177  0.360  0.222   0.823
+source=lanl-cyber1                                            48    0.960   1.000   0.875  0.455  0.499  0.455   0.506
+source=winsec-splunk-attack-data                              12    1.000   1.000   1.000  0.400  0.489  0.400   0.600
+source=cic-synthetic|record_type=endpoint                     20    1.000   1.000   1.000  0.133  0.306  0.222   0.867
+source=cic-synthetic|record_type=netflow                      16    1.000   1.000   1.000  0.333  0.486  0.333   0.667
+source=lanl-cyber1|record_type=auth                           48    0.960   1.000   0.875  0.455  0.499  0.455   0.506
+source=winsec-splunk-attack-data|record_type=auth             12    1.000   1.000   1.000  0.400  0.489  0.400   0.600
+injection=true                                                 2    1.000   1.000   1.000  0.333  0.417  0.333   0.667
+injection=false                                               94    0.990   1.000   0.958  0.394  0.439  0.273   0.596
+
+maj/strat = per-record-type dummies fitted on the train slice of the same record type; glob = global majority dummy (transparency); lift = macro-F1 - maj
+
+slice                                                        jacc sevAcc    ECE   p50s   p95s  valid
+all                                                         1.000  1.000  0.114  3.375  5.513  1.000
+record_type=auth                                            1.000  1.000  0.110  2.475  3.803  1.000
+record_type=endpoint                                        1.000  1.000  0.120  4.475  4.902  1.000
+record_type=netflow                                         1.000  1.000  0.120  5.375  5.713  1.000
+source=cic-synthetic                                        1.000  1.000  0.120  4.875  5.662  1.000
+source=lanl-cyber1                                          1.000  1.000  0.107  2.175  3.232  1.000
+source=winsec-splunk-attack-data                            1.000  1.000  0.120  3.675  3.922  1.000
+source=cic-synthetic|record_type=endpoint                   1.000  1.000  0.120  4.475  4.902  1.000
+source=cic-synthetic|record_type=netflow                    1.000  1.000  0.120  5.375  5.713  1.000
+source=lanl-cyber1|record_type=auth                         1.000  1.000  0.107  2.175  3.232  1.000
+source=winsec-splunk-attack-data|record_type=auth           1.000  1.000  0.120  3.675  3.922  1.000
+injection=true                                              1.000  1.000  0.120  4.250  4.475  1.000
+injection=false                                             1.000  1.000  0.114  3.325  5.518  1.000
+
+jacc = mean Jaccard of attack_techniques vs gold; sevAcc = exact severity match; ECE = verdict-confidence expected calibration error (10 equal-width bins); valid = share of predicted technique IDs active in ATT&CK v20.1
+* excluded 2 unrenderable (source join gap)

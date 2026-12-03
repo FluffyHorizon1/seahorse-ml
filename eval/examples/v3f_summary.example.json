@@ -1,0 +1,5538 @@
+{
+  "comparisons": [
+    {
+      "a": "baseline",
+      "b": "synthetic-candidate",
+      "delta_is": "b_minus_a",
+      "kind": "primary",
+      "views": {
+        "as_shipped": {
+          "accuracy_delta": null,
+          "accuracy_delta_ci": null,
+          "available": false,
+          "headline_delta": null,
+          "headline_delta_ci": null,
+          "mcnemar": null
+        },
+        "raw": {
+          "accuracy_delta": 0.125,
+          "accuracy_delta_ci": null,
+          "available": true,
+          "headline_delta": 0.137693,
+          "headline_delta_ci": null,
+          "mcnemar": null
+        }
+      }
+    }
+  ],
+  "run": {
+    "artifacts": [],
+    "attack": {
+      "file": "attack_index.json",
+      "modified": null,
+      "sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+      "version": "20.1"
+    },
+    "attack_labels": {
+      "gold": {
+        "attack_version": null,
+        "available": false,
+        "file": null,
+        "label_source": "gold",
+        "n_labellers": null,
+        "n_rows": null,
+        "sha256": null
+      },
+      "weak": {
+        "available": false,
+        "label_source": "weak",
+        "labels": null
+      }
+    },
+    "bootstrap": {
+      "ci_level": 0.95,
+      "n_boot": 200,
+      "seed": 0
+    },
+    "config_sha256": "6e75b4bf12f7103473706ca3ef23a26d4133800943582f5b49e51b4005922b3d",
+    "created_at": "2026-12-02T22:53:00Z",
+    "dataset": {
+      "counts_per_class": {
+        "benign": 66,
+        "malicious": 25,
+        "suspicious": 5
+      },
+      "eval_sha256": "4fcc77a4e52b7b66713ede11736bb7660478cda0290cc1b627ed5b7471f34186",
+      "event_keys_sha256": "ffd0b9f7992ab3b12983c2ddb1797adc7d99d89057e2143aa84274becf4bf347",
+      "id": "triton-v3f-test",
+      "key_scheme": "per-row id",
+      "manifest_sha256": null,
+      "n_rows": 96,
+      "sources": []
+    },
+    "harness": {
+      "git_sha": null,
+      "name": "triton_eval",
+      "source_sha256": "8d715e80d0b5f325484dcea103db13335fd74ad5b672aefc9cb41f981a596eaf",
+      "version": "0.1.0"
+    },
+    "input_format": {
+      "inputs_sha256": null,
+      "matches_training": null,
+      "name": "v3f-masked-prompt",
+      "spec_id": "v3f-masked-prompt",
+      "training_spec_id": null
+    },
+    "labels": {
+      "binary_positive": [
+        "malicious",
+        "suspicious"
+      ],
+      "classes": [
+        "malicious",
+        "suspicious",
+        "benign"
+      ],
+      "headline_classes": [
+        "malicious",
+        "benign"
+      ]
+    },
+    "live": false,
+    "mode": "file",
+    "overlap_check": null,
+    "run_id": "v3f-20261202-6e75b4bf12",
+    "secondary_experiment": false,
+    "seed": 0,
+    "split": {
+      "context_window_s": 0,
+      "filters": {},
+      "max_negatives": null,
+      "max_positives": null,
+      "name": "test",
+      "neg_sample_rate": 0,
+      "time_ranges": null
+    },
+    "synthetic_fixture": false,
+    "training_manifest": null
+  },
+  "schema": "triton-eval-summary",
+  "schema_version": "1.2.0",
+  "systems": [
+    {
+      "ablation_of": null,
+      "adapter": {
+        "live": false,
+        "type": "file",
+        "use_attack_candidates": null
+      },
+      "attack_match": [
+        {
+          "available": false,
+          "exact_match_rate": null,
+          "label_source": "weak",
+          "mean_jaccard": null,
+          "micro_f1": null,
+          "micro_precision": null,
+          "micro_recall": null,
+          "n_labelled": null,
+          "parent_exact_match_rate": null
+        },
+        {
+          "available": true,
+          "exact_match_rate": 1.0,
+          "label_source": "gold",
+          "mean_jaccard": 1.0,
+          "micro_f1": 1.0,
+          "micro_precision": 1.0,
+          "micro_recall": 1.0,
+          "n_labelled": 30,
+          "parent_exact_match_rate": 1.0
+        }
+      ],
+      "attack_validity": {
+        "counts": {
+          "active": 30,
+          "deprecated": 0,
+          "malformed": 0,
+          "needed_normalisation": 0,
+          "revoked": 0,
+          "strict_valid": 30,
+          "unknown": 0
+        },
+        "deprecated_share": 0.0,
+        "malformed_share": 0.0,
+        "measured_on": "raw_ids",
+        "n_alerts_with_ids": 30,
+        "n_predicted_ids": 30,
+        "needed_normalisation_share": 0.0,
+        "revoked_share": 0.0,
+        "strict_valid_share": 1.0,
+        "unknown_share": 0.0,
+        "valid_share": 1.0
+      },
+      "failures": 0,
+      "n": 96,
+      "name": "baseline",
+      "role": "baseline",
+      "views": {
+        "as_shipped": {
+          "available": false,
+          "escalate_vs_benign": null,
+          "guardrails": null,
+          "headline": null,
+          "multiclass": null,
+          "scores": null,
+          "unavailable_reason": "not computed in v3f scoring"
+        },
+        "raw": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.864583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  17,
+                  13,
+                  0
+                ],
+                [
+                  0,
+                  66,
+                  0
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.723404,
+            "macro_f1": 0.816875,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 1.0,
+            "recall": 0.566667
+          },
+          "guardrails": null,
+          "headline": {
+            "ci": [
+              0.77286,
+              0.914247
+            ],
+            "classes": [
+              "malicious",
+              "suspicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.648649,
+                "label": "malicious"
+              },
+              {
+                "f1": 1.0,
+                "label": "suspicious"
+              },
+              {
+                "f1": 0.910345,
+                "label": "benign"
+              }
+            ],
+            "value": 0.852998
+          },
+          "multiclass": {
+            "accuracy": 0.864583,
+            "accuracy_ci": null,
+            "average_labels": [
+              "malicious",
+              "suspicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  12,
+                  0,
+                  13,
+                  0
+                ],
+                [
+                  0,
+                  5,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  66,
+                  0
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 0,
+            "macro_f1": 0.852998,
+            "macro_f1_ci": [
+              0.77286,
+              0.914247
+            ],
+            "micro_f1": 0.864583,
+            "n": 96,
+            "per_class": [
+              {
+                "f1": 0.648649,
+                "label": "malicious",
+                "precision": 1.0,
+                "predicted": 12,
+                "recall": 0.48,
+                "support": 25
+              },
+              {
+                "f1": 1.0,
+                "label": "suspicious",
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 1.0,
+                "support": 5
+              },
+              {
+                "f1": 0.910345,
+                "label": "benign",
+                "precision": 0.835443,
+                "predicted": 79,
+                "recall": 1.0,
+                "support": 66
+              }
+            ],
+            "weighted_f1": 0.852998
+          },
+          "scores": null,
+          "unavailable_reason": null
+        }
+      }
+    },
+    {
+      "ablation_of": null,
+      "adapter": {
+        "live": false,
+        "type": "file",
+        "use_attack_candidates": null
+      },
+      "attack_match": [
+        {
+          "available": false,
+          "exact_match_rate": null,
+          "label_source": "weak",
+          "mean_jaccard": null,
+          "micro_f1": null,
+          "micro_precision": null,
+          "micro_recall": null,
+          "n_labelled": null,
+          "parent_exact_match_rate": null
+        },
+        {
+          "available": true,
+          "exact_match_rate": 1.0,
+          "label_source": "gold",
+          "mean_jaccard": 1.0,
+          "micro_f1": 1.0,
+          "micro_precision": 1.0,
+          "micro_recall": 1.0,
+          "n_labelled": 30,
+          "parent_exact_match_rate": 1.0
+        }
+      ],
+      "attack_validity": {
+        "counts": {
+          "active": 30,
+          "deprecated": 0,
+          "malformed": 0,
+          "needed_normalisation": 0,
+          "revoked": 0,
+          "strict_valid": 30,
+          "unknown": 0
+        },
+        "deprecated_share": 0.0,
+        "malformed_share": 0.0,
+        "measured_on": "raw_ids",
+        "n_alerts_with_ids": 30,
+        "n_predicted_ids": 30,
+        "needed_normalisation_share": 0.0,
+        "revoked_share": 0.0,
+        "strict_valid_share": 1.0,
+        "unknown_share": 0.0,
+        "valid_share": 1.0
+      },
+      "failures": 0,
+      "n": 96,
+      "name": "synthetic-candidate",
+      "role": "fine_tune",
+      "views": {
+        "as_shipped": {
+          "available": false,
+          "escalate_vs_benign": null,
+          "guardrails": null,
+          "headline": null,
+          "multiclass": null,
+          "scores": null,
+          "unavailable_reason": "not computed in v3f scoring"
+        },
+        "raw": {
+          "available": true,
+          "escalate_vs_benign": {
+            "accuracy": 0.989583,
+            "confusion_matrix": {
+              "col_labels": [
+                "escalate",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  29,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  66,
+                  0
+                ]
+              ],
+              "row_labels": [
+                "escalate",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "f1": 0.983051,
+            "macro_f1": 0.987766,
+            "positive_classes": [
+              "malicious",
+              "suspicious"
+            ],
+            "precision": 1.0,
+            "recall": 0.966667
+          },
+          "guardrails": null,
+          "headline": {
+            "ci": [
+              0.965098,
+              1.0
+            ],
+            "classes": [
+              "malicious",
+              "suspicious",
+              "benign"
+            ],
+            "metric": "macro_f1",
+            "per_class_f1": [
+              {
+                "f1": 0.979592,
+                "label": "malicious"
+              },
+              {
+                "f1": 1.0,
+                "label": "suspicious"
+              },
+              {
+                "f1": 0.992481,
+                "label": "benign"
+              }
+            ],
+            "value": 0.990691
+          },
+          "multiclass": {
+            "accuracy": 0.989583,
+            "accuracy_ci": null,
+            "average_labels": [
+              "malicious",
+              "suspicious",
+              "benign"
+            ],
+            "confusion_matrix": {
+              "col_labels": [
+                "malicious",
+                "suspicious",
+                "benign",
+                "__invalid__"
+              ],
+              "cols_are": "predicted",
+              "matrix": [
+                [
+                  24,
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  5,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  66,
+                  0
+                ]
+              ],
+              "row_labels": [
+                "malicious",
+                "suspicious",
+                "benign"
+              ],
+              "rows_are": "gold"
+            },
+            "invalid_predictions": 0,
+            "macro_f1": 0.990691,
+            "macro_f1_ci": [
+              0.965098,
+              1.0
+            ],
+            "micro_f1": 0.989583,
+            "n": 96,
+            "per_class": [
+              {
+                "f1": 0.979592,
+                "label": "malicious",
+                "precision": 1.0,
+                "predicted": 24,
+                "recall": 0.96,
+                "support": 25
+              },
+              {
+                "f1": 1.0,
+                "label": "suspicious",
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 1.0,
+                "support": 5
+              },
+              {
+                "f1": 0.992481,
+                "label": "benign",
+                "precision": 0.985075,
+                "predicted": 67,
+                "recall": 1.0,
+                "support": 66
+              }
+            ],
+            "weighted_f1": 0.990691
+          },
+          "scores": null,
+          "unavailable_reason": null
+        }
+      }
+    }
+  ],
+  "task": "v3f-scoring",
+  "v3f": {
+    "checks": [
+      {
+        "detail": "8/8 present",
+        "id": "H1",
+        "name": "all 8 renderable red-team keys have a prediction",
+        "status": "PASS"
+      },
+      {
+        "detail": "0 of 2 present",
+        "id": "H2",
+        "name": "neither unrenderable key appears",
+        "status": "PASS"
+      },
+      {
+        "detail": "0 keys with a non-malicious gold label",
+        "id": "H3",
+        "name": "renderable keys are gold-malicious",
+        "status": "PASS"
+      },
+      {
+        "detail": "n=48",
+        "id": "H4",
+        "name": "LANL test/auth slice present",
+        "status": "PASS"
+      },
+      {
+        "detail": "LANL red-team recall 1.0 -> 0.875 (delta -0.125, tol 0.0); overall macro-F1 delta 0.137693; REGRESSION MASKED BY OVERALL MACRO-F1 GAIN",
+        "id": "R1",
+        "name": "no regression of LANL red-team recall vs baseline",
+        "status": "FAIL"
+      }
+    ],
+    "classes": [
+      "malicious",
+      "suspicious",
+      "benign"
+    ],
+    "compatible_with": [
+      "1.0.0",
+      "1.1.0"
+    ],
+    "headline": {
+      "ci": [
+        0.625,
+        1.0
+      ],
+      "escalate_recall": 0.875,
+      "footnote": "excluded 2 unrenderable (source join gap)",
+      "id": "lanl_redteam_recall_test_auth",
+      "metric": "recall_malicious",
+      "n_keys": 8,
+      "n_scored": 8,
+      "slice": "source=lanl-cyber1|record_type=auth",
+      "slice_recall_crosscheck": 0.875,
+      "split": "test",
+      "tp": 7,
+      "value": 0.875
+    },
+    "heldout": {
+      "definition_sha256": "ffd0b9f7992ab3b12983c2ddb1797adc7d99d89057e2143aa84274becf4bf347",
+      "escalate_recall": 0.875,
+      "footnote": "excluded 2 unrenderable (source join gap)",
+      "gold_not_malicious": 0,
+      "invalid_labels": 0,
+      "missing_key_examples": [],
+      "missing_keys": 0,
+      "n_scored": 8,
+      "post_cut_keys": 10,
+      "recall": 0.875,
+      "recall_ci": [
+        0.625,
+        1.0
+      ],
+      "renderable_keys": 8,
+      "tp": 7,
+      "unrenderable": [
+        {
+          "dst_computer": "C2",
+          "key": "c08be68281069837b5bb0890e1052e98d85d1a10b0167585a20c29b27ceee635",
+          "reason": "lanl_red_unmatched",
+          "redteam_line": "synthetic line 0",
+          "src_computer": "C1",
+          "user": "U1@DOM1"
+        },
+        {
+          "dst_computer": "C2",
+          "key": "e44bb8bd5aca097de12306fc254ef2744057975e87dc99d2bdf8704f7d360e32",
+          "reason": "lanl_red_unmatched",
+          "redteam_line": "synthetic line 1",
+          "src_computer": "C1",
+          "user": "U1@DOM1"
+        }
+      ],
+      "unrenderable_keys": 2,
+      "unrenderable_present": 0,
+      "unrenderable_present_examples": []
+    },
+    "info": {
+      "keys_provided": true,
+      "n_eval": 96,
+      "n_extra_predictions": 0,
+      "n_invalid_labels": 0,
+      "n_lanl_redteam_flag_mismatch": 0,
+      "n_missing_predictions": 0,
+      "n_predictions": 96,
+      "n_rows_before_split_filter": 96,
+      "split": "test"
+    },
+    "inputs": {
+      "attack": "attack_index.json",
+      "baseline": "base.jsonl",
+      "heldout_definition": "heldout_def.json",
+      "keys": "keys.jsonl",
+      "predictions": "cand.jsonl",
+      "train": "train.jsonl"
+    },
+    "notes": [
+      "dummies are fitted on the train slice of the same record type; lift = model macro-F1 minus slice-majority dummy macro-F1",
+      "shortcut probes must have lift <= 0.02",
+      "macro-F1 averages classes with gold support in the slice",
+      "excluded 2 unrenderable (source join gap)"
+    ],
+    "params": {
+      "ece_bins": 10,
+      "key_scheme": "lanl-cyber1-v1",
+      "lanl_source": "lanl-cyber1",
+      "n_boot": 200,
+      "probe_max_lift": 0.02,
+      "regression_tol": 0.0,
+      "seed": 0,
+      "split": "test"
+    },
+    "probe": false,
+    "regression": {
+      "baseline_recall": 1.0,
+      "candidate_recall": 0.875,
+      "delta": -0.125,
+      "delta_ci": [
+        -0.375,
+        0.0
+      ],
+      "gained_keys": 0,
+      "lost_keys": 1,
+      "masked_by_overall_gain": true,
+      "overall_macro_f1": {
+        "baseline": 0.852998,
+        "candidate": 0.990691,
+        "delta": 0.137693
+      },
+      "per_slice_macro_f1_delta": {
+        "all": 0.137693,
+        "injection=false": 0.129643,
+        "injection=true": 0.666667,
+        "record_type=auth": -0.026894,
+        "record_type=endpoint": 0.4,
+        "record_type=netflow": 0.666667,
+        "source=cic-synthetic": 0.421769,
+        "source=cic-synthetic|record_type=endpoint": 0.4,
+        "source=cic-synthetic|record_type=netflow": 0.666667,
+        "source=lanl-cyber1": -0.039506,
+        "source=lanl-cyber1|record_type=auth": -0.039506,
+        "source=winsec-splunk-attack-data": 0.0,
+        "source=winsec-splunk-attack-data|record_type=auth": 0.0
+      },
+      "regressed": true,
+      "tolerance": 0.0
+    },
+    "slices": {
+      "all": {
+        "accuracy": 0.989583,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 30
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 30
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 30,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 30,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 30,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 30,
+              "n_predicted_ids": 30,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.08,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 1
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 71
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 17
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 7
+                }
+              ],
+              "ece": 0.125417,
+              "n": 96,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 96,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 88
+                },
+                {
+                  "accuracy": 0.875,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 8
+                }
+              ],
+              "ece": 0.11375,
+              "n": 96,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 3.375,
+            "n": 96,
+            "n_missing": 0,
+            "p50": 3.375,
+            "p95": 5.5125
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 96,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "suspicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            0.965098,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            0.861946,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              24,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              5,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              66,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.271605,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.323897,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              },
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              },
+              "netflow": {
+                "majority_class": "malicious",
+                "n_train": 30,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.396045,
+              "recall_malicious": 0.52
+            },
+            "stratified": {
+              "macro_f1": 0.435239,
+              "recall_malicious": 0.409333
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 0.992481,
+          "malicious": 0.979592,
+          "suspicious": 1.0
+        },
+        "gold_counts": {
+          "benign": 66,
+          "malicious": 25,
+          "suspicious": 5
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.719086,
+        "lift_over_majority": 0.594646,
+        "lift_over_stratified": 0.555452,
+        "macro": {
+          "f1": 0.990691,
+          "precision": 0.995025,
+          "recall": 0.986667
+        },
+        "macro_f1": 0.990691,
+        "n": 96,
+        "precision": {
+          "benign": 0.985075,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 0.96,
+          "suspicious": 1.0
+        },
+        "recall_malicious": 0.96,
+        "selector": {}
+      },
+      "injection=false": {
+        "accuracy": 0.989362,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 29
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 29
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 29,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 29,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 29,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 29,
+              "n_predicted_ids": 29,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.08,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 1
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 70
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 16
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 7
+                }
+              ],
+              "ece": 0.125532,
+              "n": 94,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 94,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 86
+                },
+                {
+                  "accuracy": 0.875,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 8
+                }
+              ],
+              "ece": 0.113617,
+              "n": 94,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 3.356383,
+            "n": 94,
+            "n_missing": 0,
+            "p50": 3.325,
+            "p95": 5.5175
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 94,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "suspicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            0.96697,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            0.863474,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              23,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              5,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              65,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.272537,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.323396,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              },
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              },
+              "netflow": {
+                "majority_class": "malicious",
+                "n_train": 30,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.393931,
+              "recall_malicious": 0.5
+            },
+            "stratified": {
+              "macro_f1": 0.439383,
+              "recall_malicious": 0.405556
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 0.992366,
+          "malicious": 0.978723,
+          "suspicious": 1.0
+        },
+        "gold_counts": {
+          "benign": 65,
+          "malicious": 24,
+          "suspicious": 5
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.717826,
+        "lift_over_majority": 0.596432,
+        "lift_over_stratified": 0.55098,
+        "macro": {
+          "f1": 0.990363,
+          "precision": 0.994949,
+          "recall": 0.986111
+        },
+        "macro_f1": 0.990363,
+        "n": 94,
+        "precision": {
+          "benign": 0.984848,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 0.958333,
+          "suspicious": 1.0
+        },
+        "recall_malicious": 0.958333,
+        "selector": {
+          "injection": false
+        }
+      },
+      "injection=true": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 1
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 1
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 1,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 1,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 1,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 1,
+              "n_predicted_ids": 1,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 1
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 1
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 2,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 2,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 2
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 2,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 4.25,
+            "n": 2,
+            "n_missing": 0,
+            "p50": 4.25,
+            "p95": 4.475
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 2,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            0.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              1,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.477861,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.416667,
+              "recall_malicious": 0.5
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 1,
+          "malicious": 1,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.666667,
+        "lift_over_majority": 0.666667,
+        "lift_over_stratified": 0.583333,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 2,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": null
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "injection": true
+        }
+      },
+      "record_type=auth": {
+        "accuracy": 0.983333,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 12
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 12
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 12,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 12,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 12,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 12,
+              "n_predicted_ids": 12,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.08,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 1
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 48
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 4
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 7
+                }
+              ],
+              "ece": 0.128667,
+              "n": 60,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 60,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 52
+                },
+                {
+                  "accuracy": 0.875,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 8
+                }
+              ],
+              "ece": 0.11,
+              "n": 60,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 2.475,
+            "n": 60,
+            "n_missing": 0,
+            "p50": 2.475,
+            "p95": 3.8025
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 60,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            0.906592,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            0.74875,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              11,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              48,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.444444,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.449612,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.444444,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.5,
+              "recall_malicious": 0.2
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 0.989691,
+          "malicious": 0.956522,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 48,
+          "malicious": 12,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.528662,
+        "lift_over_majority": 0.528662,
+        "lift_over_stratified": 0.473106,
+        "macro": {
+          "f1": 0.973106,
+          "precision": 0.989796,
+          "recall": 0.958333
+        },
+        "macro_f1": 0.973106,
+        "n": 60,
+        "precision": {
+          "benign": 0.979592,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 0.916667,
+          "suspicious": null
+        },
+        "recall_malicious": 0.916667,
+        "selector": {
+          "record_type": "auth"
+        }
+      },
+      "record_type=endpoint": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 10
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 10
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 10,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 10,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 10,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 10,
+              "n_predicted_ids": 10,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 15
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 5
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 20,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 20,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 20
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 20,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 4.475,
+            "n": 20,
+            "n_missing": 0,
+            "p50": 4.475,
+            "p95": 4.9025
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 20,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "suspicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              5,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              5,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              10,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.222222,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.312206,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.133333,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.305556,
+              "recall_malicious": 0.5
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "gold_counts": {
+          "benign": 10,
+          "malicious": 5,
+          "suspicious": 5
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.777778,
+        "lift_over_majority": 0.866667,
+        "lift_over_stratified": 0.694444,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 20,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "record_type": "endpoint"
+        }
+      },
+      "record_type=netflow": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 8,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 8,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 8,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 8,
+              "n_predicted_ids": 8,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 16,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 16,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 16
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 16,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 5.375,
+            "n": 16,
+            "n_missing": 0,
+            "p50": 5.375,
+            "p95": 5.7125
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 16,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              8,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              8,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.477861,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "netflow": {
+                "majority_class": "malicious",
+                "n_train": 30,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.485714,
+              "recall_malicious": 0.666667
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 8,
+          "malicious": 8,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.666667,
+        "lift_over_majority": 0.666667,
+        "lift_over_stratified": 0.514286,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 16,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": null
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "record_type": "netflow"
+        }
+      },
+      "source=cic-synthetic": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 18
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 18
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 18,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 18,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 18,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 18,
+              "n_predicted_ids": 18,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 23
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 13
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 36,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 36,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 36
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 36,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 4.875,
+            "n": 36,
+            "n_missing": 0,
+            "p50": 4.875,
+            "p95": 5.6625
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 36,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "suspicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              13,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              5,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              18,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.222222,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.32995,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              },
+              "netflow": {
+                "majority_class": "malicious",
+                "n_train": 30,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.176871,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.360017,
+              "recall_malicious": 0.602564
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "gold_counts": {
+          "benign": 18,
+          "malicious": 13,
+          "suspicious": 5
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.777778,
+        "lift_over_majority": 0.823129,
+        "lift_over_stratified": 0.639983,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 36,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "source": "cic-synthetic"
+        }
+      },
+      "source=cic-synthetic|record_type=endpoint": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 10
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 10
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 10,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 10,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 10,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 10,
+              "n_predicted_ids": 10,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 15
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 5
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 20,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 20,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 20
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 20,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 4.475,
+            "n": 20,
+            "n_missing": 0,
+            "p50": 4.475,
+            "p95": 4.9025
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 20,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "suspicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              5,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              5,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              10,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.222222,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.312206,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "endpoint": {
+                "majority_class": "malicious",
+                "n_train": 40,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.133333,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.305556,
+              "recall_malicious": 0.5
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "gold_counts": {
+          "benign": 10,
+          "malicious": 5,
+          "suspicious": 5
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.777778,
+        "lift_over_majority": 0.866667,
+        "lift_over_stratified": 0.694444,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 20,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 1.0
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "record_type": "endpoint",
+          "source": "cic-synthetic"
+        }
+      },
+      "source=cic-synthetic|record_type=netflow": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 8,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 8,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 8,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 8,
+              "n_predicted_ids": 8,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 16,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 16,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 16
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 16,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 5.375,
+            "n": 16,
+            "n_missing": 0,
+            "p50": 5.375,
+            "p95": 5.7125
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 16,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              8,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              8,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.477861,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "netflow": {
+                "majority_class": "malicious",
+                "n_train": 30,
+                "train_counts": {
+                  "benign": 10,
+                  "malicious": 20,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.333333,
+              "recall_malicious": 1.0
+            },
+            "stratified": {
+              "macro_f1": 0.485714,
+              "recall_malicious": 0.666667
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 8,
+          "malicious": 8,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.666667,
+        "lift_over_majority": 0.666667,
+        "lift_over_stratified": 0.514286,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 16,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": null
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "record_type": "netflow",
+          "source": "cic-synthetic"
+        }
+      },
+      "source=lanl-cyber1": {
+        "accuracy": 0.979167,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 8,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 8,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 8,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 8,
+              "n_predicted_ids": 8,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.08,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 1
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 40
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 7
+                }
+              ],
+              "ece": 0.130833,
+              "n": 48,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 48,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 40
+                },
+                {
+                  "accuracy": 0.875,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 8
+                }
+              ],
+              "ece": 0.1075,
+              "n": 48,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 2.175,
+            "n": 48,
+            "n_missing": 0,
+            "p50": 2.175,
+            "p95": 3.2325
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 48,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            0.863636,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            0.6,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              7,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              40,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.454545,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.439008,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.454545,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.499072,
+              "recall_malicious": 0.2
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 0.987654,
+          "malicious": 0.933333,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 40,
+          "malicious": 8,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.505949,
+        "lift_over_majority": 0.505949,
+        "lift_over_stratified": 0.461422,
+        "macro": {
+          "f1": 0.960494,
+          "precision": 0.987805,
+          "recall": 0.9375
+        },
+        "macro_f1": 0.960494,
+        "n": 48,
+        "precision": {
+          "benign": 0.97561,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 0.875,
+          "suspicious": null
+        },
+        "recall_malicious": 0.875,
+        "selector": {
+          "source": "lanl-cyber1"
+        }
+      },
+      "source=lanl-cyber1|record_type=auth": {
+        "accuracy": 0.979167,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 8
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 8,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 8,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 8,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 8,
+              "n_predicted_ids": 8,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.08,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 1
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 40
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 7
+                }
+              ],
+              "ece": 0.130833,
+              "n": 48,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 48,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 40
+                },
+                {
+                  "accuracy": 0.875,
+                  "confidence": 0.92,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 8
+                }
+              ],
+              "ece": 0.1075,
+              "n": 48,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 2.175,
+            "n": 48,
+            "n_missing": 0,
+            "p50": 2.175,
+            "p95": 3.2325
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 48,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            0.863636,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            0.6,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              7,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              40,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.454545,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.439008,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.454545,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.499072,
+              "recall_malicious": 0.2
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 0.987654,
+          "malicious": 0.933333,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 40,
+          "malicious": 8,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.505949,
+        "lift_over_majority": 0.505949,
+        "lift_over_stratified": 0.461422,
+        "macro": {
+          "f1": 0.960494,
+          "precision": 0.987805,
+          "recall": 0.9375
+        },
+        "macro_f1": 0.960494,
+        "n": 48,
+        "precision": {
+          "benign": 0.97561,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 0.875,
+          "suspicious": null
+        },
+        "recall_malicious": 0.875,
+        "selector": {
+          "record_type": "auth",
+          "source": "lanl-cyber1"
+        }
+      },
+      "source=winsec-splunk-attack-data": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 4
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 4
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 4,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 4,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 4,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 4,
+              "n_predicted_ids": 4,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 4
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 12,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 12,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 12
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 12,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 3.675,
+            "n": 12,
+            "n_missing": 0,
+            "p50": 3.675,
+            "p95": 3.9225
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 12,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              4,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              8,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.4,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.474922,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.4,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.488636,
+              "recall_malicious": 0.2
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 8,
+          "malicious": 4,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.6,
+        "lift_over_majority": 0.6,
+        "lift_over_stratified": 0.511364,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 12,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": null
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "source": "winsec-splunk-attack-data"
+        }
+      },
+      "source=winsec-splunk-attack-data|record_type=auth": {
+        "accuracy": 1.0,
+        "aux": {
+          "attack_techniques": {
+            "attack_file": "attack_index.json",
+            "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+            "attack_version": "20.1",
+            "exact_match_rate": 1.0,
+            "match": {
+              "exact_id": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 4
+              },
+              "parent": {
+                "exact_match_rate": 1.0,
+                "mean_jaccard": 1.0,
+                "micro_f1": 1.0,
+                "micro_precision": 1.0,
+                "micro_recall": 1.0,
+                "n_labelled": 4
+              }
+            },
+            "mean_jaccard": 1.0,
+            "micro_f1": 1.0,
+            "n_labelled": 4,
+            "parent_mean_jaccard": 1.0,
+            "validity": {
+              "attack_sha256": "4f472484253eb3e3cd5b04b501c4c7838621b4b1d487520670205cfaf8381e01",
+              "attack_version": "20.1",
+              "counts": {
+                "active": 4,
+                "deprecated": 0,
+                "malformed": 0,
+                "needed_normalisation": 0,
+                "revoked": 0,
+                "strict_valid": 4,
+                "unknown": 0
+              },
+              "deprecated_share": 0.0,
+              "format_failure_share": 0.0,
+              "n_alerts_with_ids": 4,
+              "n_predicted_ids": 4,
+              "needed_normalisation_share": 0.0,
+              "revoked_share": 0.0,
+              "strict_valid_share": 1.0,
+              "top_invalid": [],
+              "unknown_share": 0.0,
+              "valid_share": 1.0
+            }
+          },
+          "calibration": {
+            "malicious_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": 0.0,
+                  "confidence": 0.12,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 8
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 4
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 12,
+              "n_bins": 10,
+              "n_excluded": 0
+            },
+            "n_scored": 12,
+            "verdict_ece": {
+              "bins": [
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.1,
+                  "lo": 0.0,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.2,
+                  "lo": 0.1,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.3,
+                  "lo": 0.2,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.4,
+                  "lo": 0.3,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.5,
+                  "lo": 0.4,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.6,
+                  "lo": 0.5,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.7,
+                  "lo": 0.6,
+                  "n": 0
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 0.8,
+                  "lo": 0.7,
+                  "n": 0
+                },
+                {
+                  "accuracy": 1.0,
+                  "confidence": 0.88,
+                  "hi": 0.9,
+                  "lo": 0.8,
+                  "n": 12
+                },
+                {
+                  "accuracy": null,
+                  "confidence": null,
+                  "hi": 1.0,
+                  "lo": 0.9,
+                  "n": 0
+                }
+              ],
+              "ece": 0.12,
+              "n": 12,
+              "n_bins": 10,
+              "n_excluded": 0
+            }
+          },
+          "latency": {
+            "mean": 3.675,
+            "n": 12,
+            "n_missing": 0,
+            "p50": 3.675,
+            "p95": 3.9225
+          },
+          "severity": {
+            "accuracy": 1.0,
+            "n_compared": 12,
+            "n_missing_pred": 0
+          }
+        },
+        "average_labels": [
+          "malicious",
+          "benign"
+        ],
+        "ci": {
+          "ci_level": 0.95,
+          "macro_f1": [
+            1.0,
+            1.0
+          ],
+          "n_boot": 200,
+          "precision_malicious": [
+            1.0,
+            1.0
+          ],
+          "recall_malicious": [
+            1.0,
+            1.0
+          ],
+          "seed": 0
+        },
+        "confusion_matrix": {
+          "col_labels": [
+            "malicious",
+            "suspicious",
+            "benign",
+            "__invalid__"
+          ],
+          "cols_are": "predicted",
+          "matrix": [
+            [
+              4,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              8,
+              0
+            ]
+          ],
+          "row_labels": [
+            "malicious",
+            "suspicious",
+            "benign"
+          ],
+          "rows_are": "gold"
+        },
+        "dummy": {
+          "fit_scope": "train slice of the same record type (per row)",
+          "global_dummy": {
+            "fitted_on": {
+              "all": {
+                "majority_class": "benign",
+                "n_train": 130,
+                "train_counts": {
+                  "benign": 68,
+                  "malicious": 52,
+                  "suspicious": 10
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.4,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.474922,
+              "recall_malicious": 0.4
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          },
+          "slice_dummy": {
+            "fitted_on": {
+              "auth": {
+                "majority_class": "benign",
+                "n_train": 60,
+                "train_counts": {
+                  "benign": 48,
+                  "malicious": 12,
+                  "suspicious": 0
+                }
+              }
+            },
+            "majority": {
+              "macro_f1": 0.4,
+              "recall_malicious": 0.0
+            },
+            "stratified": {
+              "macro_f1": 0.488636,
+              "recall_malicious": 0.2
+            },
+            "stratified_note": "expected value over the train class prior (deterministic, no sampling noise)"
+          }
+        },
+        "f1": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "gold_counts": {
+          "benign": 8,
+          "malicious": 4,
+          "suspicious": 0
+        },
+        "invalid_predictions": 0,
+        "lift_over_global_majority": 0.6,
+        "lift_over_majority": 0.6,
+        "lift_over_stratified": 0.511364,
+        "macro": {
+          "f1": 1.0,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "macro_f1": 1.0,
+        "n": 12,
+        "precision": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": 0.0
+        },
+        "precision_malicious": 1.0,
+        "recall": {
+          "benign": 1.0,
+          "malicious": 1.0,
+          "suspicious": null
+        },
+        "recall_malicious": 1.0,
+        "selector": {
+          "record_type": "auth",
+          "source": "winsec-splunk-attack-data"
+        }
+      }
+    },
+    "verdict": "FAIL"
+  }
+}
