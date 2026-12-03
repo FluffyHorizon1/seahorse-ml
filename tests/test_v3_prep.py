@@ -58,11 +58,12 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     key_path.write_text("".join(f"{key}\n" for key in keys), encoding="utf-8")
     digest = hashlib.sha256(key_path.read_bytes()).hexdigest()
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
-    text = "\n".join(
-        line
-        for line in text.splitlines()
-        if "pentest_benchmark_v1.json" not in line and "exclusions.public.json" not in line
-    ) + "\n"
+    text = (
+        "\n".join(
+            line for line in text.splitlines() if "pentest_benchmark_v1.json" not in line and "exclusions.public.json" not in line
+        )
+        + "\n"
+    )
     text = text.replace("875e7ccc3c11fffbccaeab1a7f2f69d94ddc59d64eb79a306a4161dcb3723b52", digest)
     text = text.replace("(315)", f"({len(keys)})")
     marker_doc = {"files_sha256": {}, "ids": [], "strings": [".lab.test", "192.0.2.0/24"]}
@@ -71,8 +72,7 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     (repo / "finetune" / "v3" / "pentest_benchmark_v1.json").write_text(raw, encoding="utf-8")
     marker_sha = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     text += (
-        "| 2026-11-30 | finetune/v3/pentest_benchmark_v1.json | "
-        f"content-json ({len(marker_doc['strings'])}) | {marker_sha} |\n"
+        f"| 2026-11-30 | finetune/v3/pentest_benchmark_v1.json | content-json ({len(marker_doc['strings'])}) | {marker_sha} |\n"
     )
     (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(text, encoding="utf-8")
     pin = json.loads((ROOT / "eval" / "frozen" / "lanl-cyber1-v3.json").read_text(encoding="utf-8"))
