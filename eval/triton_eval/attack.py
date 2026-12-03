@@ -96,6 +96,41 @@ class AttackCatalog:
         )
 
 
+def from_any(path: str | Path) -> AttackCatalog:
+    """Load a catalog JSON (`status` per technique) or an attack_index (`revoked` / `deprecated` flags)."""
+    path = Path(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    techs = data.get("techniques") or {}
+    if not isinstance(techs, dict) or not techs:
+        raise ValueError(f"{path.name}: no techniques")
+    sample = next(iter(techs.values()))
+    if isinstance(sample, dict) and "status" in sample and "revoked" not in sample:
+        return AttackCatalog.from_json(path)
+    out: dict[str, dict[str, Any]] = {}
+    for tid, technique in techs.items():
+        if not isinstance(technique, dict):
+            continue
+        if technique.get("revoked"):
+            status = "revoked"
+        elif technique.get("deprecated"):
+            status = "deprecated"
+        else:
+            status = "active"
+        out[str(tid).upper()] = {
+            "name": technique.get("name") or "",
+            "status": status,
+            "revoked_by": technique.get("revoked_by"),
+            "sub": bool(technique.get("sub") or "." in str(tid)),
+        }
+    return AttackCatalog(
+        str(data.get("version") or ""),
+        str(data.get("modified") or ""),
+        sha256_file(path),
+        path.name,
+        dict(sorted(out.items())),
+    )
+
+
 def latest_enterprise_version(index_url: str = INDEX_URL) -> str:
     """Look up the newest version name. Used only when choosing a new pin, not as the eval default."""
     with urllib.request.urlopen(index_url, timeout=60) as r:

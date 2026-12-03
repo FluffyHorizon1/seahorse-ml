@@ -32,7 +32,9 @@ Write-back, and the poller's read, both depend on SIEM v5.2 item 2 (a scoped ser
 
 `triage-result/1.0.0` is the stored row. The SIEM stamps `tenant_id`, `writer` and `received_at`. Write-back re-derives the tenant from authenticated context and rejects a mismatch with the alert document. Only the `default` tenant is writable until SIEM v5.2 item 2.
 
-The summary text is not a field. `summary_sha256` is present only on an `ok` row. The abstain floor is 0.50. A `failed` row has a null verdict and a null severity. `triaged_at` and `received_at` are `date-time`. `2026-13-45T99:99:99Z` does not validate.
+The summary text is not a field. `summary_sha256` is present only on an `ok` row. The abstain floor is 0.50. A `failed` row has a null verdict and a null severity. `triaged_at` and `received_at` are RFC 3339 `date-time` values. The projector accepts fractional seconds and either `Z` or a numeric offset, then stores UTC. `2026-13-45T99:99:99Z` does not validate.
+
+Chimera `detail` is placed inside the untrusted prompt block and is scanned for injection before the model is called.
 
 A Chimera alert with `source` `chimera` and a `category` prefix of `deception.` takes the decoy floor. `deception.sensor.health` never escalates.
 
