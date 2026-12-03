@@ -20,3 +20,9 @@ regexes = ['''(?i)event_key"\s*:\s*"[a-f0-9]{64}"''']
 description = "Contract idempotency keys are SHA-256 digests"
 regexTarget = "match"
 regexes = ['''(?i)idempotency_key"\s*:\s*"[a-f0-9]{64}"''']
+
+# v3f held-out rows store the red-team event hash in a field named "key".
+[[allowlists]]
+description = "v3f red-team event keys are SHA-256 digests"
+regexTarget = "match"
+regexes = ['''(?i)key"\s*:\s*"[a-f0-9]{64}"''']
