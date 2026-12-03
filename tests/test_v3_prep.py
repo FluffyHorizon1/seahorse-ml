@@ -604,7 +604,7 @@ def test_heldout_comparison_stays_bounded(audit):
     for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
         if line.startswith("VmRSS:"):
             rss = int(line.split()[1])
-    assert elapsed < 20, elapsed
+    assert elapsed < 12, elapsed
     assert rss < 1_000_000, rss
     assert any("content overlap" in item for item in report["hard"])
     assert matched[-1] is not None
