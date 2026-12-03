@@ -10,6 +10,11 @@ with no data, network or GPU:
   `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
   `load_exclusions(path, root=<repo>)`. The LANL key file stays out of git; its expected sha256 and count
   are read from `eval/frozen/lanl-cyber1-v3.json`.
+  `pentest-benchmark-v1` is also gitignored. The registry pins its sha256 and count. A missing file or a
+  hash or count that does not match the registry fails prep and audit. `ids` and `files_sha256` stay
+  provisional until ground-truth files exist, and `verified_by` is empty for QA. `LAB_BENCHMARK=1`
+  logs are excluded when a path segment contains `lab_benchmark` or `lab-benchmark`. CIDR markers in
+  the list match IP addresses; they are not a prefix substring.
 - the synthgen entity regex (`^SYN-(U|C)\d+`, `@SYNDOM`)
 - command-line normalisation and near-duplicate detection
 

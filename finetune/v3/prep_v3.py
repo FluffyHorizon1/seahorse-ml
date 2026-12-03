@@ -14,6 +14,7 @@ import argparse
 import collections
 import gzip
 import importlib.util
+import ipaddress
 import json
 import math
 import os
@@ -93,6 +94,7 @@ class FolderRule:
     where: str
     rel: str
     raw: str
+    anywhere: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,7 +107,7 @@ class KeyRule:
 
 
 def _split_root(path: str) -> tuple[str, str]:
-    norm = re.sub(r"\s*\(whole tree\)\s*", "", path.replace("\\", "/"), flags=re.I).strip()
+    norm = re.sub(r"\s*\([^)]*\)", "", path.replace("\\", "/")).strip()
     prefix = "$TRITON_WORK"
     if norm.startswith(prefix):
         return "work", norm[len(prefix) :].lstrip("/").rstrip("/")
@@ -130,16 +132,17 @@ def parse_registry(text: str) -> tuple[list[FolderRule], list[KeyRule]]:
         if not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 4:
+        if len(cells) < 4:
             continue
-        _added, path, contents, sha = cells
+        _added, path, contents, sha = cells[:4]
         if not path or path.lower() == "path" or set(path) <= set("-: "):
             continue
-        directory = path.endswith(("/", "\\")) or "whole tree" in path.lower()
+        anywhere = "any host" in path.lower() or "any host" in contents.lower() or path.upper().startswith("LAB_BENCHMARK")
+        directory = path.endswith(("/", "\\")) or "whole tree" in path.lower() or anywhere
         where, rel = _split_root(path)
         if directory:
             if rel:
-                folders.append(FolderRule(where, rel, path))
+                folders.append(FolderRule(where, rel, path, anywhere))
             continue
         digest = sha.strip().lower()
         kind = _list_kind(contents)
@@ -157,19 +160,114 @@ def _rule_path(rule: FolderRule, repo: Path, work: Path) -> Path:
     return (base / rule.rel).resolve()
 
 
+PENTEST_REL = "finetune/v3/pentest_benchmark_v1.json"
+
+
+def _norm_parts(path: str) -> list[str]:
+    parts: list[str] = []
+    for part in path.replace("\\", "/").lower().split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(part)
+    return parts
+
+
+def _needles(rule: FolderRule) -> list[str]:
+    rel = rule.rel.replace("\\", "/").strip("/").lower()
+    if rel.startswith("lab_benchmark"):
+        return ["lab_benchmark", "lab-benchmark"]
+    return [rel]
+
+
+def _path_has(posix_lower: str, needle: str) -> bool:
+    parts = _norm_parts(posix_lower)
+    if needle in {"lab_benchmark", "lab-benchmark"}:
+        return any("lab_benchmark" in part or "lab-benchmark" in part for part in parts)
+    needle_parts = _norm_parts(needle)
+    if not needle_parts:
+        return False
+    width = len(needle_parts)
+    return any(parts[index : index + width] == needle_parts for index in range(len(parts) - width + 1))
+
+
 def input_violation(path: Path, repo: Path, work: Path, folders: list[FolderRule]) -> str | None:
     resolved, repo_r, work_r = path.resolve(), repo.resolve(), work.resolve()
     if work_r == repo_r or repo_r in work_r.parents:
         return "repository"
     if resolved == repo_r or repo_r in resolved.parents:
         return "repository"
+    posix = resolved.as_posix().replace("\\", "/")
+    for rule in folders:
+        if rule.anywhere and any(_path_has(posix, needle) for needle in _needles(rule)):
+            return "excluded-folder"
     if resolved != work_r and work_r not in resolved.parents:
         return "outside-work"
     for rule in folders:
+        if rule.anywhere:
+            continue
         base = _rule_path(rule, repo_r, work_r)
         if resolved == base or base in resolved.parents:
             return "excluded-folder"
     return None
+
+
+def pentest_pin(text: str) -> tuple[str, int] | None:
+    """Registry sha256 and count for the gitignored pentest content list."""
+    for line in text.splitlines():
+        if PENTEST_REL not in line or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 4:
+            continue
+        digest = cells[3].lower()
+        count = re.search(r"\((\d+)\)", cells[2])
+        if re.fullmatch(r"[0-9a-f]{64}", digest) and count:
+            return digest, int(count.group(1))
+    return None
+
+
+def require_pentest(repo: Path, text: str) -> dict | None:
+    """Fail when the registry pins the pentest list and the file is missing or mismatched."""
+    pin = pentest_pin(text)
+    if pin is None:
+        raise PrepError("exclusion")
+    digest, count = pin
+    path = repo / PENTEST_REL
+    if not path.is_file():
+        raise PrepError("exclusion")
+    if G.sha256_file(path) != digest:
+        raise PrepError("exclusion-hash")
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("ids", "strings", "files_sha256"):
+        if key not in doc:
+            raise PrepError("exclusion")
+    if len(doc["ids"]) + len(doc["strings"]) != count:
+        raise PrepError("exclusion-hash")
+    return doc
+
+
+def cidr_hit(text: str, markers: list[str]) -> bool:
+    """Match CIDR markers against IP addresses. Other markers stay substring checks in the guard."""
+    found = []
+    for token in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", text):
+        try:
+            found.append(ipaddress.ip_address(token))
+        except ValueError:
+            continue
+    for marker in markers:
+        if "/" not in marker:
+            continue
+        try:
+            network = ipaddress.ip_network(marker, strict=False)
+        except ValueError:
+            continue
+        if any(ip in network for ip in found):
+            return True
+    return False
 
 
 def read_pin(repo: Path) -> dict:
@@ -824,6 +922,7 @@ def prepare(
     key_file = repo / str(pin["keys_relpath"]).replace("\\", "/")
     if not key_file.is_file():
         raise PrepError("exclusion")
+    pentest_doc = require_pentest(repo, text)
     out.mkdir(parents=True, exist_ok=True)
     if (out / "train_manifest.json").exists() and not replace:
         raise PrepError("exists")
@@ -846,6 +945,23 @@ def prepare(
         if lanl_only.is_file():
             lanl_only.unlink()
     lists.extend(extra)
+    if pentest_doc is not None:
+        pentest_entry = {
+            "kind": "content-json",
+            "n_keys": len(pentest_doc["ids"]) + len(pentest_doc["strings"]),
+            "name": "pentest-benchmark-v1",
+            "path": PENTEST_REL,
+            "scope": ["train", "val"],
+            "sha256": G.sha256_file(repo / PENTEST_REL),
+        }
+        pentest_cfg = out / ".pentest-only.json"
+        write_local_config(pentest_cfg, [pentest_entry])
+        try:
+            extra, _ent, _cfg = _load_cfg(pentest_cfg, repo)
+        finally:
+            if pentest_cfg.is_file():
+                pentest_cfg.unlink()
+        lists.extend(extra)
     present_extra = [item for item in local_lists if item["name"] != "lanl-cyber1-v3-heldout"]
     if present_extra:
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as handle:
@@ -879,6 +995,8 @@ def prepare(
                 skipped[split] += 1
                 continue
             if _key_hit([row.key, *red_keys], lists):
+                raise PrepError("exclusion")
+            if pentest_doc is not None and cidr_hit(json.dumps(row.fields), list(pentest_doc["strings"])):
                 raise PrepError("exclusion")
             record = {
                 "event_key": row.key,

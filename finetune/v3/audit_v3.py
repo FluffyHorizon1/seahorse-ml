@@ -377,6 +377,33 @@ def audit_dir(out, repo=None) -> dict:
                 report["checks"]["exclusions"]["ok"] = False
                 failures.append("public exclusion hash or count")
             try:
+                pentest_doc = prep.require_pentest(repo, prep._registry_text(repo, None))
+                report["checks"]["pentest"] = {"ok": True, "pinned": True}
+                entry = {
+                    "kind": "content-json",
+                    "n_keys": len(pentest_doc["ids"]) + len(pentest_doc["strings"]),
+                    "name": "pentest-benchmark-v1",
+                    "path": prep.PENTEST_REL,
+                    "scope": ["train", "val"],
+                    "sha256": G.sha256_file(repo / prep.PENTEST_REL),
+                }
+                cfg_path = out / ".pentest-audit.json"
+                prep.write_local_config(cfg_path, [entry])
+                try:
+                    more, _pentest_ent, _cfg = G.load_exclusions(cfg_path, root=repo)
+                finally:
+                    if cfg_path.is_file():
+                        cfg_path.unlink()
+                lists.extend(more)
+                for split_name, split_rows in (("train", train), ("val", val)):
+                    for row in split_rows:
+                        if prep.cidr_hit(json.dumps(row), list(pentest_doc["strings"])):
+                            failures.append(f"{split_name} pentest network")
+                            report["checks"]["pentest"] = {"ok": False, "pinned": True}
+            except prep.PrepError as exc:
+                report["checks"]["pentest"] = {"ok": False, "code": exc.code}
+                failures.append(f"pentest {exc.code}")
+            try:
                 guard_fails = list(G.hard_fail_checks(groups, lists, ent))
             except TypeError:
                 guard_fails = ["non-integer t"]
@@ -425,6 +452,9 @@ def audit_dir(out, repo=None) -> dict:
                 public = repo / prep.PUBLIC_REL
                 if public.is_file():
                     report["hashes"]["public_exclusions"] = G.sha256_file(public)
+                pentest = repo / prep.PENTEST_REL
+                if pentest.is_file():
+                    report["hashes"]["pentest_benchmark"] = G.sha256_file(pentest)
                 report["time_ranges"] = man.get("time_ranges")
     except (OSError, ValueError, prep.PrepError, KeyError, json.JSONDecodeError, TypeError):
         report["checks"]["closed"] = {"ok": False}
