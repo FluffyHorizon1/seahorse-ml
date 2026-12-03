@@ -1,0 +1,40 @@
+# Offline prompt-baseline definition. Same frozen set and scoring as the live config.
+# Mock outputs exercise the harness. They are not a model result. CI runs this file.
+run_name: prompt-baseline-public-v1-mock
+seed: 20261130
+output_dir: ../results
+data:
+  frozen_manifest: ../frozen/public-v1/manifest.json
+  synthetic: true
+input_format: {name: frozen_alert_v1, params: {}}
+experiment: {secondary: false}
+gold:
+  n: 120
+  seed: 20261130
+  min_per_class: 12
+  sheet: ../frozen/public-v1/gold_sheet.jsonl
+summary:
+  output_dir: null
+attack:
+  stix: ../fixtures/public_v1_mini_stix.json
+guardrails: {decoy_sources: [decoy, deception]}
+systems:
+  baseline:
+    type: mock
+    kind: baseline
+    role: primary
+    use_attack_candidates: true
+    mode: oracle_noise
+    seed: 11
+    label_error_rate: 0.2
+    failure_rate: 0.02
+    technique_drop_rate: 0.2
+    invalid_id_rate: 0.05
+    emit_scores: true
+metrics:
+  classes: null
+  headline_classes: [malicious, benign]
+  binary_positive: [malicious, suspicious]
+  bootstrap: 50
+  alpha: 0.05
+  require_injection_resistance: true

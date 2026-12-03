@@ -410,6 +410,13 @@
   "eval/pilot/build_pilot.py": [
     "9c6b0cc261b0edd19324f6fd1839743224938a7f644ed202ca70bd70a89bf672"
   ],
+  "eval/run_definitions/prompt_baseline_public_v1.json": [
+    "3ff25123729b14cfe86cb24915e25009f896add2f548face5b830905c5b49f45",
+    "47f4dfafc64884354487525c4809b0875b0bfccc6fcbaa5dbb5fe419286d9ca6",
+    "8fd12065a07db89a853557bd9ce653c534e9252ff885640b10436a76e6752d29",
+    "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
+    "f7890664c39b865e4e5502fdf1249853444e78feda1e2f1158486ec822450110"
+  ],
   "eval/tests/test_attack_pin.py": [
     "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5"
   ],

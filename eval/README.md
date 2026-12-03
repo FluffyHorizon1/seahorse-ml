@@ -40,6 +40,32 @@ tests/                               pytest (synthetic fixtures; LANL redteam / 
 EXCLUDED_ARTIFACTS.json              SHA-256 manifest of source files left out of git
 ```
 
+## Prompt baseline
+
+`run_definitions/prompt_baseline_public_v1.json` freezes the prompt-baseline run: config hashes, the public-v1 manifest hash,
+and the ATT&CK pin hash. Two configs share that set and the same scoring.
+
+```bash
+# CI / offline. Mock outputs, no model server.
+python -m triton_eval run --config configs/prompt_baseline_public_v1.mock.yaml
+
+# Later, against a model server you name. Needs the pinned STIX fetched first
+# (repo root: python scripts/fetch_attack.py --dir data && python -m triton_eval fetch-attack --out data/attack).
+TRITON_EVAL_ALLOW_LIVE=1 TRITON_BASELINE_BASE_URL=<model-server-base-url> \
+  TRITON_MODEL=triton-triage:v0 TRITON_SYSTEM_PROMPT_FILE=<prompt-file> \
+  python -m triton_eval run --config configs/prompt_baseline_public_v1.live.yaml
+```
+
+The live config does not contain a host, port, or model name. `TRITON_BASELINE_BASE_URL` is the only base URL
+and it has no default. `TRITON_MODEL` must be `triton-triage:v0`; a bare name or `:latest` is rejected. This baseline is the v0 tier only.
+`TRITON_MODEL_DIGEST` must be the 64-hex digest of that tag or a live run refuses to start.
+`TRITON_SYSTEM_PROMPT_FILE` selects the prompt. The run records the sha256 of both candidates:
+`src/triton_triage/data/system_prompt.txt` (opens with "You are Triton") and the live Modelfile (opens with
+"You are SeaHorse Triage"). The Modelfile is not in this repository; its sha256 is filled when that file is
+the one selected. The wire protocol in the config is the chat-completions API (`openai`, path
+`/v1/chat/completions`). Set `TRITON_BASELINE_PROTOCOL=ollama` if the server speaks `/api/chat`. Live calls
+also require `TRITON_EVAL_ALLOW_LIVE=1`. The mock config is what CI runs.
+
 ## Frozen public held-out set
 
 `frozen/public-v1/` is the committed gold set for triage: 120 original synthetic alerts (malicious, suspicious,

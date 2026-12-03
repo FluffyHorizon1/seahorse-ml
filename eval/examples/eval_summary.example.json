@@ -235,7 +235,7 @@
     }
   },
   "schema": "triton-eval-summary",
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "systems": [
     {
       "ablation_of": null,
@@ -595,6 +595,17 @@
           },
           "unavailable_reason": null
         }
+      },
+      "generation": {
+        "model": null,
+        "model_digest": null,
+        "output_limit": null,
+        "prompt_sha256": null,
+        "quantisation": null,
+        "seed": null,
+        "temperature": null,
+        "think": null,
+        "top_p": null
       }
     },
     {
@@ -955,6 +966,17 @@
           },
           "unavailable_reason": null
         }
+      },
+      "generation": {
+        "model": null,
+        "model_digest": null,
+        "output_limit": null,
+        "prompt_sha256": null,
+        "quantisation": null,
+        "seed": null,
+        "temperature": null,
+        "think": null,
+        "top_p": null
       }
     },
     {
@@ -1315,6 +1337,17 @@
           },
           "unavailable_reason": null
         }
+      },
+      "generation": {
+        "model": null,
+        "model_digest": null,
+        "output_limit": null,
+        "prompt_sha256": null,
+        "quantisation": null,
+        "seed": null,
+        "temperature": null,
+        "think": null,
+        "top_p": null
       }
     }
   ]

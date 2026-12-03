@@ -1,0 +1,80 @@
+{
+  "id": "bundle--public-v1-mini",
+  "objects": [
+    {
+      "id": "x-mitre-collection--public-v1-mini",
+      "modified": "2026-11-30T00:00:00.000Z",
+      "name": "public-v1-mini",
+      "type": "x-mitre-collection",
+      "x_mitre_version": "public-v1-mini"
+    },
+    {
+      "external_references": [{"external_id": "T1003.001", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1003-001",
+      "name": "LSASS Memory",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1003.003", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1003-003",
+      "name": "NTDS",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1021.001", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1021-001",
+      "name": "Remote Desktop Protocol",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1021.002", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1021-002",
+      "name": "SMB/Windows Admin Shares",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1047", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1047",
+      "name": "Windows Management Instrumentation",
+      "type": "attack-pattern"
+    },
+    {
+      "external_references": [{"external_id": "T1059.001", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1059-001",
+      "name": "PowerShell",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1078.002", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1078-002",
+      "name": "Domain Accounts",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1110", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1110",
+      "name": "Brute Force",
+      "type": "attack-pattern"
+    },
+    {
+      "external_references": [{"external_id": "T1110.003", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1110-003",
+      "name": "Password Spraying",
+      "type": "attack-pattern",
+      "x_mitre_is_subtechnique": true
+    },
+    {
+      "external_references": [{"external_id": "T1490", "source_name": "mitre-attack"}],
+      "id": "attack-pattern--t1490",
+      "name": "Inhibit System Recovery",
+      "type": "attack-pattern"
+    }
+  ],
+  "type": "bundle"
+}

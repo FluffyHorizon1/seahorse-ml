@@ -23,7 +23,7 @@ from . import __version__
 from .util import sha256_file, sha256_text
 
 SCHEMA_ID = "triton-eval-summary"
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"
 INDEX_SCHEMA = "triton-eval-index"
 LIVE_TYPES = {"prompt_baseline", "finetuned", "PromptBaselineAdapter", "FineTunedAdapter", "TritonEndpointAdapter"}
 PKG_DIR = Path(__file__).resolve().parent
@@ -367,6 +367,7 @@ def build_summary(
                 },
                 "n": r["views"]["raw"]["multiclass"]["n"],
                 "failures": r["failures"],
+                "generation": r.get("generation"),
                 "views": {
                     "raw": _view(views.get("raw"), boot.get("raw"), name, r.get("scores"), pos),
                     "as_shipped": _view(views.get("shipped"), boot.get("shipped"), name, None, pos),
