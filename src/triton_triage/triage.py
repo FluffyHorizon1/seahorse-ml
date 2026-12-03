@@ -10,6 +10,8 @@ from typing import Any
 
 from .alert_json import DETAIL_MAX_BYTES, AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
+from .auth_shape import GUARDRAIL as _UNSUPPORTED_AUTH
+from .auth_shape import apply_unsupported_auth
 from .client import LocalModelClient, ModelError
 from .injection import injection_level
 from .schema import load_schema, load_system_prompt, validate
@@ -158,6 +160,10 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     elif level == "soft":
         # Ambiguous analyst wording. A human looks; the validated verdict stays.
         applied.append("analyst_text_review")
+    # Interim: login telemetry in a shape the current model does not support. Verdict unchanged;
+    # confidence capped, analyst note added, and the guardrail name forces needs_human.
+    if apply_unsupported_auth(alert, out):
+        applied.append(_UNSUPPORTED_AUTH)
     return applied
 
 
