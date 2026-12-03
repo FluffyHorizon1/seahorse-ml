@@ -827,9 +827,7 @@ def prepare(
                     payload = [item[index] for item in rows]
                 sidecar.write_text("".join(f"{value}\n" for value in payload), encoding="utf-8", newline="\n")
                 written.append(sidecar)
-        manifest = _manifest(
-            repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target
-        )
+        manifest = _manifest(repo, auth, redteam, out, buckets, skipped, baseline_lines, seed, pin, samples, sample_target)
         man_path = out / "train_manifest.json"
         man_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         written.append(man_path)
@@ -956,7 +954,7 @@ def main(argv: list[str] | None = None) -> int:
             baseline_lines=args.baseline_lines,
             seed=args.seed,
             sample_target=args.sample_target,
-            replace=args.replace
+            replace=args.replace,
         )
     except PrepError as exc:
         print(f"PREP FAIL: {exc.code}", file=sys.stderr)
