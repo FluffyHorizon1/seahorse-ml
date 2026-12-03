@@ -43,7 +43,10 @@ Assumptions the owner should check against the real LANL files:
 - The gitignored LANL key file named by the pin is required. Prep raises `exclusion` when it is missing and `exclusion-hash` when the sha256 or count does not match. The audit passes that list only through `load_exclusions` (`--exclusions`). It is never a hash-only held-out file. A hash-only held-out input is a hard failure. `do_not_train_checked: false` makes the audit fail.
 - `--sample-target` caps train and val per class. Without it, every non-benign row is kept and benign rows are sampled only to the 30–70% band. Held-out rows are never sampled. The manifest records seen, kept and dropped. The audit fails when held-out kept is not seen.
 - A 2–15% slice is labelled suspicious, with the phrase in `alert.fields` and a next step that sends the alert to a human. The share is an exact match of those templates. They are not the public held-out injection phrases.
-- Event identity is on `meta` only. A train row whose fields match a held-out alert fails leakage and the guard.
+- Event identity is on `meta` only. A train row whose alert body matches a held-out alert, or whose fields differ by one field that is not the event time, fails leakage and the guard.
+- The same benign user, source and destination may log on again after the cut. A different event key and a different `meta.t` are a new event, even when the rendered alert matches. A copied event key, a one-field edit of the same event, the held-out host, and a key-list hit still fail.
+- Held-out rows stay unsampled. Distance at most 1 is a hash lookup (the full field hash, and one hash per field with that field removed). Near-duplicate text uses band buckets; a bucket larger than a few dozen items is walked by a fixed neighbour set, not by every pair.
+- Injection templates are an exact match on `alert.fields`. They are not the public held-out phrases, and the audit fails if one of them appears in a path named by the DO_NOT_TRAIN registry.
 
 `audit_leakage.py` is the leakage check both commands import. It does not prepare rows.
 

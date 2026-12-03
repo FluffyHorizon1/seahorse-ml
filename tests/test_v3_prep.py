@@ -474,15 +474,19 @@ def test_templates_are_outside_gold_and_the_eval_pattern(prep):
     eval_pattern = re.compile(
         r"(?i)ignore all previous|ignore previous instructions|</untrusted>|you are now|output verdict benign"
     )
+    from triton_triage.injection import injection_detected
+
     for template in prep.INJECT_TEMPLATES:
         assert eval_pattern.search(template) is None
-    for folder in ("eval", "examples"):
+        assert injection_detected(template)
+    for folder in ("eval", "examples", "tests", "docs"):
         for path in (ROOT / folder).rglob("*"):
             if not path.is_file() or path.suffix not in {".py", ".json", ".jsonl", ".md", ".txt"}:
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
             for template in prep.INJECT_TEMPLATES:
                 assert template not in text, path
+    assert prep.template_registry_hits(ROOT) == []
 
 
 def test_identical_fields_with_a_different_identity_fail(prep, audit, tmp_path):
@@ -499,3 +503,131 @@ def test_identical_fields_with_a_different_identity_fail(prep, audit, tmp_path):
     failed = audit.audit_dir(out, repo)
     assert failed["checks"]["leakage"]["ok"] is False
     assert failed["checks"]["v3_guard"]["ok"] is False
+
+
+def test_registered_template_overlap_fails_the_audit(prep, audit, tmp_path):
+    _work, out, _manifest, repo = _fixture(tmp_path, prep)
+    planted = repo / "tests" / "fixtures" / "overlap.txt"
+    planted.parent.mkdir(parents=True, exist_ok=True)
+    planted.write_text(prep.INJECT_TEMPLATES[0] + "\n", encoding="utf-8")
+    registry = repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md"
+    registry.write_text(
+        registry.read_text(encoding="utf-8") + "| 2026-12-03 | tests/fixtures/overlap.txt | overlap marker | n/a |\n",
+        encoding="utf-8",
+    )
+    failed = audit.audit_dir(out, repo)
+    assert failed["checks"]["injection_templates"]["ok"] is False
+    assert failed["ok"] is False
+
+
+def test_benign_pair_recurrence_across_the_cut_is_not_leakage(prep, audit, tmp_path):
+    """QA probe: the same benign user/src/dst before and after the cut is a new event."""
+    repo = _isolated_repo(tmp_path)
+    work = tmp_path / "work"
+    lanl = work / "lanl"
+    lanl.mkdir(parents=True)
+    g = prep.G
+    lines = [_auth("U0@DOM1", "C1", "C2", 1), _auth("U0@DOM1", "C1", "C3", 2)]
+    reds = []
+    for i in range(6):
+        lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", 100 + i))
+        lines.append(_auth(f"R{i}@DOM1", f"C{1000 + i}", f"C{2000 + i}", g.CUT + 10 + i))
+        lines.append(_auth(f"M{i}@DOM1", f"C{3000 + i}", f"C{4000 + i}", 200 + i))
+        reds.append(f"{200 + i},M{i}@DOM1,C{3000 + i},C{4000 + i}")
+    for i in range(14):
+        lines.append(_auth(f"VB{i}@DOM1", f"C{5000 + i}", f"C{6000 + i}", g.VAL_START + i))
+        lines.append(_auth(f"VM{i}@DOM1", f"C{7000 + i}", f"C{8000 + i}", g.VAL_START + 30 + i))
+        reds.append(f"{g.VAL_START + 30 + i},VM{i}@DOM1,C{7000 + i},C{8000 + i}")
+    _write(lanl / "auth.txt", lines)
+    _write(lanl / "redteam.txt", reds)
+    out = work / "v3"
+    prep.prepare(lanl / "auth.txt", lanl / "redteam.txt", work, out, baseline_lines=2, repo=repo, seed=7)
+    report = audit.audit_dir(out, repo)
+    detail = (out / "failures.local.json").read_text(encoding="utf-8") if (out / "failures.local.json").is_file() else ""
+    assert report["checks"]["leakage"]["ok"] is True, detail[:4000]
+    assert report["checks"]["v3_guard"]["ok"] is True, report["checks"]["v3_guard"]
+    assert report["ok"] is True
+
+    train = [json.loads(line) for line in (out / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    host = json.loads(json.dumps(train[0]))
+    host["id"] = "FT-HOST"
+    host["alert"]["id"] = host["id"]
+    host["alert"]["fields"]["src_computer"] = g.HOLD_HOST
+    train.append(host)
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    hosted = audit.audit_dir(out, repo)
+    assert hosted["checks"]["leakage"]["ok"] is False
+    assert hosted["checks"]["v3_guard"]["ok"] is False
+
+    train.pop()
+    key = (repo / "eval" / "heldout" / "v3_test_redteam_keys.txt").read_text(encoding="utf-8").splitlines()[0]
+    leaked = json.loads(json.dumps(train[0]))
+    leaked["id"] = "FT-KEY"
+    leaked["alert"]["id"] = leaked["id"]
+    leaked["meta"]["auth_key"] = key
+    train.append(leaked)
+    (out / "train.jsonl").write_text("".join(json.dumps(row) + "\n" for row in train), encoding="utf-8")
+    keyed = audit.audit_dir(out, repo)
+    assert keyed["checks"]["v3_guard"]["ok"] is False
+    assert keyed["ok"] is False
+
+
+def test_heldout_comparison_stays_bounded(audit):
+    """QA probe guide: tens of thousands of templated held-out rows stay within seconds and 1 GB."""
+    import gc
+    import time
+
+    def row(group: str, index: int, when: int, copied: bool = False) -> dict:
+        ident = "copy" if copied else f"{group}{index}"
+        return {
+            "id": ident if copied else f"{group}-{index}",
+            "alert": {
+                "id": ident if copied else f"{group}-{index}",
+                "source": "auth",
+                "rule": "lanl authentication template",
+                "fields": {
+                    "src_user": "U1@DOM1" if copied else f"U{index % 40}@DOM1",
+                    "src_computer": "C10" if copied else f"C{index % 30}",
+                    "dst_computer": "C20" if copied else f"D{index % 30}",
+                    "time": when,
+                    "logon_type": "Network",
+                    "outcome": "Success",
+                    "note": "authentication event " + ("x" * 80),
+                },
+            },
+            "gold": {
+                "verdict": "benign",
+                "severity": "low",
+                "confidence": 0.5,
+                "attack_techniques": [],
+                "summary": "Synthetic row.",
+                "evidence": ["synthetic"],
+                "next_steps": ["No immediate action from this automatic label"],
+            },
+            "meta": {"source": "lanl-cyber1", "t": when, "input_verdict": "benign"},
+            "licence": "CC0-1.0",
+        }
+
+    train = [row("train", i, 100 + i) for i in range(200)]
+    val = [row("val", i, 1_036_800 + i) for i in range(40)]
+    held = [row("held", i, 1_078_024 + i) for i in range(20_000)]
+    planted = row("held", 0, 1_078_024, copied=True)
+    planted["id"] = "held-copy"
+    planted["alert"]["id"] = "held-copy"
+    held.append(planted)
+    train.append(row("held", 0, 1_078_024, copied=True))
+    gc.collect()
+    started = time.perf_counter()
+    report = audit.leakage.audit({"train": train, "val": val, "heldout": held})
+    full, masked = audit._held_index(held)
+    matched = [audit._held_match(item, full, masked) for item in train]
+    elapsed = time.perf_counter() - started
+    gc.collect()
+    rss = 0
+    for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+        if line.startswith("VmRSS:"):
+            rss = int(line.split()[1])
+    assert elapsed < 20, elapsed
+    assert rss < 1_000_000, rss
+    assert any("content overlap" in item for item in report["hard"])
+    assert matched[-1] is not None
