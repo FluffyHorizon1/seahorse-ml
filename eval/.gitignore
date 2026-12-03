@@ -7,6 +7,8 @@ __pycache__/
 # Generated runs, datasets, catalogs, and held-out artifacts. Never commit these.
 data/
 results/
+# Scoring output, wherever it is written. Never commit or post it.
+eval_summary.json
 # The held-out key list and definition are supplied out of band. Never commit them.
 # eval/heldout/ may track only the README, the sha256 pin, and .gitignore.
 heldout/*

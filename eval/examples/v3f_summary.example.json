@@ -629,24 +629,6 @@
       ],
       "renderable_keys": 8,
       "tp": 7,
-      "unrenderable": [
-        {
-          "dst_computer": "C2",
-          "key": "c08be68281069837b5bb0890e1052e98d85d1a10b0167585a20c29b27ceee635",
-          "reason": "lanl_red_unmatched",
-          "redteam_line": "synthetic line 0",
-          "src_computer": "C1",
-          "user": "U1@DOM1"
-        },
-        {
-          "dst_computer": "C2",
-          "key": "e44bb8bd5aca097de12306fc254ef2744057975e87dc99d2bdf8704f7d360e32",
-          "reason": "lanl_red_unmatched",
-          "redteam_line": "synthetic line 1",
-          "src_computer": "C1",
-          "user": "U1@DOM1"
-        }
-      ],
       "unrenderable_keys": 2,
       "unrenderable_present": 0,
       "unrenderable_present_examples": []

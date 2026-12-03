@@ -259,6 +259,7 @@ def test_oracle_passes_with_footnote_and_headline(fx):
     assert res["heldout"]["footnote"] == "excluded 2 unrenderable (source join gap)"
     assert "excluded 2 unrenderable (source join gap)" in v3f.format_report(res)
     assert res["heldout"]["renderable_keys"] == 8 and res["heldout"]["unrenderable_keys"] == 2
+    _assert_heldout_report_is_counts_only(res, fx)
 
 
 def test_missing_renderable_key_fails(fx):
@@ -273,6 +274,16 @@ def test_missing_renderable_key_fails(fx):
     assert res["headline"]["value"] == pytest.approx(7 / 8)  # missing counts as a miss, denominator stays 298-style
 
 
+def _assert_heldout_report_is_counts_only(res, fx):
+    blob = json.dumps(res["heldout"])
+    assert "redteam_line" not in blob and "src_computer" not in blob and "dst_computer" not in blob
+    assert res["heldout"]["unrenderable_present_examples"] == []
+    definition = json.loads(Path(fx["heldout"]).read_text(encoding="utf-8"))
+    for entry in definition["unrenderable"]:
+        assert entry["key"] not in blob
+        assert entry["redteam_line"] not in blob
+
+
 def test_unrenderable_key_in_predictions_fails(fx):
     h = json.loads(Path(fx["heldout"]).read_text())
     bad = h["unrenderable"][0]["key"]
@@ -280,6 +291,7 @@ def test_unrenderable_key_in_predictions_fails(fx):
     res = _run(fx, _write(fx["tmp"] / "p.jsonl", preds))
     assert res["verdict"] == "FAIL" and _status(res, "H2") == "FAIL"
     assert res["heldout"]["unrenderable_present"] == 1
+    _assert_heldout_report_is_counts_only(res, fx)
 
 
 def test_unrenderable_key_in_keys_file_fails(fx):

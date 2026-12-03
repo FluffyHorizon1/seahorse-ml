@@ -58,16 +58,21 @@ with a bootstrap CI and the footnote `excluded 2 unrenderable (source join gap)`
 recall is stored next to it.
 
 **Held-out rule** (decision of Triton QA on check #17): the definition is 300 post-cut
-red-team keys; 2 are marked unrenderable (redteam lines `1081727,U1289@DOM1,C17693,C17640` and
-`1081813,U1289@DOM1,C17693,C17640`, reason `lanl_red_unmatched`). Recall is over the other 298.
+red-team keys; 2 are marked unrenderable because they do not join to a source record.
+Recall is over the other 298.
 FAIL H1 if any of the 298 has no prediction row. FAIL H2 if either unrenderable key appears in the predictions or the keys file.
 FAIL H3 if a renderable key's gold label is not malicious.
 
 The key list and the definition are supplied out of band and must never be committed. Put them in
 `heldout/local/` (see `heldout/README.md`), or pass `--heldout-keys` / `--heldout-def`, or set
-`TRITON_HELDOUT_KEYS` / `TRITON_HELDOUT_DEF`. `heldout/pin.json` stores the sha256 of the sorted,
-normalised key list and the sha256 of the definition. Every load path checks that pin. A missing pin, a
-list that does not match, or a changed definition fails closed. A missing list or definition also fails closed.
+`TRITON_HELDOUT_KEYS` / `TRITON_HELDOUT_DEF`. `heldout/pin.json` `keys_sha256` is the sha256 of the
+sorted, normalised key list. `definition_sha256` in that pin is the canonical JSON form (sorted keys,
+compact separators, trailing newline). The raw definition-file sha256 is a different value and is the
+one recorded in `DO_NOT_TRAIN_REGISTRY.md`. Every load path checks the pin. A missing pin, a list that
+does not match, or a changed definition fails closed. A missing list or definition also fails closed.
+
+The scoring report gives counts only. It does not include key values or source lines.
+`eval_summary.json` must never be posted or committed. It is gitignored.
 
 **Regression gate** (`--baseline-pred`): FAIL R1 when LANL red-team recall drops below the baseline's by more than
 `--regression-tol` (default 0: any drop), even if overall macro-F1 rises (`masked_by_overall_gain: true` is recorded).

@@ -862,15 +862,12 @@ def heldout_check(
         "post_cut_keys": len(held["post_cut_keys"]),
         "unrenderable_keys": len(unr),
         "renderable_keys": n,
-        "unrenderable": [
-            {k: u.get(k) for k in ("redteam_line", "user", "src_computer", "dst_computer", "reason", "key")} for u in unr.values()
-        ],
         "footnote": held["footnote"],
         "n_scored": n - len(missing),
         "missing_keys": len(missing),
         "missing_key_examples": [],
         "unrenderable_present": len(seen_unr),
-        "unrenderable_present_examples": [m[:16] for m in seen_unr],
+        "unrenderable_present_examples": [],
         "invalid_labels": invalid,
         "gold_not_malicious": gold_wrong,
         "tp": tp,
