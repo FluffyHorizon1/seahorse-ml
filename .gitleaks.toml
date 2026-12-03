@@ -20,18 +20,3 @@ regexes = ['''(?i)event_key"\s*:\s*"[a-f0-9]{64}"''']
 description = "Contract idempotency keys are SHA-256 digests"
 regexTarget = "match"
 regexes = ['''(?i)idempotency_key"\s*:\s*"[a-f0-9]{64}"''']
-
-# Synthetic summary fixtures may store a digest in a JSON field named exactly "key".
-# The opening quote is part of the pattern so api_key / secret_key / private_key cannot match.
-# regexTarget is the whole line, because the generic-api-key match starts at "key" and drops that quote.
-# Pinned gitleaks 8.30.1 still skips a path-matched file before the regex runs, so today
-# this entry allowlists that example file wholesale. The anchored regex is what applies
-# once path and regex are evaluated together, and it does not match a prefixed field.
-[[allowlists]]
-description = "Synthetic v3f summary digests in a field named key"
-condition = "AND"
-paths = [
-  '''(?:^|/)eval/examples/v3f_summary\.example\.json$''',
-]
-regexTarget = "line"
-regexes = ['''(?i)"key"\s*:\s*"[a-f0-9]{64}"''']

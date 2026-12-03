@@ -7,6 +7,7 @@ Usage: python scripts/check_repo_hygiene.py [--base <git ref>]   (default: every
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -39,16 +40,17 @@ ALLOWED_DATA_MAX = 256 * 1024  # small fixtures/examples only
 # eval/heldout may track only the ignore file, the README, and the key-list pin.
 HELDOUT_PREFIX = "eval/heldout/"
 HELDOUT_ALLOWED = {".gitignore", "README", "README.md", "pin", "pin.json"}
-# A line that is only 64-hex tokens is the shape of a held-out key list.
-# Git SHAs are 40 hex and do not match. Lockfile names are not exempt.
-# This one file is a registered public body-hash list. It is allowed only while
-# its bytes still match that digest; any edit is rejected. Not a directory blanket.
-BARE_HEX_FILE_DIGESTS = {
-    "eval/frozen/public-v1/body_sha256.txt": "d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc",
-}
+# 40-hex git SHAs do not match. Lockfile names are not exempt.
+# Allowed 64-hex tokens are exact (path, value) pairs of public hashes already in the tree.
+# The allowlist document itself is not scanned: it is the list, not a second copy of a key list.
 PIN_PATH = Path(__file__).resolve().parents[1] / "eval" / "heldout" / "pin.json"
-_HEX64 = re.compile(r"[0-9a-fA-F]{64}")
-_SPLIT = re.compile(r"[\s,]+")
+ALLOWLIST_PATH = Path(__file__).resolve().parent / "hex_token_allowlist.json"
+ALLOWLIST_REL = "scripts/hex_token_allowlist.json"
+# Known non-text paths. Empty until a tracked image or other binary is added.
+BINARY_ALLOW: frozenset[str] = frozenset()
+_HEX_TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:0[xX])?([0-9A-Fa-f]{64})(?![0-9A-Fa-f])")
+_HEX_RUN = re.compile(r"[0-9A-Fa-f]+")
+_B64_32 = re.compile(r"(?<![A-Za-z0-9+/])([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{43})(?![A-Za-z0-9+/=])")
 
 
 def tracked(base: str | None) -> list[str]:
@@ -71,57 +73,88 @@ def blob_bytes(path: str) -> bytes | None:
     return out.stdout if out.returncode == 0 else None
 
 
-def _bare_hex_tokens(line: str) -> list[str] | None:
-    """Tokens when the line is nothing but 64-hex values. None if any other text is present."""
-    if not line.strip():
-        return None
-    tokens: list[str] = []
-    for part in _SPLIT.split(line.strip()):
-        core = part.strip("\"'`[]{}()")
-        if not core:
+class Undecodable(ValueError):
+    pass
+
+
+def decode_tracked(data: bytes) -> str:
+    """UTF-8 with optional BOM, or UTF-16 when a BOM is present. Anything else is an error."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise Undecodable(str(exc)) from None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise Undecodable(str(exc)) from None
+
+
+def hex_tokens(text: str) -> set[str]:
+    """64-hex tokens anywhere, including a 0x prefix and a pair split only by whitespace."""
+    found = {m.group(1).lower() for m in _HEX_TOKEN.finditer(text)}
+    runs = list(_HEX_RUN.finditer(text))
+    for i in range(len(runs) - 1):
+        left, right = runs[i], runs[i + 1]
+        a, b = left.group(), right.group()
+        if len(a) >= 64 or len(b) >= 64 or len(a) + len(b) != 64:
             continue
-        if _HEX64.fullmatch(core):
-            tokens.append(core.lower())
-        else:
-            return None
-    return tokens or None
+        gap = text[left.end() : right.start()]
+        if gap and not gap.strip():
+            found.add((a + b).lower())
+    return found
 
 
-def bare_hex_problems(files: dict[str, bytes]) -> list[str]:
-    """Reject a lone 64-hex line and any run of them, outside the digest-pinned hash lists."""
+def b64_32_count(text: str) -> int:
+    """Base64 strings that decode to 32 bytes (44 chars with padding, or 43 without)."""
+    n = 0
+    for match in _B64_32.finditer(text):
+        tok = match.group(1)
+        padded = tok if tok.endswith("=") else tok + "="
+        try:
+            raw = base64.b64decode(padded, validate=True)
+        except (ValueError, base64.binascii.Error):
+            continue
+        if len(raw) == 32:
+            n += 1
+    return n
+
+
+def load_hex_allow() -> set[tuple[str, str]]:
+    data = json.loads(ALLOWLIST_PATH.read_text(encoding="utf-8"))
+    allow: set[tuple[str, str]] = set()
+    for path, vals in data.items():
+        for val in vals:
+            allow.add((path, str(val).lower()))
+    return allow
+
+
+def content_problems(
+    files: dict[str, bytes],
+    hex_allow: set[tuple[str, str]] | None = None,
+    binary_allow: frozenset[str] | None = None,
+) -> list[str]:
+    """Reject 64-hex and base64-32 tokens, and fail closed on undecodable bytes."""
+    if hex_allow is None:
+        hex_allow = load_hex_allow()
+    if binary_allow is None:
+        binary_allow = BINARY_ALLOW
     bad = []
     for path, data in files.items():
-        if path in BARE_HEX_FILE_DIGESTS and hashlib.sha256(data).hexdigest() == BARE_HEX_FILE_DIGESTS[path]:
+        if path == ALLOWLIST_REL:
             continue
         try:
-            text = data.decode("utf-8")
-        except UnicodeDecodeError:
+            text = decode_tracked(data)
+        except Undecodable:
+            if path not in binary_allow:
+                bad.append(f"{path}: undecodable; not valid UTF-8 or UTF-16 text")
             continue
-        runs: list[tuple[int, int]] = []
-        start = None
-        count = 0
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if _bare_hex_tokens(line):
-                if start is None:
-                    start = lineno
-                    count = 1
-                else:
-                    count += 1
-            elif start is not None:
-                runs.append((start, count))
-                start = None
-                count = 0
-        if start is not None:
-            runs.append((start, count))
-        if not runs:
-            continue
-        n_lines = sum(n for _, n in runs)
-        longest = max(n for _, n in runs)
-        where = ", ".join(f"line {s}" if n == 1 else f"lines {s}-{s + n - 1}" for s, n in runs[:5])
-        bad.append(
-            f"{path}: {n_lines} bare 64-hex line(s) (longest run {longest}; {where}). "
-            "Key-list shaped content must not be committed"
-        )
+        disallowed = [tok for tok in hex_tokens(text) if (path, tok) not in hex_allow]
+        if disallowed:
+            bad.append(f"{path}: {len(disallowed)} non-allowlisted 64-hex token(s)")
+        n_b64 = b64_32_count(text)
+        if n_b64:
+            bad.append(f"{path}: {n_b64} non-allowlisted base64 32-byte token(s)")
     return bad
 
 
@@ -157,15 +190,22 @@ def pinned_list_problems(files: dict[str, bytes], pin_keys_sha256: str | None) -
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             continue
-        tokens = _HEX64.findall(text)
+        tokens = hex_tokens(text)
         if not tokens:
             continue
-        if key_list_sha256(tokens) == expected:
+        if key_list_sha256(list(tokens)) == expected:
             bad.append(f"{path}: normalised key-pattern tokens match the pinned key-list sha256")
     return bad
 
 
-def problems(paths: list[str], size_of=blob_size, read_bytes=blob_bytes, pin_keys_sha256: str | None = None) -> list[str]:
+def problems(
+    paths: list[str],
+    size_of=blob_size,
+    read_bytes=blob_bytes,
+    pin_keys_sha256: str | None = None,
+    hex_allow: set[tuple[str, str]] | None = None,
+    binary_allow: frozenset[str] | None = None,
+) -> list[str]:
     bad = []
     for p in paths:
         pp = PurePosixPath(p)
@@ -188,7 +228,7 @@ def problems(paths: list[str], size_of=blob_size, read_bytes=blob_bytes, pin_key
         data = read_bytes(p)
         if data:
             texts[p] = data
-    bad.extend(bare_hex_problems(texts))
+    bad.extend(content_problems(texts, hex_allow, binary_allow))
     pin = load_pin_keys_sha256() if pin_keys_sha256 is None else pin_keys_sha256
     bad.extend(pinned_list_problems(texts, pin))
     return bad
