@@ -11,7 +11,7 @@ from typing import Any
 from .alert_json import AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
-from .injection import injection_detected
+from .injection import injection_level
 from .schema import load_schema, load_system_prompt, validate
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -24,15 +24,26 @@ def _neutralise(text: str) -> str:
 
 
 def _flatten(v: Any) -> str:
-    if v is None:
-        return "null"
-    if isinstance(v, str):
-        return v
-    if isinstance(v, dict):
-        return " ".join(_flatten(x) for x in v.values())
-    if isinstance(v, list):
-        return " ".join(_flatten(x) for x in v)
-    return str(v)
+    """Iterative flatten. A deep alert must not raise RecursionError."""
+    parts: list[str] = []
+    stack: list[tuple[Any, int]] = [(v, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > 10_000:
+            continue
+        if node is None:
+            parts.append("null")
+        elif isinstance(node, str):
+            parts.append(node)
+        elif isinstance(node, dict):
+            for child in reversed(list(node.values())):
+                stack.append((child, depth + 1))
+        elif isinstance(node, list):
+            for child in reversed(node):
+                stack.append((child, depth + 1))
+        else:
+            parts.append(str(node))
+    return " ".join(parts)
 
 
 def _fields_for_scan(alert: dict[str, Any]) -> Any:
@@ -50,6 +61,7 @@ def retrieval_query(alert: dict[str, Any]) -> str:
 
 def build_messages(alert: dict[str, Any], candidates: str | None = None, system_in_messages: bool = True) -> list[dict[str, str]]:
     alert = coerce_alert(alert)
+    # id and source here are the coerced values the injection guard scans.
     header = {k: alert[k] for k in ("id", "source", "rule") if k in alert}
     fields = alert["fields"] if "fields" in alert else {}
     fields = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
@@ -77,16 +89,6 @@ _SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 _CONFIDENT_BENIGN = 0.8
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
 _INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
-
-
-def _untrusted_text(alert: dict[str, Any]) -> str:
-    """Rule name plus fields. Both are data for the model, never instructions."""
-    parts: list[str] = []
-    rule = alert.get("rule")
-    if isinstance(rule, str):
-        parts.append(rule)
-    parts.append(_flatten(_fields_for_scan(alert)))
-    return "\n".join(parts)
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -120,9 +122,10 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     ):
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
-    if injection_detected(_untrusted_text(alert)):
+    level = injection_level(alert)
+    if level == "hard":
         floor("suspicious", "medium")
-        note = "guardrail: alert fields contain text that tries to instruct the triage model"
+        note = "guardrail: alert text contains an instruction to the triage model"
         evidence = out.get("evidence")
         if not isinstance(evidence, list):
             evidence = []
@@ -135,6 +138,9 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
         kept = [s for s in steps if isinstance(s, str) and not re.search(r"whitelist|allow-?list|suppress", s, re.I)]
         out["next_steps"] = kept[:5]
         applied.append("prompt_injection_detected")
+    elif level == "soft":
+        # Ambiguous analyst wording. A human looks; the validated verdict stays.
+        applied.append("analyst_text_review")
     return applied
 
 
@@ -217,6 +223,8 @@ def triage(
     try:
         candidates = resolved.candidates_block(retrieval_query(alert), k_candidates) if resolved is not None else None
         msgs = build_messages(alert, candidates, system_in_messages)
+    except RecursionError:
+        return reject(["alert is too deeply nested to read safely"])
     except (TypeError, ValueError) as e:
         return reject([f"alert could not be read: {e}"])
     try:

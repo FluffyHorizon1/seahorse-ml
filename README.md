@@ -20,9 +20,10 @@ the answer before anyone relies on it:
    `needs_human` is true, and no verdict is returned.
 4. **Deterministic guardrails.** After the model answers, fixed rules apply floors the model cannot talk its way
    past. Any interaction with a deception sensor is at least malicious/medium. Alert text is data, not instructions:
-   the injection check normalizes to Unicode NFKC, strips zero-width and bidi controls, folds a few lookalikes, and
-   matches instruction-override phrases in several languages, including split-letter obfuscation. When that check
-   trips, triage returns `ok: false`, `needs_human: true` and `result: null` instead of a verdict.
+   the injection check walks every string in the alert (keys included), normalizes to Unicode NFKC, maps Unicode
+   tag characters back to ASCII, strips zero-width and bidi controls, and decodes a few bounded encodings before
+   matching override phrases. A hard hit returns `ok: false`, `needs_human: true` and `result: null`. Ordinary
+   analyst wording such as "you are now", "maintenance mode" or "system prompt" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,
@@ -101,6 +102,8 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `examples/alerts/` | Generic example alerts |
+| `tests/fixtures/pr39_guard_gaps.jsonl` | Test-only injection cases (`do_not_train`); must never enter training data |
+| `tests/fixtures/pr41_g09_new_failures.jsonl` | Test-only G-09 cases (`do_not_train`); must never enter training data |
 | `docs/architecture.md` | How Triton fits with the SIEM |
 
 ## Development
