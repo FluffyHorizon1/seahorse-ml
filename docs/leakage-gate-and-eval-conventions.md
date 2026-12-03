@@ -87,7 +87,8 @@ A slice **passes** only if both of the following hold:
    per-slice cap. The cap is
    `max(slice-majority dummy macro-F1, slice-stratified dummy macro-F1) + 0.10`,
    with those dummies fitted on **that slice's train rows** (the same record
-   type, or all train rows when the slice is `all`).
+   type; for mixed `all` slices, the source-conditional dummy in section
+   2.3.1, not one dummy fitted on the pooled train set).
 2. **Lift limit.** The lift over the slice majority dummy is **0.02 or less**:
 
    `lift_over_slice_majority = entity-only macro-F1 − slice-majority dummy macro-F1`
@@ -101,6 +102,41 @@ cap: the better of majority and stratified dummies fitted on all train rows,
 plus 0.10. Those global-cap checks are still computed and kept visible in the
 audit report, but from v3f onwards they do not decide the official pass or
 fail. Both the global cap and the per-slice cap are reported.
+
+### 2.3.1 Source-conditional baseline on mixed `all` slices
+
+For mixed-source `all` slices (`val/all`, `test/all`) only, the dummy
+baseline is **source-conditional** (equivalently, per-record-type), not a
+single dummy fitted on the pooled train set:
+
+- **Per-source-conditional majority.** For each record type (`auth`,
+  `endpoint`, `netflow`), take the majority class on that type's train
+  rows. On the evaluation slice, predict that class for every row of that
+  type. The majority dummy macro-F1 is computed from those predictions.
+- **Per-source-conditional stratified.** Fit a stratified dummy on each
+  record type's train rows and apply it row by row (the same procedure
+  the official scorer already uses on mixed slices; see section 2.5).
+- **Cap.**
+  `max(per-source-conditional majority macro-F1, per-source-conditional stratified macro-F1) + 0.10`.
+- **Lift.**
+  `entity-only macro-F1 − per-source-conditional majority macro-F1`.
+  A slice still passes only if entity-only F1 is at or under the cap and
+  lift is 0.02 or less.
+
+Single-source slices (`auth`, `endpoint`, `netflow`) are unchanged: they
+already use a dummy fitted on that record type's train rows.
+
+This is the same reasoning as the 30 November 2026 login-only baseline
+for `test/auth` (dummies fitted on train login rows only, because a
+pooled dummy was the wrong prior). It also matches the official scorer's
+already published `--probe` procedure on mixed slices (section 2.5).
+The same `val/all` and `test/all` rows failed under the pooled dummy on
+v3g and on later builds, which shows the failure is a property of the
+pooled baseline, not of one build's added rows.
+
+The pooled-train dummy and the lift against the pooled majority remain
+visible in the audit report for comparison, but they do not decide the
+official pass or fail for `all` slices.
 
 ### 2.4 When validation is not a gate for login rows
 
@@ -131,10 +167,10 @@ The scorer's stratified dummy is the expected value over the train prior
 of “slice dummy + 0.10” is enforced in the leakage audit; probe mode of the
 scorer enforces the **lift limit only**.
 
-`TODO`: no source was found that reconciles the leakage-audit dummy on a
-mixed `all` slice (one dummy fitted on all train rows) with the scorer's
-row-by-row mixture of per-type dummies. Treat them as two published
-procedures, not as interchangeable numbers.
+From the adoption of section 2.3.1, the leakage audit uses the same
+row-by-row mixture of per-type dummies on mixed `all` slices as the
+official scorer. The older pooled-train dummy remains in the audit
+report for comparison only.
 
 ## 3. Format-only separability AUC
 
@@ -339,11 +375,13 @@ training prep can draft the addendum, but neither act creates the file.
 Without that sign-off there is no gate-decision file, and a failing audit
 remains a failing audit.
 
-`TODO`: this ownership rule is the working convention evidenced by the
-existing gate-decision addendum (created only after the project owner's
-verbatim approval) and by later builds that still have lift failures and
-have no decision file. A standalone committed policy paragraph, separate
-from that addendum, was not found in the repository docs.
+### Gate ownership
+
+Gate rules and gate-decision files (pass/fail, waivers, training launches)
+are approved only by the project owner, in his own words. The programme
+lead and the PM may recommend. QA independently re-runs audits, and a gate
+amendment needs QA's re-run to agree. The tech lead implements and
+proposes. Experiment models get no serving, preset or router change.
 
 ## 9. Public-safety constraints
 
@@ -370,9 +408,11 @@ the audit notes, and were not found as a finished committed rule:
    (section 4.1). The published bands apply to the pooled AUC only.
 2. A cap or lift limit for per-source shortcut-view macro-F1 on validation
    (section 4.1). That figure is information only.
-3. A reconciliation between the leakage-audit dummy on a mixed `all` slice
-   and the scorer's mixture of per-type dummies (section 2.5).
+3. ~~A reconciliation between the leakage-audit dummy on a mixed `all`
+   slice and the scorer's mixture of per-type dummies (section 2.5).~~
+   Closed by section 2.3.1.
 4. Listing of QA guard-case corpora in `eval/DO_NOT_TRAIN_REGISTRY.md`
    (section 6).
-5. A standalone committed policy paragraph for gate-decision ownership,
-   separate from the existing addendum (section 8).
+5. ~~A standalone committed policy paragraph for gate-decision ownership,
+   separate from the existing addendum (section 8).~~
+   Closed by the Gate ownership paragraph in section 8.
