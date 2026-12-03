@@ -309,7 +309,11 @@ def _agree_with_pin(keys: list[KeyRule], pin: dict) -> None:
 
 
 def _public_config_sha(keys_text: str, repo: Path) -> None:
-    """If the registry publishes a full sha256 for the public config, it has to match."""
+    """If the registry publishes a full sha256 for the public config, it has to match.
+
+    The digest is sha256 of the raw file bytes. The committed file is LF. A CRLF
+    checkout is a different byte string and fails closed. The JSON is not re-serialized.
+    """
     for line in keys_text.splitlines():
         if PUBLIC_REL not in line or not line.startswith("|"):
             continue

@@ -265,6 +265,43 @@ def test_synth_entity_and_repo_path_fail(prep, tmp_path):
         prep.prepare(ROOT / "eval" / "README.md", work / "lanl" / "redteam.txt", work, baseline_lines=2)
 
 
+def _registry_public_pin(text: str) -> str:
+    rel = "finetune/v3/exclusions.public.json"
+    for line in text.splitlines():
+        if rel not in line or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) == 4 and len(cells[3]) == 64:
+            return cells[3].lower()
+    raise AssertionError("public exclusion pin missing")
+
+
+def test_public_exclusion_pin_is_raw_lf_bytes(prep, tmp_path):
+    """The pin covers the raw LF file. The same JSON with CR before each LF fails closed."""
+    blob = (ROOT / prep.PUBLIC_REL).read_bytes()
+    registry = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    pin = _registry_public_pin(registry)
+    assert hashlib.sha256(blob).hexdigest() == pin
+    assert b"\r" not in blob
+    manifest = json.loads((ROOT / "eval/frozen/public-v1/manifest.json").read_text(encoding="utf-8"))
+    assert manifest["exclusion_config"]["sha256"] == pin
+    assert manifest["exclusion_config"]["bytes"] == len(blob)
+    prep._public_config_sha(registry, ROOT)
+
+    crlf = blob.replace(b"\n", b"\r\n")
+    assert crlf.replace(b"\r\n", b"\n") == blob
+    assert len(crlf) - len(blob) == blob.count(b"\n")
+    assert hashlib.sha256(crlf).hexdigest() != pin
+    repo = tmp_path / "crlf"
+    dest = repo / prep.PUBLIC_REL
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(crlf)
+    with pytest.raises(prep.PrepError, match="exclusion-hash"):
+        prep._public_config_sha(registry, repo)
+    attrs = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert f"{prep.PUBLIC_REL} text eol=lf" in [line.strip() for line in attrs.splitlines() if line.strip()]
+
+
 def test_wrong_lanl_key_file_fails_closed(prep, tmp_path):
     repo = tmp_path / "repo"
     (repo / "eval" / "frozen").mkdir(parents=True)

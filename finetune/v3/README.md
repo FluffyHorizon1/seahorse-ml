@@ -8,7 +8,9 @@ with no data, network or GPU:
 - the `lanl-cyber1-v1` key scheme
 - `DO_NOT_TRAIN` exclusion lists, sha256-verified, from QA's registry (`DO_NOT_TRAIN_REGISTRY.md`).
   `exclusions.public.json` is the committed list for the synthetic public-v1 held-out set. Load it with
-  `load_exclusions(path, root=<repo>)`. The LANL key file stays out of git; its expected sha256 and count
+  `load_exclusions(path, root=<repo>)`. The registry sha256 is the raw LF bytes of that file, the same
+  digest and size the public-v1 manifest stores. Prep does not canonicalise the JSON. A CRLF copy fails
+  with `exclusion-hash`. The LANL key file stays out of git; its expected sha256 and count
   are read from `eval/frozen/lanl-cyber1-v3.json`.
   `pentest-benchmark-v1` is also gitignored. The registry pins its sha256 and count. A missing file or a
   hash or count that does not match the registry fails prep and audit. `ids` and `files_sha256` stay
