@@ -25,6 +25,18 @@ the answer before anyone relies on it:
    matching override phrases. A hard hit returns `ok: false`, `needs_human: true` and `result: null`. Ordinary
    analyst wording such as "you are now", "maintenance mode" or "system prompt" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
+   Interim: login alerts are not yet supported by the model. This covers internal login records (trailing-24h login
+   counts, auth/logon type with user or host fields, native `C<n>` / `U<n>@DOM<n>` identifiers, any source name) and
+   SIEM alerts whose ATT&CK ID is T1110, T1021, T1550, T1558, T1556 or T1621 (bare T1078 is not used: the SIEM's
+   isolation-forest engine defaults unrelated outliers to it), whose category or rule is a known SIEM login value
+   (for example `bruteforce`, `login_failed`, `ssh_failed_password`, `auth_brute_force`), or whose category, description
+   or raw detail text names a login (logged in/on, failed password, invalid user, accepted publickey, sshd, RDP,
+   lockout, MFA, ...). SIEM `detail` is never parsed into fields; it is only searched as raw text.
+   Source and key names are normalised first (Unicode skeleton: combining marks, zero-width and filler characters,
+   look-alike letters, case, camelCase, nesting; the first non-empty alias wins). Chimera deception alerts
+   (`deception.*`) are excluded before any rule. The verdict is kept, confidence is capped at 0.49, an analyst note is
+   added, and guardrail `unsupported_auth_shape` is set, so a human always reviews them. Because 0.49 is below the
+   contract's abstain floor (0.5), a projected SIEM record for these alerts is `abstained` with a null verdict.
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,
    and low-confidence results all need a human.
