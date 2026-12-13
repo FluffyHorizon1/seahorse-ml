@@ -15,9 +15,10 @@ Related files in this repository:
 - Offline train/val leakage checks: `finetune/v3/audit_leakage.py` and
   `docs/audits/data-quality.md`
 - Training-exclusion register (owned by QA): `eval/DO_NOT_TRAIN_REGISTRY.md`
-- Evaluation scorer: `python -m triton_eval run` (documented in
-  `eval/README.md` and `eval/docs/eval_summary.md`). This repository
-  has no `eval/docs/v3f_scoring.md` and no `v3f-score` subcommand.
+- Evaluation scorer: `python -m triton_eval v3f-score` and
+  `python -m triton_eval run`, documented in `eval/README.md`,
+  `eval/docs/eval_summary.md`, and `eval/docs/v3f_scoring.md`.
+- Proposed per-source gates (not in force): `docs/audits/per_source_gates.json`
 
 The full leakage-audit script also implements the entity-only gate and the
 format-only separability check described here. The offline module
@@ -172,15 +173,140 @@ It is not a format shortcut and is not a pass/fail gate.
 
 The format-only and content-view AUCs are also reported **per rendered
 source**, alongside the pooled figure. The PASS / WARN / FAIL bands in
-section 3 apply to the **pooled** format-only AUC.
+section 3 apply to the **pooled** format-only AUC. They are the in-force
+rule. The per-source rules in this section are **PROPOSED, for Finnian's
+approval**. They are not a gate-decision file. The leakage audit and the
+scorer do not apply them until that approval is recorded. The numbers live
+in `docs/audits/per_source_gates.json`.
 
-`TODO`: no separate pass/fail threshold was found for a per-source format-only
-AUC.
+#### Per-source format-only AUC (TODO 1)
 
-The audit also reports, as information only, per-source shortcut-view
-macro-F1 on validation rows of each rendered source.
+The same bands apply to each rendered source that has a computable
+format-only AUC:
 
-`TODO`: no cap or lift limit was found for that per-source shortcut score.
+| Per-source format-only AUC | Result |
+|---|---|
+| `<= 0.65` | PASS |
+| `> 0.65` and `< 0.75` | WARN |
+| `>= 0.75` | FAIL |
+
+**Minimum-n.** The check is computed for a source only when that source has
+at least **10** rendered train+val rows and the real held-out-corpus login
+side has at least **10** rows, the same floor as the pooled check. If either
+side is below 10, the source is reported as not computed (INFO). A missing
+per-source figure does not fail the build when login training is absent by
+design. The pooled check still fail-closes when it cannot be computed and
+login training was not absent by design.
+
+**Bootstrap CI.** The audit report should include a 95% bootstrap confidence
+interval on each computed per-source format-only AUC, and on the pooled AUC,
+plus `n_rendered` per source. Severity under this proposal:
+
+- **FAIL** if the point estimate is `>= 0.75` and either `n_rendered >= 50`
+  or the CI lower bound is also `>= 0.75`.
+- **WARN** if the point estimate is in `(0.65, 0.75)`, or if the point
+  estimate is `>= 0.75` but `n_rendered < 50` and the CI lower bound is
+  `< 0.75` (an uncertain FAIL). A missing CI on that small source is WARN,
+  not FAIL.
+- **PASS** if the point estimate is `<= 0.65`.
+
+The content-view AUC stays information only, per section 3. A per-source
+content AUC `>= 0.95` is a **review trigger** in the audit report, not a
+hard fail: a value-aware model can separate that source from real held-out
+logons, and the figure has to be read next to the scorer's per-source slices.
+
+These are the pooled bands, not a tighter cut. The cited point estimates
+below all sit under 0.65, so a tighter cut would be fit to one batch of
+sources. The CI / `n_rendered < 50` clause keeps a small source from failing
+on a noisy point estimate.
+
+Cited format-only AUC, **not stored as an audit result in this repository**:
+
+| Cited from | Source | Format-only AUC | Proposed result |
+|---|---|---|---|
+| QA brief, 13 Dec 2026 | `triton-lanl-sim` | 0.502 | PASS |
+| QA brief, 13 Dec 2026 | `winsec-otrf-security-datasets` | 0.467 | PASS |
+| QA brief, 13 Dec 2026 | `winsec-splunk-attack_data` | 0.584 | PASS |
+| QA brief, 13 Dec 2026 | pooled | 0.552 | PASS |
+| 3 Dec 2026 draft | each rendered source, and the pool, on the v3f-lineage builds named there | 0.50 | PASS |
+
+The 13 Dec brief is not the same shape as the 3 Dec draft. The draft recorded
+0.50 for `winsec-splunk-attack_data` and `winsec-otrf-security-datasets` only,
+and a content-view AUC of about 0.998 (attack_data about 0.997, OTRF about
+0.999), which would be a review trigger under the 0.95 line. The brief's
+highest format-only figure is 0.584, still a PASS, and it adds
+`triton-lanl-sim` at 0.502. That id is not in `docs/audits/dataset_sources.json`
+(the register's login corpus id is `lanl-cyber1`). The draft's audit files
+are not in this repository either. The bands are not rewritten around either
+citation. A format-only PASS is not a clean bill of health for source prior
+or content; that is what the content-view review trigger and the shortcut
+rule are for.
+
+#### Per-source shortcut macro-F1 (TODO 2)
+
+Per-source shortcut-view macro-F1 on **validation rows of each rendered
+source** is proposed as a gate under the same lift limit as section 2.3,
+with a small-n rule. It does not replace section 2.3, and it does not depend
+on the mixed-`all` dummy in section 2.5 (TODO 3).
+
+For each rendered source with a computable val slice:
+
+- Fit the majority and stratified dummies on **that source's train rows
+  only**.
+- Entity-only macro-F1 is the better of logistic regression and gradient
+  boosting on the shortcut view, as in section 2.2. Macro-F1 is rounded to
+  three decimal places before the lift and the cap.
+- `lift = entity-only macro-F1 − per-source majority dummy macro-F1`.
+- The slice **passes** only if entity-only F1 is at or under
+  `max(per-source majority F1, per-source stratified F1) + 0.10` **and**
+  lift is **0.02 or less**.
+
+**Too few validation rows.**
+
+- `n_val < 10`: not computed (INFO). Not a FAIL. Ten is the same floor as
+  the format-only check. Macro-F1 on a thinner slice is not a gate.
+- `10 <= n_val < 200`: report the point lift and a 95% bootstrap CI on the
+  lift. **FAIL** only if the CI **lower** bound is greater than 0.02, or if
+  entity-only F1 is over the `+ 0.10` cap. If the point lift is greater than
+  0.02 but the CI lower bound is not, the result is **WARN**. If the point
+  lift is 0.02 or less and the cap holds, **PASS**. A missing CI does not
+  turn a point lift above 0.02 into a FAIL.
+- `n_val >= 200`: the 0.02 limit and the `+ 0.10` cap are hard FAILs, as for
+  a section 2.3 slice. The CI is still reported.
+- `n_val = 0`: not computed. **WARN** if that source has **50** or more train
+  rows, because there is then no per-source val gate. Below 50 train rows the
+  absence stays INFO. Fifty is a policy cut for "large enough that a missing
+  val slice matters", not a count taken from a split file in this repository.
+
+The small-n rule softens the 0.02 lift only. A breach of the `+ 0.10` cap
+remains a FAIL once the slice is computed. Rebalancing a source's train rows
+so the minority class is no longer minority remains a rejected alternative.
+Two hundred is the point at which the 0.02 lift is hard: the computable
+rendered val slices cited below are 56 and 95 rows, and a hard 0.02 fail on
+those sizes is the noise the rule is written to avoid.
+
+Cited shortcut scores on val, **not stored as an audit result in this
+repository**. Lift is `max(LR, GBDT) − majority` on the figures as cited.
+The 13 Dec brief does not say whether the dummies were fit on that source's
+train rows. The 3 Dec draft fit them on all train rows, so its lift is not
+the proposed lift.
+
+| Cited from | Source | n_val | majority | stratified | LR | GBDT | Proposed result |
+|---|---|---|---|---|---|---|---|
+| QA brief, 13 Dec 2026 | `triton-lanl-sim` | 56 | 0.097 | 0.305 | 0.097 | 0.097 | **PASS** (entity-only 0.097, lift 0.000; cap 0.405) |
+| QA brief, 13 Dec 2026 | `winsec-splunk-attack_data` | 95 | 0.228 | 0.344 | 0.228 | 0.322 | **WARN** (entity-only 0.322, lift 0.094; cap 0.444; no CI cited) |
+| QA brief, 13 Dec 2026 | `winsec-otrf-security-datasets` | 0 | — | — | — | — | not computed. WARN only if train rows are 50 or more; the brief does not give that count |
+| 3 Dec 2026 draft | `winsec-splunk-attack_data` | 95 | 0.414 | 0.292 | 0.228 | 0.228 | **PASS** (lift −0.186 against the printed majority) |
+| 3 Dec 2026 draft | `winsec-otrf-security-datasets` | 0 | — | — | — | — | **WARN** on the draft's 250 train rows |
+
+The cap those citations support is the section 2.3 pair, not a new margin.
+On the brief's two computable slices the `+ 0.10` cap is 0.405 and 0.444,
+and both entity-only scores (0.097 and 0.322) are under it. The brief's
+attack_data lift of 0.094 is above 0.02 on 95 rows, so the result is WARN
+until a CI lower bound is also above 0.02. The 3 Dec attack_data lift was
+negative. The difference is kept: this proposal does not treat the brief's
+0.094 as a decided FAIL, and it does not treat the draft's −0.186 as the
+only figure.
 
 ### 4.2 Evaluation scorer
 
@@ -198,7 +324,22 @@ intervals (macro-F1, malicious precision, malicious recall), and the dummy
 block described in section 2.5.
 
 The `--probe` lift gate applies to `all` and to every `record_type=*` slice.
-Source slices are reported; they are not a `--probe` hard fail.
+Source slices are reported; they are not a `--probe` hard fail. That is the
+in-force scorer behaviour (`eval/triton_eval/v3f.py`).
+
+**PROPOSED, for Finnian's approval**, and not applied by the scorer: the
+0.02 lift limit also applies to every `source=*` slice with `n >= 200`. For
+`10 <= n < 200`, a point lift above 0.02, or a macro-F1 of 1.0, is a
+**WARN** and a review trigger, not a hard fail on its own. `n < 10` is INFO.
+A confirmed drop in the headline held-out login recall remains a hard fail
+with tolerance 0, which is already the rule above. A source slice with
+near-perfect macro-F1, or a lift well above 0.02, next to a collapsed
+held-out login recall is a **FAIL** of the evaluation, even when the
+format-only AUC passed. "Near-perfect" and "collapsed" have no numeric cuts
+in this repository or in the 3 Dec draft, so none are invented here
+(`near_perfect_or_collapsed_numeric_cuts` is null in the gate file). The
+3 Dec draft's per-source scorer table is not in this repository and is not
+copied here.
 
 Headline evaluation number: malicious recall on the designated held-out
 attack keys in the test login slice. A drop relative to a baseline
@@ -310,10 +451,35 @@ Standing exclusions recorded in the register include:
 and related guard corpora used by QA are flagged `do_not_train: true` and
 must not be used as training rows.
 
-`TODO`: those QA guard cases are not yet listed in the committed
-`eval/DO_NOT_TRAIN_REGISTRY.md`. They should be added to the register (by
-path or sha256, not by pasting case contents) so prep can hard-fail on them
-the same way it does for synthgen and held-out keys.
+The committed QA guard corpora are the two fixture files below. Both were
+already named in the register with `sha256: n/a`. The sha256, id, kind,
+count, scope and status cells are now filled from the committed file bytes.
+No other register row was edited. No `do_not_train` flag inside a fixture,
+and no `DO_NOT_TRAIN.txt`, was changed.
+
+| Path | Kind | n | Scope |
+|---|---|---|---|
+| `tests/fixtures/pr39_guard_gaps.jsonl` | fixture-jsonl | 91 | train/val |
+| `tests/fixtures/pr41_g09_new_failures.jsonl` | fixture-jsonl | 107 | train/val |
+
+The sha256 cells are the sha256 of those file bytes. Case text is not
+repeated here. `scripts/check_dataset_register.py` fails if an active
+`fixture-jsonl` row's file is missing, the byte sha256 or the row count
+does not match, or a row is missing `do_not_train: true`. It does not print
+case text.
+
+`finetune/v3/qa_conventions.py` can build a per-record hash set (canonical
+JSON of the row, of the alert, and of a text or prompt field) so a caller
+can refuse a train or validation row that copies one. That refusal is **not**
+installed in `finetune/v3/v3_guard.py` or in the scorer. The existing
+registry text scan still applies to these paths when the files are present.
+
+No separate decoy corpus and no refusal corpus were found in the tree. The
+example `examples/alerts/decoy-login-with-injection.json` stays an example
+alert. Its licence-register id is `triton-example-alerts` with
+`fine_tune: allow`. It is not added here. The malware-analysis seed row is
+unchanged: the seed files are not in this repository, so the truncated
+hashes already in the register were not expanded and were not re-checked.
 
 Prep must not read training source files from the evaluation tree.
 
@@ -402,17 +568,22 @@ secrets.
 
 ## 10. TODO register
 
-The following values or policy statements were looked for in the audit
-scripts, the official scorer, the licence and DO_NOT_TRAIN registers, and
-the audit notes, and were not found as a finished committed rule:
+Items 1 and 2 are proposed in section 4 and are not in force. Item 4 is the
+fixture pin in section 6. Items 3 and 5 are still open. None of this list is
+a gate-decision file.
 
-1. A separate pass/fail threshold for **per-source** format-only AUC
-   (section 4.1). The published bands apply to the pooled AUC only.
-2. A cap or lift limit for per-source shortcut-view macro-F1 on validation
-   (section 4.1). That figure is information only.
-3. A reconciliation between the leakage-audit dummy on a mixed `all` slice
-   and the scorer's mixture of per-type dummies (section 2.5).
-4. Listing of QA guard-case corpora in `eval/DO_NOT_TRAIN_REGISTRY.md`
-   (section 6).
-5. A standalone committed policy paragraph for gate-decision ownership,
-   separate from the existing addendum (section 8).
+1. Per-source format-only AUC (section 4.1). **PROPOSED, for Finnian's
+   approval**, in `docs/audits/per_source_gates.json`. Not in force. The
+   pooled bands in section 3 are unchanged.
+2. Per-source shortcut macro-F1 on validation (section 4.1), including the
+   rule for too few val rows. **PROPOSED, for Finnian's approval**. Not in
+   force. Section 2.3 is unchanged.
+3. Left open. A reconciliation, the source-conditional baseline, between
+   the leakage-audit dummy on a mixed `all` slice and the scorer's mixture
+   of per-type dummies (section 2.5).
+4. QA guard-case corpora in `eval/DO_NOT_TRAIN_REGISTRY.md` (section 6).
+   The two committed fixture files are pinned. A decoy corpus and a refusal
+   corpus were not found, so they are not listed. The per-record hash
+   refusal is not installed in the guard.
+5. Left open. A standalone committed policy paragraph for gate-decision
+   ownership, separate from the existing addendum (section 8).
