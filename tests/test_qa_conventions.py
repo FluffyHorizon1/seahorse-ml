@@ -220,6 +220,30 @@ def test_pin_check_rejects_a_row_without_do_not_train(tmp_path):
     assert any(item.endswith("a row is missing do_not_train true") for item in problems)
 
 
+def test_pin_check_reports_not_retired_active(tmp_path):
+    qa = _load()
+    repo = tmp_path / "repo"
+    (repo / "eval").mkdir(parents=True)
+    header = "| Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |"
+    rule = "|---|---|---|---|---|---|---|---|---|---|---|"
+    row = _pin_row("tests/fixtures/one.jsonl", "not retired, active")
+    (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text("\n".join([header, rule, row, ""]), encoding="utf-8")
+    problems = qa.fixture_pin_problems(repo)
+    assert "tests/fixtures/one.jsonl: status 'not retired, active' is not active or retired" in problems
+
+
+def test_pin_check_requires_fixture_kind_on_required_rows(tmp_path):
+    qa = _load()
+    repo = tmp_path / "repo"
+    (repo / "eval").mkdir(parents=True)
+    header = "| Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |"
+    rule = "|---|---|---|---|---|---|---|---|---|---|---|"
+    row = _pin_row("tests/fixtures/pr39_guard_gaps.jsonl", "active", kind="Fixture-JSONL")
+    (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text("\n".join([header, rule, row, ""]), encoding="utf-8")
+    problems = qa.fixture_pin_problems(repo)
+    assert "tests/fixtures/pr39_guard_gaps.jsonl: kind is not fixture-jsonl" in problems
+
+
 def test_pin_check_reports_short_rows_escaped_paths_and_retired_substrings(tmp_path):
     qa = _load()
     repo = tmp_path / "repo"

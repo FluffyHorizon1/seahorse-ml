@@ -291,9 +291,12 @@ def row_blocked(row: dict, hashes: dict[str, set[str]]) -> bool:
 
 
 def _retired_status(status: str) -> bool:
-    """True only when ``retired`` is its own status token, not a substring."""
-    tokens = re.split(r"[\s,;]+", status.strip().lower())
-    return "retired" in tokens
+    """True only when the status cell is exactly ``retired``.
+
+    ``not retired, active`` and ``unretired`` are not retired. A token or
+    substring match would skip them without a report.
+    """
+    return status.strip() == "retired"
 
 
 _VERIFIED_DATE = re.compile(r"\b20\d{2}-\d{2}-\d{2}\b")
@@ -352,8 +355,13 @@ def fixture_pin_problems(repo: Path) -> list[str]:
             if rel:
                 seen.add(rel)
             continue
-        if _retired_status(cells[10]):
+        status = cells[10].strip()
+        if _retired_status(status):
             continue
+        if status != "active":
+            bad.append(f"{label}: status {status!r} is not active or retired")
+        if rel in REQUIRED_FIXTURES and kind != FIXTURE_KIND:
+            bad.append(f"{label}: kind is not {FIXTURE_KIND}")
         if not _verified_names_who_and_when(cells[9]):
             bad.append(f"{label}: verified_by must name who verified and the date")
         path = _fixture_path(root, rel)
