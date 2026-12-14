@@ -103,11 +103,19 @@ def _macro(value: float) -> float:
 
 
 def _has_nan(*values: object) -> bool:
-    """True when any provided score is NaN. None is a missing score, not NaN."""
+    """True when any provided score is NaN. None is a missing score, not NaN.
+
+    Coerce with float() so a numpy float32 NaN is caught. A plain isinstance
+    check skips it, because that scalar is not a Python float.
+    """
     for value in values:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if value is None:
             continue
-        if math.isnan(float(value)):
+        try:
+            number = float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        if math.isnan(number):
             return True
     return False
 
@@ -121,6 +129,8 @@ def format_auc_result(
     ci_low: float | None = None,
 ) -> str:
     """Per-source format-only AUC band. INFO when either side is below the floor."""
+    if _has_nan(point, ci_low):
+        return "FAIL"
     fmt = policy["format_auc"]
     floor = int(fmt["min_rows_each_side"])
     if n_rendered < floor or n_real < floor:
@@ -142,7 +152,12 @@ def format_auc_result(
 
 
 def content_review(policy: dict, content_auc: float) -> bool:
-    """True when a per-source content-view AUC is a review trigger, not a hard fail."""
+    """True when a per-source content-view AUC is a review trigger, not a hard fail.
+
+    A NaN score is a review trigger. Leaving it False would skip the review.
+    """
+    if _has_nan(content_auc):
+        return True
     return _macro(content_auc) >= float(policy["format_auc"]["content_review_at_or_above"])
 
 
@@ -197,7 +212,13 @@ def shortcut_from_models(
     gbdt: float,
     ci_low: float | None = None,
 ) -> str:
-    """Entity-only score is the better of logistic regression and gradient boosting."""
+    """Entity-only score is the better of logistic regression and gradient boosting.
+
+    Check NaN before max(). max(0.1, nan) is 0.1, so a NaN model score would
+    otherwise be dropped and the slice could PASS.
+    """
+    if _has_nan(lr, gbdt, majority, stratified, ci_low):
+        return "FAIL"
     return shortcut_result(
         policy,
         n_val=n_val,
