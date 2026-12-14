@@ -28,35 +28,35 @@
   },
   "cited_format_auc": [
     {
-      "source": "triton-lanl-sim",
+      "source": "lanl-cyber1",
       "auc": 0.502,
       "from": "QA brief 2026-12-13",
-      "in_repo": false
+      "in_repo": false, "citation_only": true
     },
     {
       "source": "winsec-otrf-security-datasets",
       "auc": 0.467,
       "from": "QA brief 2026-12-13",
-      "in_repo": false
+      "in_repo": false, "citation_only": true
     },
     {
       "source": "winsec-splunk-attack_data",
       "auc": 0.584,
       "from": "QA brief 2026-12-13",
-      "in_repo": false
+      "in_repo": false, "citation_only": true
     },
     {
       "source": "pooled",
       "auc": 0.552,
       "from": "QA brief 2026-12-13",
-      "in_repo": false
+      "in_repo": false, "citation_only": true
     }
   ],
   "cited_shortcut_val": [
     {
-      "source": "triton-lanl-sim",
+      "source": "lanl-cyber1",
       "from": "QA brief 2026-12-13",
-      "in_repo": false,
+      "in_repo": false, "citation_only": true,
       "n_val": 56,
       "majority": 0.097,
       "stratified": 0.305,
@@ -66,7 +66,7 @@
     {
       "source": "winsec-splunk-attack_data",
       "from": "QA brief 2026-12-13",
-      "in_repo": false,
+      "in_repo": false, "citation_only": true,
       "n_val": 95,
       "majority": 0.228,
       "stratified": 0.344,
@@ -76,12 +76,12 @@
     {
       "source": "winsec-otrf-security-datasets",
       "from": "QA brief 2026-12-13",
-      "in_repo": false,
+      "in_repo": false, "citation_only": true,
       "n_val": 0
     }
   ],
   "cited_2026_12_03": {
-    "in_repo": false,
+    "in_repo": false, "citation_only": true,
     "format_auc_rendered_sources": 0.5,
     "content_auc_about": 0.998,
     "attack_data_val": {

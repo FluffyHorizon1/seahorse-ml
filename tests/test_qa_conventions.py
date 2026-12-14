@@ -32,6 +32,15 @@ def test_policy_file_is_proposed_and_well_formed():
     assert policy["shortcut_macro_f1"]["hard_fail_from_n_val"] == 200
     assert policy["shortcut_macro_f1"]["zero_val_warn_from_n_train"] == 50
     assert policy["scorer_source_slice"]["near_perfect_or_collapsed_numeric_cuts"] is None
+    cited = policy["cited_format_auc"] + policy["cited_shortcut_val"]
+    assert cited
+    for item in cited:
+        assert item["in_repo"] is False
+        assert item["citation_only"] is True
+    assert policy["cited_2026_12_03"]["in_repo"] is False
+    assert policy["cited_2026_12_03"]["citation_only"] is True
+    assert "triton-lanl-sim" not in json.dumps(policy)
+    assert "lanl-cyber1" in json.dumps(policy)
 
 
 def test_cited_format_auc_stays_inside_the_pass_band():
@@ -55,7 +64,7 @@ def test_cited_shortcut_scores_match_the_small_n_rule():
     qa = _load()
     policy = qa.load_policy(ROOT)
     by_source = {item["source"]: item for item in policy["cited_shortcut_val"]}
-    lanl = by_source["triton-lanl-sim"]
+    lanl = by_source["lanl-cyber1"]
     attack = by_source["winsec-splunk-attack_data"]
     otrf = by_source["winsec-otrf-security-datasets"]
     assert qa.shortcut_from_models(policy, n_val=lanl["n_val"], **_scores(lanl)) == "PASS"
@@ -81,6 +90,11 @@ def test_source_slice_probe_is_separate_from_the_audit_rule():
     assert qa.source_slice_probe(policy, n=39, lift=0.0, macro_f1=1.0) == "WARN"
     assert qa.source_slice_probe(policy, n=9, lift=0.5, macro_f1=1.0) == "INFO"
     assert qa.source_slice_probe(policy, n=200, lift=0.02, macro_f1=0.5) == "PASS"
+    # Three-decimal rounding, not a 1e-12 epsilon: 0.0204 rounds to 0.020.
+    assert qa.source_slice_probe(policy, n=200, lift=0.0204, macro_f1=0.5) == "PASS"
+    assert qa.source_slice_probe(policy, n=200, lift=0.0205, macro_f1=0.5) == "FAIL"
+    assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=0.9994) == "PASS"
+    assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=0.9995) == "WARN"
 
 
 def test_synthetic_record_hash_blocks_a_copy_and_lets_a_fresh_row_through():
@@ -101,12 +115,57 @@ def test_synthetic_record_hash_blocks_a_copy_and_lets_a_fresh_row_through():
     assert qa.row_blocked(same_text, bag)
 
 
+def _pin_row(path, status, verified="Triton QA, 2026-12-14", kind="fixture-jsonl"):
+    cells = ["2026-12-14", path, "note", "ab", "id", kind, "1", "train/val", "qa", verified, status]
+    return "| " + " | ".join(cells) + " |"
+
+
+def test_pin_check_reports_short_rows_escaped_paths_and_retired_substrings(tmp_path):
+    qa = _load()
+    repo = tmp_path / "repo"
+    (repo / "eval").mkdir(parents=True)
+    registry = "\n".join(
+        [
+            "| Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |",
+            "|---|---|---|---|---|---|---|---|---|---|---|",
+            "| 2026-12-02 | tests/fixtures/pr39_guard_gaps.jsonl | short row |",
+            _pin_row("../outside.jsonl", "active"),
+            _pin_row("tests/fixtures/not-retired.jsonl", "not-retired", verified="qa"),
+            _pin_row("../skipped.jsonl", "retired", verified="qa"),
+            _pin_row("../unretired.jsonl", "unretired"),
+            "",
+        ]
+    )
+    (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(registry, encoding="utf-8")
+    problems = qa.fixture_pin_problems(repo)
+    text = "\n".join(problems)
+    assert "tests/fixtures/pr39_guard_gaps.jsonl: fixture row has too few cells" in text
+    assert "../outside.jsonl: path is outside the repository" in text
+    assert "../unretired.jsonl: path is outside the repository" in text
+    assert "tests/fixtures/not-retired.jsonl: verified_by must name who verified and the date" in text
+    assert "../skipped.jsonl" not in text
+    assert " ab " not in text
+
+
+def test_unset_cuts_error_says_they_must_stay_unset(tmp_path):
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    policy["scorer_source_slice"]["near_perfect_or_collapsed_numeric_cuts"] = 1
+    repo = tmp_path / "repo"
+    (repo / "docs" / "audits").mkdir(parents=True)
+    (repo / "docs" / "audits" / "per_source_gates.json").write_text(json.dumps(policy), encoding="utf-8")
+    problems = qa.policy_problems(repo)
+    assert any("must stay unset" in item for item in problems)
+    assert all("are not set" not in item for item in problems)
+
+
 def test_committed_guard_fixtures_match_the_register():
     qa = _load()
     assert qa.fixture_pin_problems(ROOT) == []
     text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
     for rel in qa.REQUIRED_FIXTURES:
         assert rel in text
+        assert "Triton QA, 2026-12-14" in text
         assert "do_not_train" in text
 
 

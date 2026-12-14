@@ -218,13 +218,15 @@ logons, and the figure has to be read next to the scorer's per-source slices.
 These are the pooled bands, not a tighter cut. The cited point estimates
 below all sit under 0.65, so a tighter cut would be fit to one batch of
 sources. The CI / `n_rendered < 50` clause keeps a small source from failing
-on a noisy point estimate.
+on a noisy point estimate. That softer small-source rule is flagged for
+Finnian's decision. It is not changed in this revision.
 
-Cited format-only AUC, **not stored as an audit result in this repository**:
+Cited format-only AUC. Each figure is `in_repo: false` and citation-only.
+None of them is an audit result stored in this repository:
 
 | Cited from | Source | Format-only AUC | Proposed result |
 |---|---|---|---|
-| QA brief, 13 Dec 2026 | `triton-lanl-sim` | 0.502 | PASS |
+| QA brief, 13 Dec 2026 | `lanl-cyber1` | 0.502 | PASS |
 | QA brief, 13 Dec 2026 | `winsec-otrf-security-datasets` | 0.467 | PASS |
 | QA brief, 13 Dec 2026 | `winsec-splunk-attack_data` | 0.584 | PASS |
 | QA brief, 13 Dec 2026 | pooled | 0.552 | PASS |
@@ -234,13 +236,16 @@ The 13 Dec brief is not the same shape as the 3 Dec draft. The draft recorded
 0.50 for `winsec-splunk-attack_data` and `winsec-otrf-security-datasets` only,
 and a content-view AUC of about 0.998 (attack_data about 0.997, OTRF about
 0.999), which would be a review trigger under the 0.95 line. The brief's
-highest format-only figure is 0.584, still a PASS, and it adds
-`triton-lanl-sim` at 0.502. That id is not in `docs/audits/dataset_sources.json`
-(the register's login corpus id is `lanl-cyber1`). The draft's audit files
-are not in this repository either. The bands are not rewritten around either
-citation. A format-only PASS is not a clean bill of health for source prior
-or content; that is what the content-view review trigger and the shortcut
-rule are for.
+highest format-only figure is 0.584, still a PASS, and it adds the login
+corpus at 0.502. The brief called that corpus `triton-lanl-sim`. The register
+id is `lanl-cyber1` (CC0-1.0, already on the licence register). OTRF
+Security-Datasets is MIT (`winsec-otrf-security-datasets`) and Splunk
+attack_data is Apache-2.0 (`winsec-splunk-attack_data`). Those two licence
+rows are citation-only: the files are not in this repository, and `fine_tune`
+stays `review`. The draft's audit files are not in this repository either.
+The bands are not rewritten around either citation. A format-only PASS is
+not a clean bill of health for source prior or content; that is what the
+content-view review trigger and the shortcut rule are for.
 
 #### Per-source shortcut macro-F1 (TODO 2)
 
@@ -293,7 +298,7 @@ the proposed lift.
 
 | Cited from | Source | n_val | majority | stratified | LR | GBDT | Proposed result |
 |---|---|---|---|---|---|---|---|
-| QA brief, 13 Dec 2026 | `triton-lanl-sim` | 56 | 0.097 | 0.305 | 0.097 | 0.097 | **PASS** (entity-only 0.097, lift 0.000; cap 0.405) |
+| QA brief, 13 Dec 2026 | `lanl-cyber1` | 56 | 0.097 | 0.305 | 0.097 | 0.097 | **PASS** (entity-only 0.097, lift 0.000; cap 0.405) |
 | QA brief, 13 Dec 2026 | `winsec-splunk-attack_data` | 95 | 0.228 | 0.344 | 0.228 | 0.322 | **WARN** (entity-only 0.322, lift 0.094; cap 0.444; no CI cited) |
 | QA brief, 13 Dec 2026 | `winsec-otrf-security-datasets` | 0 | — | — | — | — | not computed. WARN only if train rows are 50 or more; the brief does not give that count |
 | 3 Dec 2026 draft | `winsec-splunk-attack_data` | 95 | 0.414 | 0.292 | 0.228 | 0.228 | **PASS** (lift −0.186 against the printed majority) |
