@@ -1,0 +1,26 @@
+{
+  "schema": "triton-chat-kb/v1",
+  "advisory": true,
+  "documents": [
+    {
+      "path": "product/what-triton-does.md",
+      "sha256": "e52af2271e52f3310b3d6b60033dd55539ae6c9d782dd0327f6d44f43fe9d31d",
+      "licence": "Apache-2.0",
+      "kind": "product"
+    },
+    {
+      "path": "product/advisory-only.md",
+      "sha256": "1a15733c9f88f42eb7f75453958d729105eb289e036217e80982b6587caeabeb",
+      "licence": "Apache-2.0",
+      "kind": "product"
+    }
+  ],
+  "attack": {
+    "bundled": false,
+    "note": "Cards are built at load time from the caller's local index: id, name and tactics only. The STIX bundle is not in this pack."
+  },
+  "sigma": {
+    "bundled": false,
+    "note": "Titles are read from a local checkout. Each kept title needs an author and the Detection Rule License notice. No SigmaHQ rule body is committed here."
+  }
+}
