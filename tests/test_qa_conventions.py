@@ -167,6 +167,37 @@ def test_nan_shortcut_or_probe_score_fails():
     assert qa.content_review(policy, nan) is True
 
 
+def test_non_finite_and_out_of_range_scores_fail():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    for bad in (float("inf"), float("-inf"), 1.5, -0.1):
+        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=bad) == "FAIL"
+        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=bad, gbdt=0.1) == "FAIL"
+        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=bad) == "FAIL"
+        assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+    assert qa.content_review(policy, float("inf")) is True
+    assert qa.content_review(policy, float("-inf")) is True
+    huge = 10**400
+    assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=huge) == "FAIL"
+    assert qa.format_auc_result(policy, huge, n_rendered=20, n_real=10) == "FAIL"
+    assert qa.content_review(policy, huge) is True
+
+
+def test_numpy_float32_non_finite_and_out_of_range_fail():
+    if np is None:
+        pytest.importorskip("numpy")
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    for bad in (np.float32("inf"), np.float32("-inf"), np.float32(1.5), np.float32(-0.1)):
+        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=bad) == "FAIL"
+        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=bad, gbdt=0.1) == "FAIL"
+        assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+    assert qa.content_review(policy, np.float32("inf")) is True
+    assert qa.content_review(policy, np.float32("-inf")) is True
+
+
 def test_numpy_float32_nan_fails_closed():
     if np is None:
         pytest.importorskip("numpy")

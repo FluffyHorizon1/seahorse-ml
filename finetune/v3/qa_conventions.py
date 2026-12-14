@@ -103,19 +103,35 @@ def _macro(value: float) -> float:
 
 
 def _has_nan(*values: object) -> bool:
-    """True when any provided score is NaN. None is a missing score, not NaN.
+    """True when any provided score is non-finite. None is a missing score.
 
-    Coerce with float() so a numpy float32 NaN is caught. A plain isinstance
-    check skips it, because that scalar is not a Python float.
+    Coerce with float() so a numpy float32 NaN or infinity is caught. An int
+    above about 1e308 raises OverflowError; that value is non-finite too.
     """
     for value in values:
         if value is None:
             continue
         try:
             number = float(value)  # type: ignore[arg-type]
+        except OverflowError:
+            return True
         except (TypeError, ValueError):
             continue
-        if math.isnan(number):
+        if not math.isfinite(number):
+            return True
+    return False
+
+
+def _outside_unit_interval(*values: object) -> bool:
+    """True when a finite score, AUC, or CI bound is outside [0, 1]."""
+    for value in values:
+        if value is None:
+            continue
+        try:
+            number = float(value)  # type: ignore[arg-type]
+        except (OverflowError, TypeError, ValueError):
+            continue
+        if math.isfinite(number) and not 0.0 <= number <= 1.0:
             return True
     return False
 
@@ -129,7 +145,7 @@ def format_auc_result(
     ci_low: float | None = None,
 ) -> str:
     """Per-source format-only AUC band. INFO when either side is below the floor."""
-    if _has_nan(point, ci_low):
+    if _has_nan(point, ci_low) or _outside_unit_interval(point, ci_low):
         return "FAIL"
     fmt = policy["format_auc"]
     floor = int(fmt["min_rows_each_side"])
@@ -154,7 +170,7 @@ def format_auc_result(
 def content_review(policy: dict, content_auc: float) -> bool:
     """True when a per-source content-view AUC is a review trigger, not a hard fail.
 
-    A NaN score is a review trigger. Leaving it False would skip the review.
+    A non-finite score is a review trigger. Leaving it False would skip the review.
     """
     if _has_nan(content_auc):
         return True
@@ -214,10 +230,11 @@ def shortcut_from_models(
 ) -> str:
     """Entity-only score is the better of logistic regression and gradient boosting.
 
-    Check NaN before max(). max(0.1, nan) is 0.1, so a NaN model score would
-    otherwise be dropped and the slice could PASS.
+    Check before max(). max(0.1, nan) is 0.1, and -inf compares as less than
+    every finite score, so either one would otherwise drop out and PASS.
     """
-    if _has_nan(lr, gbdt, majority, stratified, ci_low):
+    scores = (lr, gbdt, majority, stratified, ci_low)
+    if _has_nan(*scores) or _outside_unit_interval(*scores):
         return "FAIL"
     return shortcut_result(
         policy,
