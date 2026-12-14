@@ -414,6 +414,9 @@
   "eval/tests/test_attack_pin.py": [
     "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5"
   ],
+  "eval/tests/test_public_baseline.py": [
+    "f7890664c39b865e4e5502fdf1249853444e78feda1e2f1158486ec822450110"
+  ],
   "eval/tests/test_v3f.py": [
     "b732b9cdea240f06b2517754a3143aac159c650df4a1f8d270184aaec1d8605f",
     "e053fe93f0f89baaa95078dd491f8e47023df5dc0f08586d50bd04ec4bd8500e"
