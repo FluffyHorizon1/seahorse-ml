@@ -101,6 +101,7 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `eval/` | QA evaluation harness (CPU-only tests; LANL data stays out of git) |
 | `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
+| `src/triton_triage/chat_tools.py` | Advisory Chat tools: triage, ATT&CK validation, technique lookup |
 | `examples/alerts/` | Generic example alerts |
 | `tests/fixtures/pr39_guard_gaps.jsonl` | Test-only injection cases (`do_not_train`); must never enter training data |
 | `tests/fixtures/pr41_g09_new_failures.jsonl` | Test-only G-09 cases (`do_not_train`); must never enter training data |

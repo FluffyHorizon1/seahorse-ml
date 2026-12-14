@@ -24,6 +24,7 @@
   committed. Retrieval is lexical BM25 over technique names and descriptions (and, optionally, Sigma rule titles),
   with no external services. Triage output names the index version. With no caller index and no packaged
   `data/attack_index.json`, technique checks fail closed instead of being skipped.
+- **Triton Chat tools.** `triage_alert`, `validate_attack_ids` and `lookup_techniques` call this library and stay advisory. Arguments are untrusted. Each call is an audit line with the tool name, time and outcome, not the alert body. See `docs/triton-chat-tools.md`.
 - **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, a
   missing ATT&CK index, and a hard prompt-injection hit return `ok: false`, `needs_human: true` and
   `result: null`. Over-long text is rejected, not truncated. The injection check walks every alert string, decodes
