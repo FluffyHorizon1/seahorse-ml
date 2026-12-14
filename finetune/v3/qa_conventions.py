@@ -67,9 +67,28 @@ def policy_problems(repo: Path) -> list[str]:
     ordered = band_ok and fmt["pass_at_or_below"] < fmt["fail_at_or_above"] and fmt["warn_below"] == fmt["fail_at_or_above"]
     if band_ok and not ordered:
         bad.append(f"{POLICY_REL}: format bands are not ordered")
+    # The field is null on purpose. A set value is the failure, so the message
+    # must not say the cuts are missing.
     if probe.get("near_perfect_or_collapsed_numeric_cuts") is not None:
-        bad.append(f"{POLICY_REL}: near-perfect and collapsed cuts are not set")
+        bad.append(f"{POLICY_REL}: near-perfect and collapsed cuts must stay unset")
+    _citation_problems(policy, bad)
     return bad
+
+
+def _citation_problems(policy: dict, bad: list[str]) -> None:
+    """Cited figures are not audit output. Each one is in_repo false and citation-only."""
+    for name in ("cited_format_auc", "cited_shortcut_val"):
+        rows = policy.get(name)
+        if not isinstance(rows, list) or not rows:
+            bad.append(f"{POLICY_REL}: {name} is missing")
+            continue
+        for item in rows:
+            if not isinstance(item, dict) or item.get("in_repo") is not False or item.get("citation_only") is not True:
+                bad.append(f"{POLICY_REL}: a cited figure is not citation-only")
+                break
+    draft = policy.get("cited_2026_12_03")
+    if not isinstance(draft, dict) or draft.get("in_repo") is not False or draft.get("citation_only") is not True:
+        bad.append(f"{POLICY_REL}: the 3 Dec citation is not citation-only")
 
 
 def _num(bad: list[str], block: dict, *names: str) -> None:
@@ -100,6 +119,10 @@ def format_auc_result(
         return "PASS"
     fail_at = float(fmt["fail_at_or_above"])
     if estimate >= fail_at:
+        # Flagged for Finnian's decision. Do not change this softer small-source
+        # rule here: a point estimate at or above the FAIL cut is a hard FAIL
+        # only when n_rendered meets the floor, or the CI lower bound is also
+        # at or above that cut. A smaller source stays WARN.
         hard_n = int(fmt["hard_fail_n_rendered_at_or_above"])
         if n_rendered >= hard_n or (ci_low is not None and ci_low >= fail_at):
             return "FAIL"
@@ -178,10 +201,13 @@ def source_slice_probe(policy: dict, *, n: int, lift: float, macro_f1: float) ->
     probe = policy["scorer_source_slice"]
     if n < int(probe["warn_from_n"]):
         return "INFO"
-    over = float(lift) > float(probe["lift_at_or_below"]) + 1e-12
+    # Same three-decimal rounding as shortcut macro-F1. A 1e-12 epsilon does not.
+    limit = _macro(float(probe["lift_at_or_below"]))
+    over = _macro(float(lift)) > limit
     if n >= int(probe["hard_fail_from_n"]):
         return "FAIL" if over else "PASS"
-    perfect = float(macro_f1) >= float(probe["warn_on_macro_f1_of"]) - 1e-12
+    perfect_at = _macro(float(probe["warn_on_macro_f1_of"]))
+    perfect = _macro(float(macro_f1)) >= perfect_at
     if over or perfect:
         return "WARN"
     return "PASS"
@@ -228,6 +254,37 @@ def row_blocked(row: dict, hashes: dict[str, set[str]]) -> bool:
     return isinstance(row_id, str) and row_id in hashes["ids"]
 
 
+def _retired_status(status: str) -> bool:
+    """True only when ``retired`` is its own status token, not a substring."""
+    tokens = re.split(r"[\s,;]+", status.strip().lower())
+    return "retired" in tokens
+
+
+_VERIFIED_DATE = re.compile(r"\b20\d{2}-\d{2}-\d{2}\b")
+
+
+def _verified_names_who_and_when(text: str) -> bool:
+    if _VERIFIED_DATE.search(text) is None:
+        return False
+    name = _VERIFIED_DATE.sub("", text).strip(" ,;")
+    return len(name) >= 2
+
+
+def _fixture_path(root: Path, rel: str) -> Path | None:
+    """Resolved path inside ``root``, or None when the path leaves the repo."""
+    rel = rel.replace("\\", "/").strip()
+    if not rel or rel.startswith(("/", "$")):
+        return None
+    parts = Path(rel).parts
+    if ".." in parts or any(part.endswith(":") for part in parts):
+        return None
+    base = root.resolve()
+    candidate = (base / rel).resolve()
+    if candidate != base and base not in candidate.parents:
+        return None
+    return candidate
+
+
 def _table_rows(text: str) -> list[list[str]]:
     rows = []
     for line in text.splitlines():
@@ -249,39 +306,54 @@ def fixture_pin_problems(repo: Path) -> list[str]:
     bad: list[str] = []
     seen: set[str] = set()
     for cells in _table_rows(registry.read_text(encoding="utf-8")):
-        if len(cells) < 11 or cells[5] != FIXTURE_KIND:
+        rel = cells[1].replace("\\", "/").strip() if len(cells) > 1 else ""
+        kind = cells[5].strip() if len(cells) > 5 else ""
+        if kind != FIXTURE_KIND and rel not in REQUIRED_FIXTURES:
             continue
-        if "retired" in cells[10].lower():
+        label = rel or "fixture row"
+        if len(cells) < 11:
+            bad.append(f"{label}: fixture row has too few cells")
+            if rel:
+                seen.add(rel)
             continue
-        rel = cells[1].replace("\\", "/").strip()
+        if _retired_status(cells[10]):
+            continue
+        if not _verified_names_who_and_when(cells[9]):
+            bad.append(f"{label}: verified_by must name who verified and the date")
+        path = _fixture_path(root, rel)
+        if path is None:
+            bad.append(f"{label}: path is outside the repository")
+            seen.add(rel)
+            continue
         digest = cells[3].strip().lower()
         if not _HEX64.fullmatch(digest):
-            bad.append(f"{rel}: register sha256 is not 64 hex")
+            bad.append(f"{label}: register sha256 is not 64 hex")
+            seen.add(rel)
             continue
         try:
             count = int(cells[6])
         except ValueError:
-            bad.append(f"{rel}: n_keys is not an integer")
+            bad.append(f"{label}: n_keys is not an integer")
+            seen.add(rel)
             continue
         seen.add(rel)
-        path = root / rel
         if not path.is_file():
-            bad.append(f"{rel}: missing file")
+            bad.append(f"{label}: missing file")
             continue
         got = hashlib.sha256(path.read_bytes()).hexdigest()
         if got != digest:
-            bad.append(f"{rel}: file sha256 does not match the register")
+            bad.append(f"{label}: file sha256 does not match the register")
         lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         if len(lines) != count:
-            bad.append(f"{rel}: row count {len(lines)} != register {count}")
+            bad.append(f"{label}: row count {len(lines)} != register {count}")
         for raw in lines:
             try:
                 row = json.loads(raw)
             except json.JSONDecodeError:
-                bad.append(f"{rel}: a line is not json")
+                bad.append(f"{label}: a line is not json")
                 break
             if not isinstance(row, dict) or row.get("do_not_train") is not True:
-                bad.append(f"{rel}: a row is missing do_not_train true")
+                bad.append(f"{label}: a row is missing do_not_train true")
                 break
     for rel in REQUIRED_FIXTURES:
         if rel not in seen:
