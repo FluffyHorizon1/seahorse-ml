@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 
@@ -101,6 +102,16 @@ def _macro(value: float) -> float:
     return round(float(value), 3)
 
 
+def _has_nan(*values: object) -> bool:
+    """True when any provided score is NaN. None is a missing score, not NaN."""
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if math.isnan(float(value)):
+            return True
+    return False
+
+
 def format_auc_result(
     policy: dict,
     point: float,
@@ -150,6 +161,8 @@ def shortcut_result(
     Macro-F1 is rounded to three decimal places before the lift and the cap,
     matching the leakage audit. The small-n rule softens the lift limit only.
     """
+    if _has_nan(entity_f1, majority, stratified, ci_low):
+        return "FAIL"
     cut = policy["shortcut_macro_f1"]
     if n_val < int(cut["not_computed_below_n_val"]):
         if n_val == 0 and n_train >= int(cut["zero_val_warn_from_n_train"]):
@@ -198,6 +211,8 @@ def shortcut_from_models(
 
 def source_slice_probe(policy: dict, *, n: int, lift: float, macro_f1: float) -> str:
     """Proposed scorer complement. Not applied by ``v3f-score``."""
+    if _has_nan(lift, macro_f1):
+        return "FAIL"
     probe = policy["scorer_source_slice"]
     if n < int(probe["warn_from_n"]):
         return "INFO"

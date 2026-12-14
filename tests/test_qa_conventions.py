@@ -1,5 +1,6 @@
 """Proposed per-source gates and the QA fixture pins. Synthetic rows only."""
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -115,9 +116,84 @@ def test_synthetic_record_hash_blocks_a_copy_and_lets_a_fresh_row_through():
     assert qa.row_blocked(same_text, bag)
 
 
-def _pin_row(path, status, verified="Triton QA, 2026-12-14", kind="fixture-jsonl"):
-    cells = ["2026-12-14", path, "note", "ab", "id", kind, "1", "train/val", "qa", verified, status]
+def _pin_row(path, status="active", verified="Triton QA, 2026-12-14", kind="fixture-jsonl", digest="ab", count="1"):
+    cells = ["2026-12-14", path, "note", digest, "id", kind, count, "train/val", "qa", verified, status]
     return "| " + " | ".join(cells) + " |"
+
+
+def _digest(body: bytes) -> str:
+    return hashlib.sha256(body).hexdigest()
+
+
+def _one_pin(tmp_path, *, body: bytes | None, digest: str, count: str):
+    qa = _load()
+    repo = tmp_path / "repo"
+    rel = "tests/fixtures/one.jsonl"
+    (repo / "eval").mkdir(parents=True)
+    if body is not None:
+        path = repo / rel
+        path.parent.mkdir(parents=True)
+        path.write_bytes(body)
+    header = "| Added | Path | Contents | sha256 | id | kind | n_keys | scope | added_by | verified_by | status |"
+    rule = "|---|---|---|---|---|---|---|---|---|---|---|"
+    registry = "\n".join([header, rule, _pin_row(rel, digest=digest, count=count), ""])
+    (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(registry, encoding="utf-8")
+    return qa.fixture_pin_problems(repo)
+
+
+def test_nan_shortcut_or_probe_score_fails():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    nan = float("nan")
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=nan, majority=0.1, stratified=0.1) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=nan, stratified=0.1) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=0.1, stratified=nan) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=0.1, stratified=0.1, ci_low=nan) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=nan, majority=0.1, stratified=0.1) == "FAIL"
+    assert qa.source_slice_probe(policy, n=200, lift=nan, macro_f1=0.5) == "FAIL"
+    assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=nan) == "FAIL"
+    assert qa.source_slice_probe(policy, n=50, lift=nan, macro_f1=0.5) == "FAIL"
+
+
+def test_pin_check_rejects_a_sha256_that_is_not_64_hex(tmp_path):
+    body = b'{"do_not_train": true}\n'
+    problems = _one_pin(tmp_path, body=body, digest="zz", count="1")
+    assert any(item.endswith("register sha256 is not 64 hex") for item in problems)
+
+
+def test_pin_check_rejects_a_non_integer_n_keys(tmp_path):
+    body = b'{"do_not_train": true}\n'
+    problems = _one_pin(tmp_path, body=body, digest=_digest(body), count="many")
+    assert any(item.endswith("n_keys is not an integer") for item in problems)
+
+
+def test_pin_check_rejects_a_missing_file(tmp_path):
+    problems = _one_pin(tmp_path, body=None, digest=_digest(b"absent\n"), count="1")
+    assert any(item.endswith("missing file") for item in problems)
+
+
+def test_pin_check_rejects_hash_drift(tmp_path):
+    body = b'{"do_not_train": true}\n'
+    problems = _one_pin(tmp_path, body=body, digest=_digest(b"other\n"), count="1")
+    assert any(item.endswith("file sha256 does not match the register") for item in problems)
+
+
+def test_pin_check_rejects_row_count_drift(tmp_path):
+    body = b'{"do_not_train": true}\n'
+    problems = _one_pin(tmp_path, body=body, digest=_digest(body), count="2")
+    assert any("row count" in item and "!= register" in item for item in problems)
+
+
+def test_pin_check_rejects_a_line_that_is_not_json(tmp_path):
+    body = b"not json\n"
+    problems = _one_pin(tmp_path, body=body, digest=_digest(body), count="1")
+    assert any(item.endswith("a line is not json") for item in problems)
+
+
+def test_pin_check_rejects_a_row_without_do_not_train(tmp_path):
+    body = b'{"id": "lab"}\n'
+    problems = _one_pin(tmp_path, body=body, digest=_digest(body), count="1")
+    assert any(item.endswith("a row is missing do_not_train true") for item in problems)
 
 
 def test_pin_check_reports_short_rows_escaped_paths_and_retired_substrings(tmp_path):
