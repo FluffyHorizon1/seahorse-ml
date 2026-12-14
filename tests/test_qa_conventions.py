@@ -173,15 +173,95 @@ def test_non_finite_and_out_of_range_scores_fail():
     for bad in (float("inf"), float("-inf"), 1.5, -0.1):
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=bad) == "FAIL"
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=bad, gbdt=0.1) == "FAIL"
-        assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=bad) == "FAIL"
         assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
         assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+    for bad_lift in (float("inf"), float("-inf"), 1.5, 3.0, -1.5):
+        got = qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=bad_lift)
+        assert got == "FAIL"
+    # A negative lift bound is inside [-1, 1]. It must not fail the range check.
+    got = qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=-0.1)
+    assert got == "PASS"
     assert qa.content_review(policy, float("inf")) is True
     assert qa.content_review(policy, float("-inf")) is True
     huge = 10**400
     assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=huge) == "FAIL"
     assert qa.format_auc_result(policy, huge, n_rendered=20, n_real=10) == "FAIL"
     assert qa.content_review(policy, huge) is True
+
+
+def test_lift_ci_may_be_negative_and_other_scores_stay_in_unit_interval():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=-0.05) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=-0.05) == "PASS"
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=-0.1, majority=0.1, stratified=0.1) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=1.5, stratified=0.1) == "FAIL"
+    assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=1.5) == "FAIL"
+    assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=-0.1) == "FAIL"
+    assert qa.source_slice_probe(policy, n=200, lift=-0.05, macro_f1=0.5) == "PASS"
+    assert qa.source_slice_probe(policy, n=200, lift=-1.5, macro_f1=0.5) == "FAIL"
+    assert qa.content_review(policy, -0.1) is True
+    assert qa.content_review(policy, -0.2) is True
+    # QA repro: lift 0 and a negative CI at n=50 must not fail the range check.
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.2, majority=0.2, stratified=0.2, ci_low=-0.05) == "PASS"
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0.2, stratified=0.2, lr=0.2, gbdt=0.2, ci_low=-0.05) == "PASS"
+    for bad_entity in (-0.2, -0.1):
+        assert qa.shortcut_result(policy, n_val=300, entity_f1=bad_entity, majority=0.1, stratified=0.1) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=300, entity_f1=0.1, majority=1.5, stratified=0.1) == "FAIL"
+    for bad_stratified in (-0.2, -0.1, 1.5):
+        assert qa.shortcut_result(policy, n_val=300, entity_f1=0.1, majority=0.1, stratified=bad_stratified) == "FAIL"
+    for bad_f1 in (-0.2, -0.1, 1.5):
+        assert qa.source_slice_probe(policy, n=300, lift=0.0, macro_f1=bad_f1) == "FAIL"
+    for ok_lift in (-1.0, -0.3, 0.0, -0.186):
+        assert qa.source_slice_probe(policy, n=300, lift=ok_lift, macro_f1=0.5) == "PASS"
+        got = qa.shortcut_from_models(policy, n_val=50, majority=0.2, stratified=0.2, lr=0.2, gbdt=0.2, ci_low=ok_lift)
+        assert got == "PASS"
+    for bad_lift in (1.5, 3.0):
+        assert qa.source_slice_probe(policy, n=300, lift=bad_lift, macro_f1=0.5) == "FAIL"
+
+
+def test_zero_and_one_pass_the_range_check():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=0) == "PASS"
+    assert qa.shortcut_from_models(policy, n_val=50, majority=1, stratified=1, lr=1, gbdt=1) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=0, majority=0, stratified=0) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=1, majority=1, stratified=1) == "PASS"
+    assert qa.format_auc_result(policy, 0, n_rendered=20, n_real=10) == "PASS"
+    # 1.0 is inside [0, 1]. The WARN is the small-source band, not the range check.
+    assert qa.format_auc_result(policy, 1, n_rendered=20, n_real=10) == "WARN"
+    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=0) == "PASS"
+    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=1) == "PASS"
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=-1) == "PASS"
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=1) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=-1) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=1) == "PASS"
+
+
+def test_bool_inputs_are_rejected():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    for bad in (True, False):
+        assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=bad) == "FAIL"
+        assert qa.shortcut_result(policy, n_val=50, entity_f1=bad, majority=0, stratified=0) == "FAIL"
+        assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+        assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=bad) == "FAIL"
+        assert qa.content_review(policy, bad) is True
+
+
+def test_numpy_bool_inputs_are_rejected():
+    if np is None:
+        pytest.importorskip("numpy")
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    for bad in (np.bool_(True), np.bool_(False)):
+        assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=bad) == "FAIL"
+        assert qa.shortcut_result(policy, n_val=50, entity_f1=bad, majority=0, stratified=0) == "FAIL"
+        assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+        assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=bad) == "FAIL"
+        assert qa.content_review(policy, bad) is True
 
 
 def test_numpy_float32_non_finite_and_out_of_range_fail():
