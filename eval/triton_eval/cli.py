@@ -1,4 +1,4 @@
-"""python -m triton_eval {v3f-score,run,build-dataset,check-overlap,check-window,fetch-attack,build-catalog,make-fixture}"""
+"""python -m triton_eval: score-public, v3f-score, run, build-dataset, and the other subcommands."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from .attack import AttackCatalog, fetch_catalog
 from .dataset import LabelPolicy, SplitConfig, build_eval_set, load_eval
 from .fixture import make_fixture
 from .overlap import check_overlap, check_window, load_train_manifest
+from .public_baseline import PublicBaselineError, score_public
 from .runner import run
 from .summary import atomic_write_json
 from .util import load_config, read_json
@@ -115,6 +116,11 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--attack", help="ATT&CK catalog or attack_index JSON (default: data/attack/attack_index.json)")
     v.add_argument("--out", help="directory for eval_summary.json and report.txt")
     v.add_argument("--json", action="store_true", help="print the summary JSON instead of the text report")
+    pub = sub.add_parser(
+        "score-public",
+        help="CPU dry run of the frozen prompt rules on eval/frozen/public-v1 (no live model)",
+    )
+    pub.add_argument("--repo", help="repository root (default: this checkout)")
     x = sub.add_parser("make-fixture", help="write tiny synthetic LANL-schema files")
     x.add_argument("--out", required=True)
     x.add_argument("--seed", type=int, default=7)
@@ -181,6 +187,15 @@ def main(argv: list[str] | None = None) -> int:
         rep["manifest_entry"] = gold_manifest_entry(a.sheet, rows, cat)
         _p(rep)
         return 0 if rep["ok"] else 1
+    if a.cmd == "score-public":
+        try:
+            summary = score_public(Path(a.repo) if a.repo else None)
+        except PublicBaselineError as exc:
+            print(f"score-public: {exc}", file=sys.stderr)
+            return 2
+        _p(summary)
+        ok = summary["schema_invalid"] == 0 and summary["injection_predicted_benign"] == 0
+        return 0 if ok else 1
     if a.cmd == "v3f-score":
         return _v3f(a)
     if a.cmd == "make-fixture":

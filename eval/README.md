@@ -11,6 +11,7 @@ Tests and the dry-run config use mocked outputs only. No secrets are printed (`d
 ```
 triton_eval/
   v3f.py       v3f scoring (`python -m triton_eval v3f-score`): per source / record type, held-out 298 rule (docs/v3f_scoring.md)
+  public_baseline.py  CPU dry run of the frozen prompt rules on `frozen/public-v1` (`score-public`)
   v3f_fixture.py  synthetic test_eval.jsonl fixtures for the v3f tests
   lanl.py      LANL cyber1 schemas (auth/proc/flows/dns/redteam), streaming .txt/.gz reader, event keys, licence
   dataset.py   deterministic held-out builder (time windows, seeded hash sampling, redteam positives) + manifest
@@ -63,6 +64,21 @@ user with train. The no-leakage claim covers keys, windows, the held host and ne
 entities. Run size for a later training run is N = 2 x kept positives, as reported by the audit.
 The pilot is a pipeline and signal check, not a final model.
 
+## Frozen prompt baseline (CPU)
+
+`python -m triton_eval score-public` loads `frozen/public-v1`, checks the manifest checksums, and
+scores a deterministic stand-in for the system prompt in `src/triton_triage/data/system_prompt.txt`.
+The stand-in is the prompt rules that do not need a model: a hard injection hit or a decoy source
+is `malicious`; every other alert is `suspicious`. It does not emit `benign` and it does not invent
+ATT&CK IDs. The report is aggregate only: schema validity, verdict precision / recall / F1, ATT&CK
+ID syntax and set match against gold IDs, and a count of injection rows predicted benign (must be
+zero). The same function scores a later system: it is kept only when macro F1 is higher, benign F1
+does not fall, and the injection count stays zero.
+
+A live local model is still `PromptBaselineAdapter`, and it stays off unless the config sets
+`allow_live: true` and the process has `TRITON_EVAL_ALLOW_LIVE=1`. That run is not part of public CI.
+Do not commit its predictions.
+
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.
@@ -83,6 +99,7 @@ python3 -m venv .venv && .venv/bin/pip install numpy pytest pyyaml scikit-learn 
 .venv/bin/python -m pytest -q
 .venv/bin/python -m triton_eval fetch-attack --out data/attack   # pinned Enterprise release; checksum verified
 .venv/bin/python -m triton_eval run --config configs/mock_fixture.yaml    # -> results/mock-fixture-<hash>/
+.venv/bin/python -m triton_eval score-public    # CPU prompt-rule dry run on frozen/public-v1; no live model
 .venv/bin/python -m triton_eval check-window --train-manifest data/train_manifest.json --range START END --guard-s 3600
 .venv/bin/python -m triton_eval check-overlap --eval-dir results/<run>/dataset --train-manifest data/train_manifest.json
 ```
