@@ -102,8 +102,16 @@ def _macro(value: float) -> float:
     return round(float(value), 3)
 
 
+def _is_bool(value: object) -> bool:
+    """Python ``bool`` and ``numpy.bool_``. ``float(True)`` is 1.0, so reject first."""
+    if isinstance(value, bool):
+        return True
+    cls = type(value)
+    return cls.__module__ == "numpy" and cls.__name__ == "bool"
+
+
 def _has_nan(*values: object) -> bool:
-    """True when any provided score is non-finite. None is a missing score.
+    """True when any provided score is non-finite or a bool. None is a missing score.
 
     Coerce with float() so a numpy float32 NaN or infinity is caught. An int
     above about 1e308 raises OverflowError; that value is non-finite too.
@@ -111,6 +119,8 @@ def _has_nan(*values: object) -> bool:
     for value in values:
         if value is None:
             continue
+        if _is_bool(value):
+            return True
         try:
             number = float(value)  # type: ignore[arg-type]
         except OverflowError:
@@ -122,18 +132,30 @@ def _has_nan(*values: object) -> bool:
     return False
 
 
-def _outside_unit_interval(*values: object) -> bool:
-    """True when a finite score, AUC, or CI bound is outside [0, 1]."""
+def _outside_closed_interval(*values: object, low: float, high: float) -> bool:
+    """True when a finite value is outside ``[low, high]``. None is absent."""
     for value in values:
         if value is None:
             continue
+        if _is_bool(value):
+            return True
         try:
             number = float(value)  # type: ignore[arg-type]
         except (OverflowError, TypeError, ValueError):
             continue
-        if math.isfinite(number) and not 0.0 <= number <= 1.0:
+        if math.isfinite(number) and not low <= number <= high:
             return True
     return False
+
+
+def _outside_unit_interval(*values: object) -> bool:
+    """True when a finite probability, F1, or AUC is outside [0, 1]."""
+    return _outside_closed_interval(*values, low=0.0, high=1.0)
+
+
+def _outside_lift_interval(*values: object) -> bool:
+    """True when a finite lift, or a lift CI bound, is outside [-1, 1]."""
+    return _outside_closed_interval(*values, low=-1.0, high=1.0)
 
 
 def format_auc_result(
@@ -170,9 +192,9 @@ def format_auc_result(
 def content_review(policy: dict, content_auc: float) -> bool:
     """True when a per-source content-view AUC is a review trigger, not a hard fail.
 
-    A non-finite score is a review trigger. Leaving it False would skip the review.
+    A non-finite or out-of-range AUC is a review trigger. Leaving it False would skip the review.
     """
-    if _has_nan(content_auc):
+    if _has_nan(content_auc) or _outside_unit_interval(content_auc):
         return True
     return _macro(content_auc) >= float(policy["format_auc"]["content_review_at_or_above"])
 
@@ -193,6 +215,8 @@ def shortcut_result(
     matching the leakage audit. The small-n rule softens the lift limit only.
     """
     if _has_nan(entity_f1, majority, stratified, ci_low):
+        return "FAIL"
+    if _outside_unit_interval(entity_f1, majority, stratified) or _outside_lift_interval(ci_low):
         return "FAIL"
     cut = policy["shortcut_macro_f1"]
     if n_val < int(cut["not_computed_below_n_val"]):
@@ -233,8 +257,10 @@ def shortcut_from_models(
     Check before max(). max(0.1, nan) is 0.1, and -inf compares as less than
     every finite score, so either one would otherwise drop out and PASS.
     """
-    scores = (lr, gbdt, majority, stratified, ci_low)
-    if _has_nan(*scores) or _outside_unit_interval(*scores):
+    if _has_nan(lr, gbdt, majority, stratified, ci_low):
+        return "FAIL"
+    # ci_low is the lift interval, a difference, so it may be negative.
+    if _outside_unit_interval(lr, gbdt, majority, stratified) or _outside_lift_interval(ci_low):
         return "FAIL"
     return shortcut_result(
         policy,
@@ -249,7 +275,7 @@ def shortcut_from_models(
 
 def source_slice_probe(policy: dict, *, n: int, lift: float, macro_f1: float) -> str:
     """Proposed scorer complement. Not applied by ``v3f-score``."""
-    if _has_nan(lift, macro_f1):
+    if _has_nan(lift, macro_f1) or _outside_lift_interval(lift) or _outside_unit_interval(macro_f1):
         return "FAIL"
     probe = policy["scorer_source_slice"]
     if n < int(probe["warn_from_n"]):
