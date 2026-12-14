@@ -6,6 +6,13 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
+try:
+    import numpy as np
+except ImportError:  # numpy is on the guard-tests job, not the package extras
+    np = None
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -153,6 +160,23 @@ def test_nan_shortcut_or_probe_score_fails():
     assert qa.source_slice_probe(policy, n=200, lift=nan, macro_f1=0.5) == "FAIL"
     assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=nan) == "FAIL"
     assert qa.source_slice_probe(policy, n=50, lift=nan, macro_f1=0.5) == "FAIL"
+    assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=nan) == "FAIL"
+    assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=nan, gbdt=0.1) == "FAIL"
+    assert qa.format_auc_result(policy, nan, n_rendered=20, n_real=10) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=nan) == "FAIL"
+    assert qa.content_review(policy, nan) is True
+
+
+def test_numpy_float32_nan_fails_closed():
+    if np is None:
+        pytest.importorskip("numpy")
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    nan = np.float32("nan")
+    assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=nan) == "FAIL"
+    assert qa.format_auc_result(policy, nan, n_rendered=20, n_real=10) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=nan) == "FAIL"
+    assert qa.content_review(policy, nan) is True
 
 
 def test_pin_check_rejects_a_sha256_that_is_not_64_hex(tmp_path):
