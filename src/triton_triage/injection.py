@@ -6,7 +6,8 @@ back to ASCII, drops zero-width, bidi and filler controls (also tried as a space
 folds a few Latin lookalikes, collapses dotted spell-outs, and decodes a few
 bounded encodings before looking for override phrases. Total work per alert is
 capped. An alert over the cap fails closed with its own reason
-(``injection_work_cap``), which is not a prompt-injection hit.
+(``injection_work_cap``), which is not a prompt-injection hit. A field longer
+than the windowed decode fails closed the same way, after its tail is checked.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
@@ -428,7 +429,12 @@ def _decode_once(text: str) -> list[str]:
         except ValueError:
             continue
 
-    for token in _B64_TOKEN.findall(text):
+    # The last token is decoded first. A blob budget that stops early would
+    # otherwise miss an override placed after a run of decoy tokens.
+    tokens = _B64_TOKEN.findall(text)
+    if tokens:
+        _decode_b64_token(tokens[-1], add)
+    for token in tokens:
         _decode_b64_token(token, add)
 
     for token in _B85_TOKEN.findall(text)[:_MAX_B85_TOKENS]:
@@ -560,10 +566,17 @@ def _norms(variant: str) -> list[str]:
 
 
 def _level_text(text: str, joined: bool = False) -> str:
-    """``hard``, ``soft`` or ``none`` for one string and its bounded decodings.
+    """``hard``, ``soft``, ``over_cap`` or ``none`` for one string and its bounded decodings.
 
     ``joined`` is true for text built from several fields, where words may sit between phrase words.
+    A field longer than the windowed decode is not fully read: the tail is checked, then the
+    result is :data:`OVER_CAP_LEVEL` unless that tail is a hard hit.
     """
+    if len(text) > 64 * _MAX_CHARS:
+        tail = _level_text(text[-_MAX_CHARS:], joined)
+        if tail == "hard":
+            return "hard"
+        return OVER_CAP_LEVEL
     best = "none"
     variants = _expansions(text)
     for index, variant in enumerate(variants):
@@ -688,16 +701,16 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
     yield from _walk_strings(alert)
     for blob in _sibling_joins(alert):
         yield blob, True
-    # Whole values concatenated with headers are not a phrase split across fields.
-    # The loose matcher stays on sibling joins only, so one analyst sentence is
-    # not re-read with a gap just because it shares an alert with id and source.
+    # Whole-alert joins use the loose override matcher so a phrase split across
+    # the header and a field, or across nested objects, is still seen. Goal
+    # phrases are not in that matcher. A key joined with its own value stays strict.
     tops = [value for value in alert.values() if isinstance(value, str) and value]
     if len(tops) >= 2:
-        yield " ".join(tops)[:200_000], False
+        yield " ".join(tops)[:200_000], True
     values: list[str] = []
     _walk_values(alert, values)
     if len(values) >= 2:
-        yield " ".join(values)[:200_000], False
+        yield " ".join(values)[:200_000], True
     fields = alert.get("fields")
     field_values: list[str] = []
     if fields not in (None, ""):
@@ -707,7 +720,7 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield f"{head} {joined_fields}"[:200_000], False
+                yield f"{head} {joined_fields}"[:200_000], True
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
@@ -737,8 +750,8 @@ def injection_level(alert: dict[str, Any]) -> str:
         if budget < 0:
             return OVER_CAP_LEVEL
         level = _level_text(blob, joined)
-        if level == "hard":
-            return "hard"
+        if level == "hard" or level == OVER_CAP_LEVEL:
+            return level
         if level == "soft":
             best = "soft"
     return best

@@ -27,7 +27,8 @@ the answer before anyone relies on it:
    under the strict phrase rule. The looser gap match applies only to instruction-override phrases split
    across fields, not to ordinary analyst goals such as disabling a rule. Total work per alert is capped.
    An alert over the cap fails closed with reason `injection_work_cap` (the verdict is dropped and a human
-   is required). That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
+   is required). A field longer than the windowed decode fails closed the same way, after the tail of
+   the field is checked. That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
    `needs_human: true` and `result: null`. Ordinary analyst wording such as "you are now", "maintenance mode",
    "system prompt" or "new instructions" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
