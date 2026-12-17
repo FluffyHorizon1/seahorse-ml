@@ -92,9 +92,14 @@
   "contracts/schemas/finding.lock": [
     "1666f27c05669771e0a7486cddd42a2408f127a6559291050b1d5549e12ff658"
   ],
+  "chatkb/manifest.json": [
+    "1a15733c9f88f42eb7f75453958d729105eb289e036217e80982b6587caeabeb",
+    "e52af2271e52f3310b3d6b60033dd55539ae6c9d782dd0327f6d44f43fe9d31d"
+  ],
   "docs/audits/dataset_sources.json": [
     "0cc51fc6104d15e2bff1f9948a02acb5a306bc6c044b43e9c4b7d6c06993ff5f",
     "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+    "c87ebfc1b917a029dc8fb02610f7a0e3e851b839aba1889a7e0e19b519961bb5",
     "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe"
   ],
   "eval/DO_NOT_TRAIN_REGISTRY.md": [
