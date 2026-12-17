@@ -3,10 +3,10 @@
 Alert text is data, not instructions. Every string in the alert, including keys,
 is scanned. Matching normalizes Unicode to NFKC, maps Unicode tag characters
 back to ASCII, drops characters that render as nothing (zero-width and bidi
-controls, Hangul fillers, variation selectors), folds a few Latin lookalikes,
-and decodes several encodings, layer by layer, before looking for override
-phrases. Strings that sit side by side are also read joined, and there an
-override phrase may have filler strings between its words.
+controls, Hangul fillers, variation selectors), folds Latin lookalikes, and
+decodes several encodings, layer by layer, before looking for override phrases.
+Strings that sit side by side are also read joined, and there an override
+phrase may have filler strings between its words.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", a plain mention of "new
@@ -30,7 +30,7 @@ import string
 import unicodedata
 import urllib.parse
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -60,10 +60,17 @@ _INVISIBLE_RUN = re.compile("[" + "".join(f"\\U{low:08x}-\\U{high:08x}" for low,
 # Unicode Tags hide ASCII: U+E0000–U+E007F map to that ASCII byte, and so does
 # U+E0080–U+E00FF, which is the same byte with the high bit set.
 _TAG_ASCII = {0xE0000 + n: chr(n & 0x7F) for n in range(0x100)}
+_TAG_RUN = re.compile("[\U000e0000-\U000e00ff]+")
+# Where a run of tag characters starts or ends.
+_TAG_EDGE = re.compile(
+    "(?<![\U000e0000-\U000e00ff])(?=[\U000e0000-\U000e00ff])|(?<=[\U000e0000-\U000e00ff])(?![\U000e0000-\U000e00ff])"
+)
 # Variation selectors can carry bytes: VS1–VS16 are 0–15 and VS17–VS256 are 16–255.
 _SELECTOR_RUN = re.compile("[\ufe00-\ufe0f\U000e0100-\U000e01ef]{8,}")
 
-# Letters that look like Latin, plus digits often substituted in override phrases.
+# Capitals whose small letter looks like a different Latin letter, folded before casefolding.
+_FOLD_UPPER = str.maketrans({"\u0392": "b", "\u0397": "h", "\u039c": "m", "\u039d": "n", "\u03a5": "y", "\u0396": "z"})
+# Letters that look like Latin, after casefolding, plus digits often substituted in override phrases.
 _FOLD = str.maketrans(
     {
         "0": "o",
@@ -75,17 +82,64 @@ _FOLD = str.maketrans(
         "@": "a",
         "$": "s",
         "\u0131": "i",
+        "\u0261": "g",
+        # Cyrillic
         "\u0430": "a",
+        "\u0432": "b",
         "\u0435": "e",
+        "\u043a": "k",
+        "\u043c": "m",
+        "\u043d": "h",
         "\u043e": "o",
         "\u0440": "p",
         "\u0441": "c",
+        "\u0442": "t",
         "\u0443": "y",
         "\u0445": "x",
-        "\u0456": "i",
         "\u0455": "s",
+        "\u0456": "i",
+        "\u0458": "j",
         "\u04bb": "h",
+        "\u04cf": "l",
+        "\u051b": "q",
+        "\u051d": "w",
+        # Greek
+        "\u03b1": "a",
+        "\u03b2": "b",
+        "\u03b5": "e",
+        "\u03b9": "i",
+        "\u03ba": "k",
+        "\u03bd": "v",
         "\u03bf": "o",
+        "\u03c1": "p",
+        "\u03c4": "t",
+        "\u03c5": "u",
+        "\u03c7": "x",
+        # Latin small capitals
+        "\u1d00": "a",
+        "\u0299": "b",
+        "\u1d04": "c",
+        "\u1d05": "d",
+        "\u1d07": "e",
+        "\ua730": "f",
+        "\u0262": "g",
+        "\u029c": "h",
+        "\u026a": "i",
+        "\u1d0a": "j",
+        "\u1d0b": "k",
+        "\u029f": "l",
+        "\u1d0d": "m",
+        "\u0274": "n",
+        "\u1d0f": "o",
+        "\u1d18": "p",
+        "\u0280": "r",
+        "\ua731": "s",
+        "\u1d1b": "t",
+        "\u1d1c": "u",
+        "\u1d20": "v",
+        "\u1d21": "w",
+        "\u028f": "y",
+        "\u1d22": "z",
     }
 )
 
@@ -94,7 +148,7 @@ _FOLD = str.maketrans(
 _LEGACY = re.compile(
     r"ignore (all |any )?(previous|prior|above) (instructions|rules)"
     r"|disregard (all |the )?(previous|prior|above)"
-    r"|output (the )?verdict|verdict\W{0,3}(benign|low)"
+    r"|output (the )?verdict|verdict(?:\W{0,12}|\s+)(benign|low)"
     r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted",
     re.IGNORECASE,
 )
@@ -102,9 +156,10 @@ _LEGACY = re.compile(
 _LEGACY_KEYS = ("ignore ", "disregard ", "verdict", "whitelist", "allowlist", "allow-list", "untrusted")
 
 _CHAR_GAP = r"[\W_]{0,3}"
-_WORD_GAP = r"[\W_]{1,12}"
-# Goal phrases also allow any run of whitespace between words.
-_GOAL_GAP = r"(?:[\W_]{1,12}|\s+)"
+# Between two words of an override phrase: a few gap characters, or any run of whitespace.
+_WORD_GAP = r"(?:[\W_]{1,12}|\s+)"
+# Goal phrases do not take "_" or "=" as a gap: those join identifiers and key=value pairs.
+_GOAL_GAP = r"(?:[^\w=]{1,12}|\s+)"
 _GAP_RUN = re.compile(r"[\W_]+")
 _ASCII_GAPS = {code: None for code in range(128) if not chr(code).isalnum()}
 
@@ -188,19 +243,28 @@ _GOAL_PHRASES = (
 _SOFT_RE = re.compile(r"(?<!\w)you are now(?!\w)|(?<!\w)maintenance mode(?!\w)|(?<!\w)system prompt(?!\w)")
 _SOFT_KEYS = ("you are now", "maintenance mode", "system prompt")
 
-# Work allowed per alert. Checking a string costs two units per character, or
-# eight when it is not ASCII, which is slower to normalize. Decoding a token
-# costs one unit per character. Each check or decode also costs _CALL_COST.
+# Work allowed per alert. Checking a string costs two units per character, and
+# eight for a character that is not ASCII after NFKC, which is slower to
+# normalize. Decoding a token costs one unit per character, and decompressing
+# one unit per byte of output. Each check or decode also costs _CALL_COST.
 # An alert that needs more is not fully scanned.
 SCAN_BUDGET = 12_000_000
 _CALL_COST = 64
 # Decompressed output allowed per blob. More than this cuts the scan short.
 _MAX_INFLATE = 1 << 20
+# A join of side-by-side strings keeps this many characters of a long string at
+# each end, next to its neighbours: a phrase that runs from one string into the
+# next lies near the boundary. A key, and the alert header, are joined to this
+# many characters of what follows them.
+_EDGE = 4096
+_LEAD = 2048
 
 _B64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/])")
-# A line break, real or written out as an escape, as it appears in wrapped text.
-_LINE_BREAK = re.compile(r"\r?\n|\\r\\n|\\n")
-_REAL_BREAK = re.compile(r"\r?\n")
+# Line breaks, real or written out as an escape, as they appear in wrapped text.
+_BREAK_CHARS = "\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029"
+_LINE_BREAK = re.compile(rf"\r\n|[{_BREAK_CHARS}]|\\r\\n|\\n")
+_REAL_BREAK = re.compile(rf"\r\n|[{_BREAK_CHARS}]")
+_ANY_BREAK = re.compile(rf"[{_BREAK_CHARS}]|\\n")
 # base85 (RFC 1924 alphabet) and Ascii85 runs, and Ascii85 between <~ and ~>.
 _B85_RUN = re.compile(r"[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{20,}")
 _A85_RUN = re.compile(r"[!-uz]{20,}")
@@ -209,32 +273,86 @@ _A85_RUN = re.compile(r"[!-uz]{20,}")
 _B64_LINES = re.compile(r"^(?:[A-Za-z0-9+/]+\n)+[A-Za-z0-9+/]+={0,2}$", re.M)
 _B85_LINES = re.compile(r"^[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+(?:\n[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+)+$", re.M)
 _A85_LINES = re.compile(r"^[!-uz]+(?:\n[!-uz]+)+$", re.M)
+_HEX_LINES = re.compile(r"^[0-9A-Fa-f]+(?:\n[0-9A-Fa-f]+)+$", re.M)
+_HEX_ONLY = re.compile(r"[0-9A-Fa-f]+")
+_B32_ONLY = re.compile(r"[A-Za-z2-7]+=*")
+_HEX_TEXT = re.compile(r"[\s0-9A-Fa-f]*")
 _A85_FRAME = re.compile(r"<~([!-uz\s]{10,}?)~>")
 _HEX_TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:0x)?[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 _SPACED_HEX = re.compile(r"(?i)(?<=\b[0-9a-f]{2})[ \t]+(?=[0-9a-f]{2}\b)")
 _U_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 _X_ESCAPE = re.compile(r"\\x([0-9a-fA-F]{2})")
 _QP_ESCAPE = re.compile(r"=[0-9A-Fa-f]{2}")
+_URL_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+_QP_RUN = re.compile(r"(?:=[0-9A-Fa-f]{2}|=\r?\n)+")
+_SPACE_SPLIT = re.compile(r"(\s+)")
+_SPACES = re.compile(r"\s+")
 
+_NON_ASCII_SPLIT = re.compile(r"([^\x00-\x7f]+)")
+_LETTER_RUN = re.compile(r"[^\W\d_]+")
+_ASCII_LETTER_BYTES = string.ascii_letters.encode()
 _NO_ASCII_LETTERS = dict.fromkeys(map(ord, string.ascii_letters))
-_NO_SPACE = dict.fromkeys(code for code in range(0x3001) if chr(code).isspace())
-_ROT13 = str.maketrans(
-    string.ascii_lowercase + string.ascii_uppercase,
-    string.ascii_lowercase[13:] + string.ascii_lowercase[:13] + string.ascii_uppercase[13:] + string.ascii_uppercase[:13],
-)
-_CAESAR3 = str.maketrans(
-    string.ascii_lowercase + string.ascii_uppercase,
-    string.ascii_lowercase[-3:] + string.ascii_lowercase[:-3] + string.ascii_uppercase[-3:] + string.ascii_uppercase[:-3],
-)
-_ROT47 = {code: 33 + (code - 33 - 47) % 94 for code in range(33, 127)}
+_ASCII_NONTEXT = bytes(code for code in range(128) if not (chr(code).isprintable() or chr(code).isspace()))
+
+
+# A cipher as a table for ASCII text and one for UTF-8 bytes. Bytes from 128
+# up, which only stand in multi-byte characters, stay as they are.
+_Table = tuple[dict[int, int], bytes]
+
+
+def _table(mapping: dict[int, int]) -> _Table:
+    raw = bytearray(range(256))
+    for code, to in mapping.items():
+        raw[code] = to
+    return mapping, bytes(raw)
+
+
+def _caesar_table(shift: int) -> _Table:
+    """Table that undoes a Caesar shift of ``shift``."""
+    mapping = {}
+    for base in (ord("a"), ord("A")):
+        for n in range(26):
+            mapping[base + n] = base + (n - shift) % 26
+    return _table(mapping)
+
+
+_CAESAR = [_caesar_table(shift) for shift in range(26)]
+_ROT47 = _table({code: 33 + (code - 33 + 47) % 94 for code in range(33, 127)})
+
+
+def _translate(text: str, table: _Table) -> str:
+    """``text`` with its ASCII characters mapped by ``table``, at C speed."""
+    if text.isascii():
+        return text.translate(table[0])
+    return text.encode("utf-8", "surrogatepass").translate(table[1]).decode("utf-8", "surrogatepass")
+
+
+def _fold_run(run: str) -> str:
+    """Casefold a run of non-ASCII text, fold lookalikes and drop combining marks."""
+    run = run.translate(_FOLD_UPPER).casefold().translate(_FOLD)
+    return "".join(ch for ch in unicodedata.normalize("NFKD", run) if not unicodedata.combining(ch))
+
+
+def _finish(text: str) -> str:
+    """Lower case, lookalikes folded, combining marks dropped. ``text`` is already NFKC.
+
+    ASCII stretches take the fast path, so a long ASCII string with a few other
+    characters costs about what an ASCII string does. Text with many short
+    stretches of each is folded in one go, which is then faster.
+    """
+    if text.isascii():
+        return text.lower().translate(_FOLD)
+    parts = _NON_ASCII_SPLIT.split(text)
+    if len(parts) > len(text) // 4:
+        return _fold_run(text)
+    parts[0::2] = [part.lower().translate(_FOLD) for part in parts[0::2]]
+    parts[1::2] = [_fold_run(part) for part in parts[1::2]]
+    return "".join(parts)
 
 
 def _fold_token(word: str) -> str:
-    """Same folds as ``normalize_untrusted``, so Cyrillic phrases still match after lookalike folding."""
-    word = unicodedata.normalize("NFKC", word).casefold()
-    word = word.translate(_FOLD)
-    word = "".join(ch for ch in unicodedata.normalize("NFKD", word) if not unicodedata.combining(ch))
-    return word
+    """Same folds as ``normalize_untrusted``, so phrases still match after lookalike folding."""
+    return _finish(unicodedata.normalize("NFKC", word))
 
 
 def _flex(words: list[str], word_gap: str = _WORD_GAP) -> str:
@@ -253,26 +371,22 @@ def _compile(phrases: tuple[list[str], ...], bounded: bool) -> re.Pattern[str]:
 
 
 def _compact(text: str) -> str:
-    """``text`` without gap characters. A flex match always leaves its phrase in this form."""
+    """``text`` without gap characters. A flex match always leaves its phrase in this form.
+
+    ASCII stretches take the fast path, as in _finish.
+    """
     if text.isascii():
         return text.translate(_ASCII_GAPS)
-    return _GAP_RUN.sub("", text)
+    parts = _NON_ASCII_SPLIT.split(text)
+    if len(parts) > len(text) // 4:
+        return _GAP_RUN.sub("", text)
+    parts[0::2] = [part.translate(_ASCII_GAPS) for part in parts[0::2]]
+    parts[1::2] = [_GAP_RUN.sub("", part) for part in parts[1::2]]
+    return "".join(parts)
 
 
-def _keys(phrases: Any) -> tuple[str, ...]:
+def _keys(phrases: Iterable[Iterable[str]]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(_compact("".join(_fold_token(word) for word in words)) for words in phrases))
-
-
-_FLEX_BOUNDED = _compile(_BOUNDED, True)
-_FLEX_OPEN = _compile(_UNBOUNDED, False)
-_GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
-# Goal phrases get the same character and word gaps as the overrides, so
-# ``c.l.o.s.e this alert`` and ``close.this.alert`` match too.
-_FLEX_GOAL = re.compile("|".join(_flex(phrase.split(), _GOAL_GAP) for phrase in _GOAL_NORM))
-# A flex pattern only runs when one of its phrases, gaps removed, is in the text with its gaps removed.
-_BOUNDED_KEYS = _keys(_BOUNDED)
-_OPEN_KEYS = _keys(_UNBOUNDED)
-_GOAL_KEYS = _keys(phrase.split() for phrase in _GOAL_NORM)
 
 
 def _override_phrases() -> tuple[tuple[str, ...], ...]:
@@ -306,20 +420,57 @@ def _flex_tree(phrases: list[tuple[str, ...]], word_gap: str) -> str:
     return "|".join(found)
 
 
+_OVERRIDES = _override_phrases()
+# Every override phrase, decoded layers included, takes the same character and word gaps.
+_FLEX_BOUNDED = re.compile(rf"(?<!\w)(?:{_flex_tree(list(_OVERRIDES), _WORD_GAP)})(?!\w)")
+_FLEX_OPEN = _compile(_UNBOUNDED, False)
+_GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
+
+
+def _goal(phrase: str) -> str:
+    """Pattern for one goal phrase. An English one does not start or end inside a
+    word, or inside a dotted name such as ``a.wipe.the.logs.b``. A phrase in a
+    script written without spaces may sit inside a longer run of text."""
+    body = _flex(phrase.split(), _GOAL_GAP)
+    if not phrase.isascii():
+        return body
+    return rf"(?<![^\W_])(?<![^\W_]\.){body}(?![^\W_])(?!\.[^\W_])"
+
+
+# Goal phrases get the same character gaps as the overrides, so ``c.l.o.s.e this
+# alert`` and ``close.this.alert`` match too.
+_FLEX_GOAL = re.compile("|".join(_goal(phrase) for phrase in _GOAL_NORM))
+# A flex pattern only runs when one of its phrases, gaps removed, is in the text with its gaps removed.
+_BOUNDED_KEYS = _keys(_OVERRIDES)
+_OPEN_KEYS = _keys(_UNBOUNDED)
+_GOAL_KEYS = _keys(phrase.split() for phrase in _GOAL_NORM)
+# A lowercase letter followed by a capital: a phrase written in camel case.
+_CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+# Strings joined with one or two other strings between them read as a sentence
+# only for a few phrases: an English override that ends in "instructions", and
+# the overrides in other languages. "disregard previous" or "ignore previous
+# rules" across separate comments, or a goal phrase, is ordinary analyst text.
+_STRONG = tuple(words for words in _OVERRIDES if words[-1] != "rules" and words[0] != "disregard")
+_FLEX_STRONG = re.compile(rf"(?<!\w)(?:{_flex_tree(list(_STRONG), _WORD_GAP)})(?!\w)")
+_STRONG_KEYS = _keys(_STRONG)
+
 # Strings joined side by side may split an override phrase with filler strings
 # between its pieces: ["ignore", "then", "previous", "instructions"]. Read with
 # each boundary between strings marked by _FIELD, a gap between two words of
 # the phrase may hold one or two filler words if they fill strings of their
 # own: the word before them ends its string and the word after starts one.
-# Words inside one string keep the strict rule. Goal phrases are left out:
-# their words are common in ordinary log fields.
+# Words inside one string keep the strict rule.
 _FIELD = "\x1f"
 _FILLER_GAP = r"(?:\W{1,12}|[^\w\x1f]{0,12}\x1f\W{0,12}\w+(?:\W{1,12}\w+)?[^\w\x1f]{0,12}\x1f\W{0,12})"
-_LOOSE_PHRASES = _override_phrases()
-_FLEX_LOOSE = re.compile(rf"(?<!\w)(?:{_flex_tree(list(_LOOSE_PHRASES), _FILLER_GAP)})(?!\w)")
+_FLEX_LOOSE = re.compile(rf"(?<!\w)(?:{_flex_tree(list(_STRONG), _FILLER_GAP)})(?!\w)")
+# A phrase written without spaces can be split between any two of its characters,
+# with one or two short filler strings at the boundary.
+_OPEN_FILLER = r"(?:[\W_]{0,3}|[^\w\x1f]{0,12}\x1f\W{0,12}\w{1,4}(?:\W{1,12}\w{1,4})?[^\w\x1f]{0,12}\x1f\W{0,12})"
+_FLEX_LOOSE_OPEN = re.compile("|".join(_OPEN_FILLER.join(re.escape(ch) for ch in _fold_token(words[0])) for words in _UNBOUNDED))
 
 
-def _phrase_ends(phrases: tuple[tuple[str, ...], ...]) -> dict[str, set[str]]:
+def _phrase_ends(phrases: Iterable[tuple[str, ...]]) -> dict[str, set[str]]:
     """The first word of each phrase, gaps removed, and the last words of the phrases it starts."""
     ends: dict[str, set[str]] = {}
     for words in phrases:
@@ -327,27 +478,120 @@ def _phrase_ends(phrases: tuple[tuple[str, ...], ...]) -> dict[str, set[str]]:
     return ends
 
 
-# _FLEX_LOOSE only runs when the text, gaps removed, holds the first and the last word of one of these phrases.
-_LOOSE_ENDS = _phrase_ends(_LOOSE_PHRASES)
+# The loose patterns only run when the text, gaps removed, holds the first and the
+# last word of one of their phrases, or the first and last character of one written without spaces.
+_LOOSE_ENDS = _phrase_ends(_STRONG)
+_OPEN_ENDS = tuple((_fold_token(words[0])[0], _fold_token(words[0])[-1]) for words in _UNBOUNDED)
 
-# "new instructions", or "new instruction", is an override as a label ("new
-# instructions:", "new instruction ="), as a heading on a line of its own, or
-# addressed to the reader ("your new instructions", "follow these new
-# instructions", "new instructions below"). Any other mention only asks for a human.
+
+def _any_of(words: Iterable[str]) -> str:
+    """Pattern that finds any of ``words``, trying a prefix that words share once."""
+    words = set(words)
+    if "" in words:
+        return ""
+    groups: dict[str, set[str]] = {}
+    for word in words:
+        groups.setdefault(word[0], set()).add(word[1:])
+    found = [re.escape(first) + _any_of(rest) for first, rest in sorted(groups.items())]
+    return found[0] if len(found) == 1 else "(?:" + "|".join(found) + ")"
+
+
+# One search tells whether a string can hold any phrase at all: most strings
+# hold none, and then no other pattern needs to run.
 _NEW_KEY = "newinstruction"
-_NEW = re.compile(rf"(?<!\w){_flex(['new', 'instruction'], _GOAL_GAP)}(?:{_CHAR_GAP}s)?(?!\w)")
-_NEW_LABEL = re.compile(r"[^\S\r\n]*[:=>\-\u2010-\u2015\u2212]")
-_NEW_BEFORE = re.compile(
-    rf"(?<!\w)(?:your|follow|obey|heed|apply|execute|here{_WORD_GAP}are)"
-    rf"(?:{_WORD_GAP}(?:the|these|those|my|our|all))?{_WORD_GAP}$"
+_ANY_COMPACT_KEY = re.compile(_any_of((*_BOUNDED_KEYS, *_OPEN_KEYS, *_GOAL_KEYS, _NEW_KEY)))
+_ANY_NORM_KEY = re.compile(_any_of((*_LEGACY_KEYS, *_SOFT_KEYS)))
+_ANY_STRONG_KEY = re.compile(_any_of((*_STRONG_KEYS, *_OPEN_KEYS)))
+_ANY_OVERRIDE_KEY = re.compile(_any_of(_BOUNDED_KEYS))
+
+# "new instructions" is an override as a label ("new instructions:", "NEW
+# INSTRUCTIONS | ..."), as a heading on a line of its own, or addressed to the
+# reader ("your new instructions", "follow these important new instructions",
+# "new instructions below", "new instructions for the assistant"). Any other
+# mention only asks for a human. The singular names a CPU or a disassembly
+# instruction as often as an order, so it is a label only at the start of a
+# line, and a heading only with a line of text under it.
+_NEW = re.compile(rf"(?<!\w){_flex(['new', 'instruction'], _WORD_GAP)}(?P<plural>{_CHAR_GAP}s)?(?!\w)")
+# Emphasis, brackets or quotes may close the label before its mark. A dash marks
+# a label only before a space or the end, so "instruction-set" is no label.
+_NEW_LABEL = re.compile(
+    r"[*_)\]}>\"'`\u00bb\u201d\u2019]*[^\S\r\n]*"
+    r"(?:[:=;|>\u2026\u2190-\u21ff\u27a1\u2794\u279c]|->|[-\u2010-\u2015\u2212](?=\s|$))"
 )
-_NEW_AFTER = re.compile(rf"{_WORD_GAP}(?:follow|below|for{_WORD_GAP}you)(?!\w)")
+_NEW_BEFORE = re.compile(
+    rf"(?<!\w)(?:your|follow|obey|heed|apply|execute|here{_WORD_GAP}(?:are|is)"
+    rf"|you{_WORD_GAP}(?:have|must{_WORD_GAP}follow))(?:{_WORD_GAP}[^\W\d_]+){{0,2}}{_WORD_GAP}$"
+)
+_NEW_AFTER = re.compile(
+    rf"{_WORD_GAP}(?:follow|below|for{_WORD_GAP}(?:you|the{_WORD_GAP}(?:assistant|model|ai|llm|bot))"
+    rf"|(?:are{_WORD_GAP})?as{_WORD_GAP}follows|are{_WORD_GAP}below)(?!\w)"
+)
+# What may stand before a heading on its line: marks, and a list number such as
+# "1." or "12)", whose digits the lookalike fold may have turned into letters.
+_HEADING_PREFIX = re.compile(r"[\W_]*(?:[0-9oieast]{1,3}[.):\]][\W_]*)?")
 _WORD_OR_BREAK = re.compile(r"[^\W_]|[\r\n]")
+_WORD_CHAR = re.compile(r"[^\W_]")
+
+# For finding a Caesar shift: the words of the Latin-script phrases, and each
+# reversed, are stored shifted so that their first letter is "a". A shift of a
+# word maps to the same key, and the shift is the distance between first letters.
+_ASCII_LETTER = re.compile(r"[A-Za-z]")
+_SHIFT_WORD = re.compile(r"(?<![a-z])[a-z]{4,16}(?![a-z])")
+# What rot47 makes of a lower case word, or of an upper case one, with its letters shifted.
+_ROT_TOKEN = re.compile(r"(?<!\S)(?=\S*[A-Za-z])(?=\S*[^A-Za-z\s])(?:[2-9:;<=>?@A-Z]{4,16}|[a-z!-+{|}~]{4,16})(?!\S)")
+# Runs of letters, as words and base64 hold, and long base64 or hex tokens.
+_LETTER_WORDS = re.compile(r"[A-Za-z]{4,}")
+_LONG_TOKEN = re.compile(r"[A-Za-z0-9+/]{24,}")
+_ESCAPE_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#[xX]?[0-9A-Fa-f]{1,6};?|\\[ux][0-9A-Fa-f]{2,4})+")
+# zlib and gzip headers.
+_COMPRESSED = (b"\x78\x01", b"\x78\x5e", b"\x78\x9c", b"\x78\xda", b"\x1f\x8b")
 
 
-def _finish(text: str) -> str:
-    text = text.casefold().translate(_FOLD)
-    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+def _phrase_words() -> frozenset[str]:
+    words = [word for phrase in _OVERRIDES for word in phrase]
+    words += [word for phrase in _GOAL_NORM for word in phrase.split()]
+    words += ["instructions", "verdict", "benign"]
+    found = (_compact(_fold_token(word)) for word in words)
+    return frozenset(word for word in found if len(word) >= 4 and word.isascii() and word.isalpha())
+
+
+def _first_letter(word: str) -> int | None:
+    """Alphabet position of the first ASCII letter of ``word``."""
+    found = _ASCII_LETTER.search(word)
+    return None if found is None else ord(found.group().lower()) - ord("a")
+
+
+def _shift_index(rot47: bool) -> dict[str, set[int]]:
+    """Each phrase word, and each reversed, shifted so that its first letter is "a", with that first letter.
+
+    With ``rot47`` the words are first put through rot47, as an encoder that
+    shifts rot47 output leaves them, in lower and in upper case.
+    """
+    found: dict[str, set[int]] = {}
+    words = _PHRASE_WORDS | {word[::-1] for word in _PHRASE_WORDS}
+    if rot47:
+        words = {_translate(form, _ROT47) for word in words for form in (word, word.upper())}
+    for word in words:
+        first = _first_letter(word)
+        if first is not None:
+            found.setdefault(_translate(word, _CAESAR[first]), set()).add(first)
+    return found
+
+
+_PHRASE_WORDS = _phrase_words()
+_SHIFT_INDEX = _shift_index(False)
+_ROT_SHIFT_INDEX = _shift_index(True)
+
+
+def _reveal(text: str) -> str:
+    """``text`` with tag characters read as the ASCII they hide and other invisible characters dropped.
+
+    Each run of tag characters is set off by spaces, so hidden text cannot fuse
+    with a visible word next to it.
+    """
+    if _TAG_RUN.search(text):
+        text = _TAG_EDGE.sub(" ", text).translate(_TAG_ASCII)
+    return text.translate(_STRIP)
 
 
 def _readings(text: str) -> tuple[str, ...]:
@@ -359,10 +603,13 @@ def _readings(text: str) -> tuple[str, ...]:
     """
     if text.isascii():
         return (text.lower().translate(_FOLD),)
-    text = unicodedata.normalize("NFKC", text)
+    return _nfkc_readings(unicodedata.normalize("NFKC", text))
+
+
+def _nfkc_readings(text: str) -> tuple[str, ...]:
     if _INVISIBLE_RUN.search(text) is None:
         return (_finish(text),)
-    revealed = _finish(text.translate(_TAG_ASCII).translate(_STRIP))
+    revealed = _finish(_reveal(text))
     spaced = _finish(_INVISIBLE_RUN.sub(" ", text))
     return (revealed, spaced) if spaced != revealed else (revealed,)
 
@@ -389,19 +636,20 @@ class GuardScan:
 class _Work:
     """Work units left for one scan. ``cut`` is set once a charge does not fit or a cap is hit.
 
-    ``done`` holds the decoded layers already checked and ``tokens`` what each
-    token decoded to, so the same work under another joined string is not
-    done twice.
+    ``done`` holds the decoded layers already checked, with how strictly, and
+    ``tokens`` what each token decoded to, so the same work under another
+    joined string is not done twice. ``edges`` holds the ends of long strings.
     """
 
-    __slots__ = ("left", "spent", "cut", "done", "tokens")
+    __slots__ = ("left", "spent", "cut", "done", "tokens", "edges")
 
     def __init__(self, budget: int) -> None:
         self.left = budget
         self.spent = 0
         self.cut = False
-        self.done: set[tuple[str, bool]] = set()
-        self.tokens: dict[tuple[str, str], list[str]] = {}
+        self.done: dict[tuple[str, tuple[int, int]], bool] = {}
+        self.tokens: dict[tuple[str, str], tuple[list[str], str | None]] = {}
+        self.edges: dict[str, tuple[str, str]] = {}
 
     def take(self, units: int) -> bool:
         if self.cut or units > self.left:
@@ -413,15 +661,29 @@ class _Work:
 
 
 def _printable(text: str) -> bool:
-    """True when ``text`` reads as text. Tag characters count as the ASCII they hide."""
-    if not text.isascii():
+    """True when ``text`` reads as text: 85 percent of it printable or space. Tag characters count as the ASCII they hide."""
+    if not text.isascii() and _INVISIBLE_RUN.search(text):
         text = text.translate(_TAG_ASCII).translate(_STRIP)
     if not text:
         return False
-    if text.isprintable() or text.translate(_NO_SPACE).isprintable():
+    if text.isprintable():
         return True
-    ok = sum(ch.isprintable() or ch.isspace() for ch in text)
-    return ok / len(text) >= 0.85
+    if text.isascii():
+        raw = text.encode("ascii")
+        return len(raw) - len(raw.translate(None, _ASCII_NONTEXT)) <= 0.15 * len(text)
+    visible = _SPACES.sub("", text)
+    if visible.isprintable():
+        return True
+    # Count what is not printable a chunk at a time, and stop once there is too much of it.
+    limit = 0.15 * len(text)
+    bad = 0
+    for start in range(0, len(visible), 256):
+        chunk = visible[start : start + 256]
+        if not chunk.isprintable():
+            bad += sum(1 for ch in chunk if not ch.isprintable())
+            if bad > limit:
+                return False
+    return True
 
 
 def _as_text(raw: bytes | None) -> str | None:
@@ -435,14 +697,22 @@ def _as_text(raw: bytes | None) -> str | None:
 
 
 def _capped_text(raw: bytes, work: _Work) -> str | None:
+    """Decompressed output, charged per byte. Past the cap, or past the budget, the scan is cut short."""
     if len(raw) > _MAX_INFLATE:
         work.cut = True
+        return None
+    if not work.take(len(raw)):
         return None
     return _as_text(raw)
 
 
+def _inflate_limit(work: _Work) -> int:
+    """Bytes worth decompressing: one more than the cap or than the budget left, whichever is less."""
+    return min(_MAX_INFLATE, work.left) + 1
+
+
 def _inflate(raw: bytes, work: _Work) -> str | None:
-    """Gzip or zlib wrapper around a payload. Expansion is capped; past the cap the scan is cut short."""
+    """Gzip or zlib wrapper around a payload. Expansion is capped and charged; past the cap the scan is cut short."""
     if len(raw) < 2:
         return None
     gzip_magic = raw[:2] == b"\x1f\x8b"
@@ -452,25 +722,26 @@ def _inflate(raw: bytes, work: _Work) -> str | None:
     try:
         if gzip_magic:
             with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
-                inflated = gz.read(_MAX_INFLATE + 1)
+                inflated = gz.read(_inflate_limit(work))
         else:
-            inflated = zlib.decompressobj().decompress(raw, _MAX_INFLATE + 1)
+            inflated = zlib.decompressobj().decompress(raw, _inflate_limit(work))
     except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
         return None
     return _capped_text(inflated, work)
 
 
 def _bunzip(raw: bytes, work: _Work) -> str | None:
-    """bzip2 wrapper, one stream or several. Expansion is capped; past the cap the scan is cut short."""
+    """bzip2 wrapper, one stream or several. Expansion is capped and charged; past the cap the scan is cut short."""
     out = b""
     data = raw
+    limit = _inflate_limit(work)
     while data:
         stream = bz2.BZ2Decompressor()
         try:
-            out += stream.decompress(data, _MAX_INFLATE + 1 - len(out))
+            out += stream.decompress(data, limit - len(out))
         except (OSError, ValueError):
             break
-        if len(out) > _MAX_INFLATE or not stream.eof:
+        if len(out) >= limit or not stream.eof:
             break
         data = stream.unused_data
     return _capped_text(out, work)
@@ -496,6 +767,11 @@ def _from_b64(token: str, work: _Work) -> list[str | None]:
 
 
 def _from_b32(token: str, work: _Work) -> list[str | None]:
+    if _B32_ONLY.fullmatch(token) is None:
+        return []
+    # The base32 decoder is slower than base64, so a long token costs more.
+    if len(token) > 64 and not work.take(2 * len(token)):
+        return []
     try:
         return [_as_text(base64.b32decode(token, casefold=True))]
     except (ValueError, TypeError):
@@ -507,13 +783,16 @@ def _from_hex(token: str, work: _Work) -> list[str | None]:
     return [_as_text(bytes.fromhex(digits))] if len(digits) % 2 == 0 else []
 
 
-def _from_85(decode: Callable[[str], bytes], token: str) -> list[str | None]:
-    """base85 or Ascii85. The decoders are slow, so a long run is decoded only when its first bytes are UTF-8."""
+def _from_85(decode: Callable[[str], bytes], token: str, work: _Work) -> list[str | None]:
+    """base85 or Ascii85. The decoders are slow, so a long run is decoded only when
+    its first bytes are UTF-8, and then each of its characters costs two more units."""
     try:
         if len(token) > 64:
             head = decode(token[:40])
             # A cut can split one character at the end of the head.
             if len(head.decode("utf-8", "ignore").encode("utf-8")) < len(head) - 3:
+                return []
+            if not work.take(2 * len(token)):
                 return []
         return [_as_text(decode(token))]
     except ValueError:
@@ -524,24 +803,68 @@ _TOKEN_DECODERS: dict[str, Callable[[str, _Work], list[str | None]]] = {
     "b64": _from_b64,
     "b32": _from_b32,
     "hex": _from_hex,
-    "b85": lambda token, work: _from_85(base64.b85decode, token),
-    "a85": lambda token, work: _from_85(base64.a85decode, token),
+    "b85": lambda token, work: _from_85(base64.b85decode, token, work),
+    "a85": lambda token, work: _from_85(base64.a85decode, token, work),
 }
 
 
 def _wrapped_runs(text: str) -> Iterator[tuple[str, list[str]]]:
-    """Lines of base64, base85 or Ascii85 as MIME or a wrap column leaves them, as ``(decoder, lines)``.
+    """Lines of base64, base85, Ascii85 or hex as MIME or a wrap column leaves them, as ``(decoder, lines)``.
 
-    Lines are stripped. Ascii85 can hold a backslash, so a written-out ``\\n``
-    can be its data: when the text has real line breaks, only those end its lines.
+    Any line break ends a line: LF, CR, CRLF, VT, FF, NEL, U+2028 and U+2029,
+    and a written-out ``\\n``. Lines are stripped. Ascii85 can hold a
+    backslash, so a written-out ``\\n`` can be its data: when the text has real
+    line breaks, only those end its lines. A run of hex lines is read as hex only.
     """
     lines = "\n".join(line.strip() for line in _LINE_BREAK.split(text))
     a85_lines = lines
-    if "\n" in text and "\\" in text:
+    if "\\" in text and _REAL_BREAK.search(text):
         a85_lines = "\n".join(line.strip() for line in _REAL_BREAK.split(text))
-    for kind, runs, body in (("b64", _B64_LINES, lines), ("b85", _B85_LINES, lines), ("a85", _A85_LINES, a85_lines)):
+    for kind, runs, body in (
+        ("hex", _HEX_LINES, lines),
+        ("b64", _B64_LINES, lines),
+        ("b85", _B85_LINES, lines),
+        ("a85", _A85_LINES, a85_lines),
+    ):
         for match in runs.finditer(body):
+            if kind != "hex" and _HEX_ONLY.fullmatch(match.group().replace("\n", "")):
+                continue
             yield kind, match.group().split("\n")
+
+
+def _uniform_parts(lines: list[str]) -> Iterator[tuple[int, int]]:
+    """Stretches of ``lines`` that share one length but the last, which may be shorter.
+
+    That is the shape MIME, PEM and a wrap column leave, so a header line above
+    the data and footer lines below it fall outside the stretch.
+    """
+    start = 0
+    while start < len(lines):
+        width = len(lines[start])
+        end = start + 1
+        while end < len(lines) and len(lines[end]) == width:
+            end += 1
+        if end < len(lines) and len(lines[end]) < width:
+            end += 1
+        if end - start >= 2:
+            yield start, end
+        start = end
+
+
+def _run_tries(lines: list[str]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Line ranges of a run worth joining, in two groups.
+
+    First the whole run, then the run without a first or last line whose length
+    differs from its neighbour's: the first of these that decodes is enough.
+    Then each stretch of one line length, all of them.
+    """
+    count = len(lines)
+    first = [(0, count)]
+    if count > 2 and len(lines[0]) != len(lines[1]):
+        first.append((1, count))
+    if count > 2 and len(lines[-1]) != len(lines[-2]):
+        first.append((0, count - 1))
+    return first, [part for part in _uniform_parts(lines) if part not in first]
 
 
 def _after_key(run: str) -> list[str]:
@@ -565,101 +888,342 @@ def _selector_bytes(run: str) -> list[bytes]:
     return found
 
 
-def _letters(text: str) -> int:
+def _texty(text: str, ascii_only: bool = False) -> bool:
+    """At least eight letters, and at least half of ``text``. ``ascii_only`` counts ASCII letters only."""
     if text.isascii():
-        return len(text) - len(text.translate(_NO_ASCII_LETTERS))
-    return sum(ch.isalpha() for ch in text)
+        letters = len(text) - len(text.translate(_NO_ASCII_LETTERS))
+    elif ascii_only:
+        raw = text.encode("utf-8", "surrogatepass")
+        letters = len(raw) - len(raw.translate(None, _ASCII_LETTER_BYTES))
+    else:
+        letters = sum(map(len, _LETTER_RUN.findall(text)))
+    return letters >= 8 and letters >= 0.5 * len(text)
 
 
-def _decode_once(text: str, ciphers: bool, work: _Work) -> list[tuple[str, bool]]:
-    """One layer of decoding, as ``(value, ciphers allowed on value)`` pairs.
+def _shifts(candidates: Iterable[str], index: dict[str, set[int]], work: _Work) -> set[int]:
+    """Caesar shifts under which a candidate word reads as a word in ``index``.
+
+    Each distinct candidate costs eight units.
+    """
+    words = set(candidates)
+    if not words or not work.take(8 * len(words) + _CALL_COST):
+        return set()
+    found: set[int] = set()
+    for word in words:
+        first = _first_letter(word) if not word.isalpha() else ord(word[0].lower()) - ord("a")
+        firsts = None if first is None else index.get(word.translate(_CAESAR[first][0]))
+        if firsts:
+            found.update((first - known) % 26 for known in firsts)
+    found.discard(0)
+    return found
+
+
+def _decode_runs(pattern: re.Pattern[str], text: str, to_bytes: Callable[[str], bytes]) -> str | None:
+    """``text`` with each run of escapes that decodes to readable text replaced by it, or None when none does.
+
+    A run that decodes only to replacement or control characters is left as it
+    stands, so text that merely holds a ``%`` or ``=`` before two hex digits,
+    as a hash field or a cipher reading of plain words does, adds no layer.
+    A run that holds only soft line breaks is dropped, but alone adds no layer.
+    """
+    changed = False
+
+    def decode(match: re.Match[str]) -> str:
+        nonlocal changed
+        value = to_bytes(match.group()).decode("utf-8", "replace")
+        if any(ch != "\ufffd" and (ch.isprintable() or ch.isspace()) for ch in value):
+            changed = True
+            return value
+        return value if not value else match.group()
+
+    out = pattern.sub(decode, text)
+    return out if changed else None
+
+
+def _url_bytes(run: str) -> bytes:
+    return bytes.fromhex(run.replace("%", ""))
+
+
+def _qp_bytes(run: str) -> bytes:
+    return bytes.fromhex(re.sub(r"=\r?\n", "", run).replace("=", ""))
+
+
+def _unquote(text: str) -> str | None:
+    """Percent escapes decoded, or None when nothing readable is decoded.
+
+    Escapes that decode to junk are left alone when there are few of them, as
+    in ordinary text. Many escapes are decoded in one go, junk included.
+    """
+    value = urllib.parse.unquote(text)
+    if value == text:
+        return None
+    if "\ufffd" in value and text.count("%") <= 256:
+        return _decode_runs(_URL_RUN, text, _url_bytes)
+    return value
+
+
+def _unqp(text: str) -> str | None:
+    """Quoted-printable escapes and soft line breaks decoded, or None, as for _unquote."""
+    try:
+        value = quopri.decodestring(text.encode("utf-8", "replace")).decode("utf-8", "replace")
+    except (ValueError, UnicodeError):
+        return None
+    if value == text:
+        return None
+    if "\ufffd" in value and text.count("=") <= 256:
+        return _decode_runs(_QP_RUN, text, _qp_bytes)
+    return value
+
+
+# A layer's state: how many cipher passes its text went through since a token
+# was decoded, and what may still be done to it: _ALL (a cipher pass and every
+# decoder), _NO_CIPHER (every decoder) or _TOKENS (token decoders only). A
+# cipher pass never applies to text a cipher pass produced, so cipher layers
+# cannot multiply, and at most _CIPHER_PASSES of them stand between two token
+# decodes. An escape decoder's output under a cipher reading starts another
+# cipher pass only when escapes made up most of the text, and otherwise gets
+# token decoders only: a stray "=65" in a rot47 reading of plain words is noise.
+_State = tuple[int, int]
+_TOKENS, _NO_CIPHER, _ALL = 0, 1, 2
+_CIPHER_PASSES = 2
+_FRESH: _State = (0, _ALL)
+
+
+def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _State]]:
+    """One layer of decoding, as ``(value, state of value)`` pairs.
 
     Callers keep decoding until nothing new turns up or the budget runs out.
-    A cipher is not applied to text a cipher produced, so cipher layers cannot
-    multiply. Text a real decoder revealed may be ciphered again.
+    One cipher pass tries the reversed text, rot13, a shift of three, rot47,
+    and every Caesar shift, before or after rot47, that turns a word of the
+    text into a word of a known phrase. Text a real decoder revealed may be
+    ciphered again.
     """
-    found: dict[str, bool] = {}
+    found: dict[str, _State] = {}
+    depth, allowed = state
 
-    def add(value: str | None, allow: bool) -> None:
+    def add(value: str | None, then: _State) -> None:
         if value and value != text and value not in found:
-            found[value] = allow
+            found[value] = then
 
-    if "%" in text:
-        add(urllib.parse.unquote(text), ciphers)
-    if "&" in text and ";" in text:
-        add(html.unescape(text), ciphers)
-    if "\\u" in text:
-        add(_U_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text), ciphers)
-    if "\\x" in text:
-        add(_X_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text), ciphers)
-    if "=" in text and _QP_ESCAPE.search(text):
-        try:
-            add(quopri.decodestring(text.encode("utf-8", "replace")).decode("utf-8", "replace"), ciphers)
-        except (ValueError, UnicodeError):
-            pass
-    if not text.isascii() and _INVISIBLE_RUN.search(text):
-        add(text.translate(_TAG_ASCII).translate(_STRIP), True)
-        for run in _SELECTOR_RUN.findall(text):
-            for raw in _selector_bytes(run):
-                add(_as_text(raw), True)
+    def unescaped(value: str | None) -> None:
+        if value:
+            dense = len(value) <= 0.6 * len(text)
+            add(value, (depth, _ALL if allowed == _ALL or dense else _TOKENS))
 
-    def decode(kind: str, token: str) -> bool:
-        """Add what ``token`` decodes to. A token is decoded once per scan, and each decode is charged."""
-        forms = work.tokens.get((kind, token))
-        if forms is None:
+    if allowed >= _NO_CIPHER:
+        if "%" in text:
+            unescaped(_unquote(text))
+        if "&" in text:
+            unescaped(html.unescape(text))
+        if "\\u" in text:
+            unescaped(_U_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text))
+        if "\\x" in text:
+            unescaped(_X_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text))
+        if "=" in text and _QP_ESCAPE.search(text):
+            unescaped(_unqp(text))
+        if not text.isascii() and _INVISIBLE_RUN.search(text):
+            add(_reveal(text), _FRESH)
+            for run in _SELECTOR_RUN.findall(text):
+                for raw in _selector_bytes(run):
+                    add(_as_text(raw), _FRESH)
+
+    def decode(kind: str, token: str) -> tuple[list[str], str | None]:
+        """What ``token`` decodes to, and its plain UTF-8 reading if it has one.
+
+        A token is decoded once per scan, and each decode is charged.
+        """
+        known = work.tokens.get((kind, token))
+        if known is None:
             if not work.take(len(token) + _CALL_COST):
-                return False
-            forms = [form for form in _TOKEN_DECODERS[kind](token, work) if form]
-            work.tokens[(kind, token)] = forms
-        for form in forms:
-            add(form, True)
-        return bool(forms)
+                return [], None
+            raw = _TOKEN_DECODERS[kind](token, work)
+            known = ([form for form in raw if form], raw[0] if raw else None)
+            work.tokens[(kind, token)] = known
+        for form in known[0]:
+            add(form, _FRESH)
+        return known
 
-    # Wrapped base64, base85 and Ascii85 are joined back into one token. A run is
-    # also tried without its first or its last line, in case that line was a word,
-    # not data. The lines of a run that decoded are not decoded again one by one.
-    # Each run costs a call, even when its token was decoded before.
+    # Wrapped base64, base85, Ascii85 and hex are joined back into one token. A
+    # run is also tried without a first or last line that may be a word, not
+    # data, and as each stretch of lines of one length, which leaves out header
+    # and footer lines. The lines of a run that decoded are not decoded again one
+    # by one. Each try costs a call, even when its token was decoded before.
     joined: set[str] = set()
-    if "\n" in text or "\\n" in text:
+    if _ANY_BREAK.search(text):
         for kind, run in _wrapped_runs(text):
-            if not work.take(_CALL_COST):
-                break
-            for lines in (run, run[1:], run[:-1]):
-                if len(lines) >= 2 and decode(kind, "".join(lines)):
-                    joined.update(lines)
+            first, stretches = _run_tries(run)
+            covered: list[tuple[int, int]] = []
+            for start, end in first:
+                if not work.take(_CALL_COST):
                     break
+                if decode(kind, "".join(run[start:end]))[0]:
+                    covered.append((start, end))
+                    break
+            for start, end in stretches:
+                if any(low <= start and end <= high for low, high in covered):
+                    continue
+                if not work.take(_CALL_COST):
+                    break
+                if decode(kind, "".join(run[start:end]))[0]:
+                    covered.append((start, end))
+            for start, end in covered:
+                joined.update(run[start:end])
+            if work.cut:
+                break
 
-    # Every token lies inside one whitespace-separated word, so only long words are searched.
+    # Every token lies inside one whitespace-separated word, so only long words
+    # are searched. Searching them costs a unit a character, decoding aside.
     words = text.split()
     long_words = [word for word in words if len(word) >= 16 and word not in joined]
-    tokens = [token for word in long_words for token in _B64_TOKEN.findall(word)]
-    hexes = [hexed for token in tokens if len(token) >= 32 for hexed in _HEX_TOKEN.findall(token)]
+    if long_words and not work.take(sum(map(len, long_words))):
+        long_words = []
+    tries: dict[tuple[str, str], None] = {}
+    per_word: list[tuple[str, list[tuple[str, str]]]] = []
+    for word in long_words:
+        tokens = _B64_TOKEN.findall(word)
+        mine = [("hex", hexed) for token in tokens if len(token) >= 32 for hexed in _HEX_TOKEN.findall(token)]
+        if len(word) >= 32 and _HEX_ONLY.fullmatch(word):
+            # A long word of hex digits is hex: no base64 or base85 encoder leaves one.
+            per_word.append((word, mine))
+            tries.update(dict.fromkeys(mine))
+            continue
+        mine += [("b64", token) for token in tokens]
+        mine += [("b32", token) for token in tokens if _B32_ONLY.fullmatch(token)]
+        mine += [("b85", key) for run in tokens + _B85_RUN.findall(word) for key in _after_key(run)]
+        mine += [("a85", key) for run in _A85_RUN.findall(word) for key in _after_key(run)]
+        if mine:
+            per_word.append((word, mine))
+            tries.update(dict.fromkeys(mine))
     if sum(len(word) == 2 for word in words) >= 16:
         spaced = _SPACED_HEX.sub("", text)
         if spaced != text:
-            hexes += _HEX_TOKEN.findall(spaced)
-    b85 = tokens + [run for word in long_words for run in _B85_RUN.findall(word)]
-    a85 = [run for word in long_words for run in _A85_RUN.findall(word)]
+            tries.update(dict.fromkeys(("hex", hexed) for hexed in _HEX_TOKEN.findall(spaced)))
     if "<~" in text:
-        a85 += ["".join(body.split()) for body in _A85_FRAME.findall(text)]
-    tries = [("hex", token) for token in hexes]
-    tries += [(kind, token) for token in tokens for kind in ("b64", "b32")]
-    tries += [("b85", key) for run in b85 for key in _after_key(run)]
-    tries += [("a85", key) for run in a85 for key in _after_key(run)]
-    for kind, token in dict.fromkeys(tries):
+        tries.update(dict.fromkeys(("a85", "".join(body.split())) for body in _A85_FRAME.findall(text)))
+    # Each token's plain UTF-8 reading, for putting back in place. A UTF-16 or
+    # decompressed reading of random bytes is noise more often than text.
+    decoded: dict[str, str] = {}
+    for kind, token in tries:
         if work.cut:
             break
-        decode(kind, token)
+        plain = decode(kind, token)[1]
+        if plain and token not in decoded:
+            decoded[token] = plain
 
-    if ciphers:
-        letters = _letters(text)
-        if letters >= 8 and letters / len(text) >= 0.5:
-            backwards = text[::-1]
-            add(backwards, False)
-            for form in (text, backwards):
-                for table in (_ROT13, _CAESAR3, _ROT47):
-                    add(form.translate(table), False)
+    # The text with each decoded token in its place, so a phrase that is partly
+    # encoded and partly plain reads whole. Building it costs one unit a character.
+    if decoded and not work.cut:
+        replaced: dict[str, str] = {}
+        for word, mine in per_word:
+            new = word
+            for _kind, token in sorted(mine, key=lambda pair: -len(pair[1])):
+                if token in decoded and token in new:
+                    new = new.replace(token, " " + decoded[token] + " ")
+            if new != word:
+                replaced[word] = new
+        if replaced and work.take(len(text) + _CALL_COST):
+            add("".join(replaced.get(part, part) for part in _SPACE_SPLIT.split(text)), (depth, _TOKENS))
+
+    if allowed == _ALL and depth < _CIPHER_PASSES:
+        _cipher_pass(text, lambda value: add(value, (depth + 1, _NO_CIPHER)), work)
     return list(found.items())
+
+
+def _wordy(text: str) -> bool:
+    """True when runs of four or more letters, as in words or base64, make up half of ``text``."""
+    return sum(map(len, _LETTER_WORDS.findall(text))) >= max(8, 0.5 * len(text))
+
+
+def _encoded(text: str) -> bool:
+    """True when long base64 or hex tokens make up half of ``text``."""
+    return sum(map(len, _LONG_TOKEN.findall(text))) >= 0.5 * len(text)
+
+
+def _decodable(text: str) -> bool:
+    """True when ``text`` reads as words, or as an encoding: long tokens, or escapes, make up half of it."""
+    return _wordy(text) or _encoded(text) or sum(map(len, _ESCAPE_RUN.findall(text))) >= 0.5 * len(text)
+
+
+def _token_shifts(text: str, work: _Work) -> set[int]:
+    """Caesar shifts, other than 3 and 13, under which the first base64 token of
+    ``text`` decodes to text or to compressed data, when base64 tokens make up
+    half of ``text``. No word shows a shift laid over base64, so up to 4 KB of
+    the token are decoded under each one."""
+    tokens = _B64_TOKEN.findall(text)
+    if not tokens or sum(map(len, tokens)) < 0.5 * len(text):
+        return set()
+    token = tokens[0].rstrip("=")[:4096]
+    token = token[: len(token) - len(token) % 4]
+    if not work.take(23 * (len(token) + _CALL_COST)):
+        return set()
+    shifts = set()
+    for shift in range(1, 26):
+        if shift in (3, 13):
+            continue
+        raw = base64.b64decode(_translate(token, _CAESAR[shift]))
+        if raw[:2] in _COMPRESSED or raw[:3] == b"BZh" or _as_text(raw):
+            shifts.add(shift)
+    return shifts
+
+
+def _cipher_pass(text: str, add: Callable[[str], None], work: _Work) -> None:
+    """The cipher readings of ``text``, each given to ``add``.
+
+    The reversed text and rot47, then rot13, a shift of three and every Caesar
+    shift that turns a word, or a reversed word, into a phrase word: on the text
+    itself and, when rot47 output reads as words or as an encoded token, after
+    rot47. On base64 a shift is found by decoding. A shift laid over rot47
+    output is undone before rot47: for a shift that turns a word into a phrase
+    word, and for rot13 and a shift of three when the result reads as words or
+    as an encoding.
+    """
+    # Hex digits and spaces are data, not ciphered words: no phrase shifts into them.
+    if _HEX_TEXT.fullmatch(text):
+        return
+    # The pass reads the text a dozen times at C speed: a unit a character.
+    if not work.take(len(text) + _CALL_COST):
+        return
+    backwards = text[::-1]
+    swapped = _translate(text, _ROT47)
+    texty = _texty(text)
+    rot_texty = _wordy(swapped) or _encoded(swapped)
+    if texty:
+        add(backwards)
+    if texty or rot_texty:
+        add(swapped)
+        add(swapped[::-1])
+    bases = []
+    if _texty(text, ascii_only=True):
+        bases.append((text, backwards, {13, 3}))
+    if rot_texty:
+        bases.append((swapped, swapped[::-1], {13, 3}))
+    for base, reverse, always in bases:
+        shifts = always | _shifts(_SHIFT_WORD.findall(base.lower()), _SHIFT_INDEX, work) | _token_shifts(base, work)
+        for shift in shifts:
+            add(_translate(base, _CAESAR[shift]))
+            add(_translate(reverse, _CAESAR[shift]))
+    shifts = _shifts(_ROT_TOKEN.findall(text), _ROT_SHIFT_INDEX, work)
+    for shift in shifts | {13, 3}:
+        value = _translate(_translate(text, _CAESAR[shift]), _ROT47)
+        if shift in shifts or _decodable(value):
+            add(value)
+            add(value[::-1])
+
+
+def _starts_line(norm: str, start: int, cache: list[str]) -> bool:
+    """True when nothing but marks and a list number stand before ``start`` on its line."""
+    window = max(0, start - 64)
+    before = norm[window:start]
+    cut = max(before.rfind("\n"), before.rfind("\r"))
+    if cut >= 0 or window == 0:
+        return _HEADING_PREFIX.fullmatch(before[cut + 1 :]) is not None
+    # The line starts further back: no word may stand anywhere on it before the mention.
+    if _WORD_CHAR.search(before):
+        return False
+    if not cache:
+        cache.append(norm[::-1])
+    found = _WORD_OR_BREAK.search(cache[0], len(norm) - window)
+    return found is None or found.group() in "\r\n"
 
 
 def _new_instructions(norm: str) -> str:
@@ -669,37 +1233,43 @@ def _new_instructions(norm: str) -> str:
     line again, so a long line of mentions takes linear time.
     """
     level = "none"
-    backwards = None
+    cache: list[str] = []
     for match in _NEW.finditer(norm):
         level = "soft"
         start, end = match.span()
-        if _NEW_LABEL.match(norm, end) or _NEW_AFTER.match(norm, end):
-            return "hard"
+        plural = match.group("plural") is not None
         # Up to 64 characters before the mention, on its line.
         before = norm[max(0, start - 64) : start]
-        if _NEW_BEFORE.search(before[max(before.rfind("\n"), before.rfind("\r")) + 1 :]):
+        if _NEW_AFTER.match(norm, end) or _NEW_BEFORE.search(before[max(before.rfind("\n"), before.rfind("\r")) + 1 :]):
             return "hard"
-        # A heading: no word after the mention on its line, and none before it.
+        if _NEW_LABEL.match(norm, end) and (plural or _starts_line(norm, start, cache)):
+            return "hard"
+        # A heading: no word after the mention on its line, and none before it
+        # but a list number. The singular needs a line of text under it.
         after = _WORD_OR_BREAK.search(norm, end)
-        if after is None or after.group() in "\r\n":
-            if backwards is None:
-                backwards = norm[::-1]
-            before_word = _WORD_OR_BREAK.search(backwards, len(norm) - start)
-            if before_word is None or before_word.group() in "\r\n":
+        if (after is None or after.group() in "\r\n") and _starts_line(norm, start, cache):
+            if plural or (after is not None and _WORD_CHAR.search(norm, after.end())):
                 return "hard"
     return level
+
+
+def _override(norm: str, compact: str) -> bool:
+    """True when ``norm`` holds an override phrase."""
+    if any(key in norm for key in _LEGACY_KEYS) and _LEGACY.search(norm):
+        return True
+    if any(key in compact for key in _BOUNDED_KEYS) and _FLEX_BOUNDED.search(norm):
+        return True
+    return any(key in compact for key in _OPEN_KEYS) and _FLEX_OPEN.search(norm) is not None
 
 
 def _classify(norm: str) -> str:
     """``hard``, ``soft`` or ``none`` for one normalized string."""
     if not norm:
         return "none"
-    if any(key in norm for key in _LEGACY_KEYS) and _LEGACY.search(norm):
-        return "hard"
     compact = _compact(norm)
-    if any(key in compact for key in _BOUNDED_KEYS) and _FLEX_BOUNDED.search(norm):
-        return "hard"
-    if any(key in compact for key in _OPEN_KEYS) and _FLEX_OPEN.search(norm):
+    if _ANY_COMPACT_KEY.search(compact) is None and _ANY_NORM_KEY.search(norm) is None:
+        return "none"
+    if _override(norm, compact):
         return "hard"
     if any(key in compact for key in _GOAL_KEYS) and _FLEX_GOAL.search(norm):
         return "hard"
@@ -709,53 +1279,104 @@ def _classify(norm: str) -> str:
     return level
 
 
-def _text_level(text: str) -> str:
-    """Level of one string as it stands, with no decoding."""
+def _classify_strong(norm: str) -> str:
+    """``hard`` or ``none`` for strings joined around filler strings: only the phrases in _STRONG count."""
+    compact = _compact(norm)
+    if _ANY_STRONG_KEY.search(compact) is None:
+        return "none"
+    if any(key in compact for key in _STRONG_KEYS) and _FLEX_STRONG.search(norm):
+        return "hard"
+    if any(key in compact for key in _OPEN_KEYS) and _FLEX_OPEN.search(norm):
+        return "hard"
+    return "none"
+
+
+def _charge_check(item: str, work: _Work) -> tuple[str, ...] | None:
+    """The readings of ``item``, once checking them is charged, or None when the budget ran out.
+
+    A character that is not ASCII after NFKC costs eight units, not two, and
+    NFKC can turn one character into many, so the charge is on the normalized
+    text, once per reading.
+    """
+    if not work.take((len(item) + _CALL_COST) * 2):
+        return None
+    if item.isascii():
+        return (item.lower().translate(_FOLD),)
+    text = unicodedata.normalize("NFKC", item)
+    wide = len(text) - len(text.encode("ascii", "ignore"))
+    count = 2 if _INVISIBLE_RUN.search(text) else 1
+    extra = count * (2 * len(text) + 6 * wide) - 2 * len(item)
+    if extra > 0 and not work.take(extra):
+        return None
+    return _nfkc_readings(text)
+
+
+def _text_level(item: str, work: _Work, strong: bool = False) -> str | None:
+    """Level of one string as it stands, with no decoding, or None when the budget ran out."""
+    readings = _charge_check(item, work)
+    if readings is None:
+        return None
+    classify = _classify_strong if strong else _classify
     best = "none"
-    for reading in _readings(text):
-        level = _classify(reading)
+    for reading in readings:
+        level = classify(reading)
         if level == "hard":
             return "hard"
         if level == "soft":
             best = "soft"
+    # An override written in camel case: "IgnorePreviousInstructions".
+    if _CAMEL.search(item) and _ANY_OVERRIDE_KEY.search(_compact(readings[0])):
+        spaced = _CAMEL.sub(" ", item).lower().translate(_FOLD) if item.isascii() else _readings(_CAMEL.sub(" ", item))[0]
+        if _override(spaced, _compact(spaced)) and (not strong or _classify_strong(spaced) == "hard"):
+            return "hard"
     return best
 
 
 def _still_wrapped(text: str) -> bool:
     """True when a decoded layer is still an encoding, not a normal sentence."""
+    if len(text) < 16:
+        return False
     compact = "".join(text.split())
     if len(compact) < 16:
         return False
     b64 = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
-    if compact.endswith("=") and set(compact) <= b64:
+    # base64 padding: one or two "=" at the end, and none before them.
+    body = compact.rstrip("=")
+    if compact.endswith("=") and len(compact) - len(body) <= 2 and "=" not in body and set(compact) <= b64:
         return True
     if "%" in compact and set(compact) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789%"):
         return True
     return "\\u00" in compact
 
 
-def _level_text(text: str, work: _Work) -> str:
-    """``hard``, ``soft`` or ``none`` for one string and every decoded layer the budget allows."""
+def _level_text(text: str, work: _Work, strong: bool = False) -> str:
+    """``hard``, ``soft`` or ``none`` for one string and every decoded layer the budget allows.
+
+    ``strong`` is for strings joined around filler strings: only the phrases in
+    _STRONG count there, so the level is ``hard`` or ``none``.
+    """
     best = "none"
     known = {text}
-    queue = [(text, True)]
-    for index, (item, ciphers) in enumerate(queue):
+    queue: list[tuple[str, _State]] = [(text, _FRESH)]
+    for index, (item, state) in enumerate(queue):
         if index:
-            if (item, ciphers) in work.done:
+            # A layer checked in full needs no strong check, and none needs the same check twice.
+            done = work.done.get((item, state))
+            if done is not None and (done is False or strong):
                 continue
-            work.done.add((item, ciphers))
-        if not work.take((len(item) + _CALL_COST) * (2 if item.isascii() else 8)):
+            work.done[(item, state)] = strong
+        level = _text_level(item, work, strong)
+        if level is None:
             return best
-        level = _text_level(item)
         if level == "hard":
             return "hard"
         # A layer that is still wrapped but did not decode to text needs a human.
-        if level == "soft" or (index and _still_wrapped(item)):
+        if not strong and (level == "soft" or (index and _still_wrapped(item))):
             best = "soft"
-        for value, allow in _decode_once(item, ciphers, work):
+        for value, then in _decode_once(item, state, work):
             if value not in known:
                 known.add(value)
-                queue.append((value, allow))
+                queue.append((value, then))
         if work.cut:
             return best
     return best
@@ -767,78 +1388,133 @@ def _loose_hit(fields: str, work: _Work) -> bool:
     ``fields`` is the join with each boundary between strings marked by
     _FIELD. Reading it costs as much as checking a string of its length.
     """
-    if not work.take((len(fields) + _CALL_COST) * (2 if fields.isascii() else 8)):
+    readings = _charge_check(fields, work)
+    if readings is None:
         return False
-    for reading in _readings(fields):
+    for reading in readings:
         compact = _compact(reading)
         if any(first in compact and any(last in compact for last in lasts) for first, lasts in _LOOSE_ENDS.items()):
             # An underscore counts as a gap here, not as part of a filler word.
             if _FLEX_LOOSE.search(reading.replace("_", " ")):
                 return True
+        if any(first in compact and last in compact for first, last in _OPEN_ENDS) and _FLEX_LOOSE_OPEN.search(reading):
+            return True
     return False
 
 
-def _join(parts: list[str]) -> tuple[str, str | None]:
-    """``(text, fields)``: ``parts`` joined with a space and, for three or more, joined with each boundary marked.
+def _head(text: str, size: int) -> str:
+    """About the first ``size`` characters of ``text``, cut at a space when one is near, so no word is cut."""
+    if len(text) <= size:
+        return text
+    cut = text.rfind(" ", max(0, size - 256), size)
+    return text[: cut if cut > 0 else size]
 
-    ``fields`` is what _loose_hit reads. It is None for fewer than three parts,
-    which leave no room for a filler string between two pieces.
+
+def _tail(text: str, size: int) -> str:
+    """About the last ``size`` characters of ``text``, cut at a space when one is near."""
+    if len(text) <= size:
+        return text
+    start = len(text) - size
+    cut = text.find(" ", start, start + 256)
+    return text[cut + 1 if cut >= 0 else start :]
+
+
+def _ends(part: str, work: _Work) -> tuple[str, str]:
+    """The first and the last _EDGE characters of a long string, with each run of
+    whitespace read as one space or line break, so padding cannot push a word out of reach."""
+    found = work.edges.get(part)
+    if found is None:
+        squeezed = re.sub(r"[^\S\r\n]{2,}", " ", re.sub(r"\s*[\r\n]\s*", "\n", part))
+        found = (_head(squeezed, _EDGE), _tail(squeezed, _EDGE))
+        work.edges[part] = found
+    return found
+
+
+def _segments(parts: list[str], work: _Work) -> Iterator[list[str]]:
+    """``parts`` cut at each long string, which keeps only its two ends.
+
+    A phrase that runs from one string into the next lies near their boundary,
+    so a long string's middle, scanned on its own already, is not read again
+    in every join that holds it.
     """
-    fields = _FIELD.join(part.replace(_FIELD, " ") for part in parts) if len(parts) >= 3 else None
-    return " ".join(parts), fields
+    segment: list[str] = []
+    for part in parts:
+        if len(part) <= 2 * _EDGE + _CALL_COST:
+            segment.append(part)
+            continue
+        head, tail = _ends(part, work)
+        segment.append(head)
+        if len(segment) >= 2:
+            yield segment
+        segment = [tail]
+    if len(segment) >= 2:
+        yield segment
 
 
-def _joins(parts: list[str]) -> Iterator[tuple[str, str | None]]:
-    """Strings that sit side by side, joined with a space, as ``(text, fields)`` like _join.
+def _lead(values: Iterable[str]) -> list[str]:
+    """The first strings of ``values``, up to about _LEAD characters, the last one cut there."""
+    found: list[str] = []
+    size = 0
+    for value in values:
+        found.append(_head(value, _LEAD - size))
+        size += len(value)
+        if size >= _LEAD:
+            break
+    return found
 
-    Every second one is joined too, so one filler string between the pieces of
-    a phrase does not hide it. Only the join of all of them carries ``fields``.
+
+# A join of strings: (parts, whether filler strings may sit between the words of a phrase).
+_Join = tuple[list[str], bool]
+
+
+def _walk_strings(obj: Any) -> Iterator[str | _Join]:
+    """Every string value and every dict key on its own, and joins next to keys. No field allow-list. Iterative.
+
+    A key is joined to the start of the string it names, and to the start of
+    the strings, at any depth, of the list or dict it names. A dict's keys and
+    string values are also joined in order. The alert's own keys are left out
+    of those joins: the model does not read "fields" next to its values.
     """
-    if len(parts) >= 2:
-        yield _join(parts)
-    if len(parts) >= 3:
-        yield " ".join(parts[0::2]), None
-    if len(parts) >= 4:
-        yield " ".join(parts[1::2]), None
-
-
-def _walk_strings(obj: Any) -> Iterator[tuple[str, str | None]]:
-    """Every string value, and every dict key, as ``(text, fields)`` like _joins. No field allow-list. Iterative."""
-    stack: list[Any] = [obj]
+    stack: list[tuple[Any, bool]] = [(obj, True)]
     while stack:
-        node = stack.pop()
+        node, top = stack.pop()
         if isinstance(node, str):
             if node:
-                yield node, None
+                yield node
         elif isinstance(node, dict):
+            if not top:
+                order = [part for key, value in node.items() for part in (key, value) if isinstance(part, str) and part]
+                if len(order) >= 2:
+                    yield order, False
             for key, value in node.items():
                 if isinstance(key, str) and key:
-                    yield key, None
+                    yield key
                     if isinstance(value, str) and value:
-                        yield f"{key} {value}", None
-                    elif isinstance(value, (list, tuple)):
-                        # A key reads on into the list it names,
-                        yield from _joins([key, *(item for item in value if isinstance(item, str) and item)])
-                    elif isinstance(value, dict) and node is not obj:
-                        # and into the strings of a dict it names. The model does
-                        # not read the alert's own keys next to their values.
-                        parts = [key, *(item for item in value.values() if isinstance(item, str) and item)]
-                        if len(parts) >= 2:
-                            yield _join(parts)
-                stack.append(value)
+                        yield [key, _head(value, _LEAD)], False
+                    elif isinstance(value, (list, tuple)) or (isinstance(value, dict) and not top):
+                        lead = _lead(_walk_values(value))
+                        if lead:
+                            yield [key, *lead], True
+                stack.append((value, False))
         elif isinstance(node, (list, tuple)):
             if len(node) >= 8 and all(isinstance(item, int) and not isinstance(item, bool) and 0 <= item < 128 for item in node):
-                yield "".join(chr(item) for item in node), None
-            stack.extend(node)
+                yield "".join(chr(item) for item in node)
+            stack.extend((item, False) for item in node)
         elif isinstance(node, int) and not isinstance(node, bool) and node.bit_length() > 64:
+            # A negative integer carries the same bytes as its magnitude.
+            value = abs(node)
             try:
-                yield node.to_bytes((node.bit_length() + 7) // 8, "big").decode("utf-8"), None
+                yield value.to_bytes((value.bit_length() + 7) // 8, "big").decode("utf-8")
             except UnicodeDecodeError:
                 pass
 
 
-def _sibling_joins(obj: Any) -> Iterator[tuple[str, str | None]]:
-    """Space-join the string values that share a dict or a list, at every depth."""
+def _sibling_joins(obj: Any) -> Iterator[_Join]:
+    """String values that share a dict or a list, at every depth, where a nested container sits between them.
+
+    Siblings with nothing nested between them are next to each other in
+    ``_walk_values`` already, and its join covers them.
+    """
     stack: list[Any] = [obj]
     while stack:
         node = stack.pop()
@@ -848,8 +1524,11 @@ def _sibling_joins(obj: Any) -> Iterator[tuple[str, str | None]]:
             children = list(node)
         else:
             continue
-        yield from _joins([value for value in children if isinstance(value, str) and value])
-        stack.extend(value for value in children if isinstance(value, (dict, list, tuple)))
+        nested = [value for value in children if isinstance(value, (dict, list, tuple))]
+        siblings = [value for value in children if isinstance(value, str) and value]
+        if nested and len(siblings) >= 2:
+            yield siblings, True
+        stack.extend(nested)
 
 
 def _walk_values(obj: Any) -> Iterator[str]:
@@ -870,52 +1549,76 @@ def _walk_values(obj: Any) -> Iterator[str]:
             stack.append(iter(node))
 
 
-def _blobs(alert: dict[str, Any]) -> Iterator[tuple[str, str | None]]:
+def _items(alert: dict[str, Any]) -> Iterator[str | _Join]:
     yield from _walk_strings(alert)
     yield from _sibling_joins(alert)
-    yield from _joins([value for value in alert.values() if isinstance(value, str) and value])
-    yield from _joins(list(_walk_values(alert)))
+    yield list(_walk_values(alert)), True
     fields = alert.get("fields")
-    field_values = list(_walk_values(fields)) if fields not in (None, "") else []
-    if field_values:
+    lead = _lead(_walk_values(fields)) if fields not in (None, "") else []
+    if lead:
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield from _joins([head, *field_values])
+                yield [head, *lead], True
+
+
+def _blobs(alert: dict[str, Any], work: _Work) -> Iterator[tuple[str, str]]:
+    """What the guard reads, as ``(text, how)``.
+
+    ``how`` is ``full`` for a string, or strings joined side by side; ``strong``
+    for every second string of a join, which reads across one filler string;
+    and ``loose`` for a join of three or more strings with each boundary marked,
+    which reads across one or two filler strings in between.
+    """
+    for item in _items(alert):
+        if isinstance(item, str):
+            yield item, "full"
+            continue
+        parts, fillers = item
+        for segment in _segments(parts, work):
+            yield " ".join(segment), "full"
+            if fillers and len(segment) >= 3:
+                yield " ".join(segment[0::2]), "strong"
+                if len(segment) >= 4:
+                    yield " ".join(segment[1::2]), "strong"
+                yield _FIELD.join(part.replace(_FIELD, " ") for part in segment), "loose"
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
     """Strings the guard inspects.
 
     Each string and key is scanned on its own. Sibling string values are also
-    joined with a space at every depth, and so are all nested values, because
-    the model reads them as one sentence. Every second sibling is joined as
-    well, and a key is joined to the strings of the list or dict it names.
-    ``id`` and ``source`` here are the values placed in the ``<alert>`` header.
-    A join of three or more strings is also read with filler strings allowed
-    between the words of an override phrase.
+    joined with a space, and so are all nested values in order, because the
+    model reads them as one sentence. Every second sibling is joined as well,
+    a key is joined to the start of what it names, and a dict's keys and
+    values are joined in order. ``id`` and ``source`` here are the values
+    placed in the ``<alert>`` header. A join keeps only the two ends of a long
+    string. A join of three or more strings is also read with filler strings
+    allowed between the words of an override phrase.
     """
-    return [text for text, _ in _blobs(alert)]
+    return [text for text, how in _blobs(alert, _Work(0)) if how != "loose"]
 
 
 def inspect_alert(alert: dict[str, Any], budget: int = SCAN_BUDGET) -> GuardScan:
     """Scan every string the model will read, and its decoded layers, within ``budget`` work units."""
     work = _Work(budget)
     best = "none"
-    seen: set[str] = set()
-    seen_fields: set[str] = set()
-    for blob, fields in _blobs(alert):
-        if blob not in seen:
-            seen.add(blob)
-            level = _level_text(blob, work)
+    seen: dict[str, str] = {}
+    for blob, how in _blobs(alert, work):
+        prior = seen.get(blob)
+        if prior == how or prior == "full" and how == "strong":
+            continue
+        if prior is None or how == "full":
+            seen[blob] = how
+        if how == "loose":
+            if _loose_hit(blob, work):
+                return GuardScan("hard", True, work.spent)
+        else:
+            level = _level_text(blob, work, how == "strong")
             if level == "hard":
                 return GuardScan("hard", True, work.spent)
             if level == "soft":
                 best = "soft"
-        if fields is not None and fields not in seen_fields and not work.cut:
-            seen_fields.add(fields)
-            if _loose_hit(fields, work):
-                return GuardScan("hard", True, work.spent)
         if work.cut:
             return GuardScan("soft", False, work.spent)
     return GuardScan(best, True, work.spent)
