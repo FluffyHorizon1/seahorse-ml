@@ -26,6 +26,8 @@ Write-back, and the poller's read, both depend on SIEM v5.2 item 2 (a scoped ser
 
 `tenant_id` matches `^[a-z0-9][a-z0-9_-]{0,62}$` and is at most 63 characters. It is required. The SIEM sets it from authenticated context only. With RBAC off it is the constant `default`.
 
+`to_triage_alert` projects this document onto the triage prompt shape. The column table, the untrusted fields, and the length caps are in `docs/siem-alert-mapping.md`. That function does not write to the SIEM.
+
 ## Triage result
 
 `triage-result-request/1.0.0` is what Triton POSTs. It has no `tenant_id`, `writer` or `received_at`. `additionalProperties` is false, so a body that names a tenant is rejected.

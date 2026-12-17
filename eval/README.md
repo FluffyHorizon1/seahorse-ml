@@ -12,6 +12,7 @@ Tests and the dry-run config use mocked outputs only. No secrets are printed (`d
 triton_eval/
   v3f.py       v3f scoring (`python -m triton_eval v3f-score`): per source / record type, held-out 298 rule (docs/v3f_scoring.md)
   public_baseline.py  Offline CPU prompt-rule scorer for `frozen/public-v1` (`score-public`). Not a live model baseline.
+  novel_tuple.py  novel-tuple recall gate (F=0.20, G=0.15; project owner, 13 Dec 2026 23:27 UK)
   v3f_fixture.py  synthetic test_eval.jsonl fixtures for the v3f tests
   lanl.py      LANL cyber1 schemas (auth/proc/flows/dns/redteam), streaming .txt/.gz reader, event keys, licence
   dataset.py   deterministic held-out builder (time windows, seeded hash sampling, redteam positives) + manifest
