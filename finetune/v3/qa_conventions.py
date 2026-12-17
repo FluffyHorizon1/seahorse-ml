@@ -14,7 +14,6 @@ import math
 import random
 import re
 from collections import Counter
-from dataclasses import dataclass
 from pathlib import Path
 
 POLICY_REL = "docs/audits/per_source_gates.json"
@@ -145,14 +144,24 @@ def _le(value: float, limit: float) -> bool:
     return float(value) <= float(limit) + COMPARE_TOL
 
 
-@dataclass(frozen=True)
 class IntervalResult:
-    status: str
-    point: float | None = None
-    low: float | None = None
-    high: float | None = None
-    n_resamples: int = 0
-    n_skipped: int = 0
+    """Plain class. A dataclass fails when this file is loaded without sys.modules."""
+
+    def __init__(
+        self,
+        status: str,
+        point: float | None = None,
+        low: float | None = None,
+        high: float | None = None,
+        n_resamples: int = 0,
+        n_skipped: int = 0,
+    ) -> None:
+        self.status = status
+        self.point = point
+        self.low = low
+        self.high = high
+        self.n_resamples = n_resamples
+        self.n_skipped = n_skipped
 
 
 def _too_many_skips(n_skipped: int, n_resamples: int, max_skip_fraction: float) -> bool:
