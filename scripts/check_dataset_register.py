@@ -23,6 +23,8 @@ def _load(name: str, path: Path):
     if spec is None or spec.loader is None:
         raise ImportError(path)
     mod = importlib.util.module_from_spec(spec)
+    # Register before exec. dataclasses (and similar) look the module up in sys.modules.
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
