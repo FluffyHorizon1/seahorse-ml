@@ -184,6 +184,34 @@
       "fine_tune": "allow",
       "verdict": "ok",
       "attribution": "Cite Mahbod Tavallaee, Ebrahim Bagheri, Wei Lu, and Ali A. Ghorbani, A Detailed Analysis of the KDD CUP 99 Data Set, IEEE CISDA, 2009. Credit the KDD Cup 99 data set that NSL-KDD is derived from."
+    },
+    {
+      "id": "winsec-otrf-security-datasets",
+      "aliases": ["otrf-security-datasets"],
+      "name": "OTRF Security-Datasets",
+      "status": "citation-only",
+      "licence": "MIT",
+      "licence_url": "https://github.com/OTRF/Security-Datasets/blob/master/LICENSE",
+      "origin_url": "https://github.com/OTRF/Security-Datasets",
+      "version": "citation-only",
+      "sha256": "n/a: dataset files are not in this repository",
+      "fine_tune": "review",
+      "verdict": "ok",
+      "attribution": "MIT licence. Cite the OTRF Security-Datasets project. Cited gate figures are citation-only. The files are not in this repository."
+    },
+    {
+      "id": "winsec-splunk-attack_data",
+      "aliases": ["splunk-attack-data"],
+      "name": "Splunk attack_data",
+      "status": "citation-only",
+      "licence": "Apache-2.0",
+      "licence_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "origin_url": "https://github.com/splunk/attack_data",
+      "version": "citation-only",
+      "sha256": "n/a: dataset files are not in this repository",
+      "fine_tune": "review",
+      "verdict": "ok",
+      "attribution": "Apache-2.0. Cite the Splunk attack_data repository. Cited gate figures are citation-only. The files are not in this repository."
     }
   ]
 }
