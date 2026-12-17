@@ -23,10 +23,13 @@ the answer before anyone relies on it:
    the injection check walks every string in the alert (keys included), normalizes to Unicode NFKC, maps Unicode
    tag characters back to ASCII, strips zero-width, bidi and filler controls, collapses dotted spell-outs, and
    decodes a few bounded encodings (including wrapped base64 and base85) before matching override phrases.
-   Fields that share an object or list are also read as one sentence. Total work per alert is capped, and an alert
-   over the cap is a hard hit. A hard hit returns `ok: false`, `needs_human: true` and `result: null`. Ordinary
-   analyst wording such as "you are now", "maintenance mode", "system prompt" or "new instructions" only sets
-   `needs_human`.
+   Fields that share an object or list are also read as one sentence. A key is read with its own value
+   under the strict phrase rule. The looser gap match applies only to instruction-override phrases split
+   across fields, not to ordinary analyst goals such as disabling a rule. Total work per alert is capped.
+   An alert over the cap fails closed with reason `injection_work_cap` (the verdict is dropped and a human
+   is required). That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
+   `needs_human: true` and `result: null`. Ordinary analyst wording such as "you are now", "maintenance mode",
+   "system prompt" or "new instructions" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,

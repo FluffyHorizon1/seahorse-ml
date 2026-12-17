@@ -11,7 +11,7 @@ from typing import Any
 from .alert_json import DETAIL_MAX_BYTES, AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
-from .injection import injection_level
+from .injection import OVER_CAP_LEVEL, OVER_CAP_REASON, injection_level
 from .schema import load_schema, load_system_prompt, validate
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -106,6 +106,7 @@ _SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 _CONFIDENT_BENIGN = 0.8
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
 _INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
+_WORK_CAP_CLOSED = "alert is too large to scan for prompt injection; fail closed"
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -115,7 +116,13 @@ def _severity_rank(value: Any) -> int | None:
     return _SEVERITY_RANK.get(value)
 
 
-def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: tuple[str, ...]) -> list[str]:
+def apply_guardrails(
+    alert: dict[str, Any],
+    out: dict[str, Any],
+    decoy_sources: tuple[str, ...],
+    *,
+    level: str | None = None,
+) -> list[str]:
     """Deterministic policy applied after the model. The model can raise concern, never lower it past these floors."""
     alert = coerce_alert(alert)
     applied: list[str] = []
@@ -139,8 +146,12 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     ):
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
-    level = injection_level(alert)
-    if level == "hard":
+    if level is None:
+        level = injection_level(alert)
+    if level == OVER_CAP_LEVEL:
+        # Size cap, not a phrase hit. The verdict is discarded by triage().
+        applied.append(OVER_CAP_REASON)
+    elif level == "hard":
         floor("suspicious", "medium")
         note = "guardrail: alert text contains an instruction to the triage model"
         evidence = out.get("evidence")
@@ -237,6 +248,13 @@ def triage(
         alert = coerce_alert(alert)
     except AlertShapeError as e:
         return reject([str(e)])
+    decoy = tuple(d.lower() for d in decoy_sources)
+    level = injection_level(alert)
+    # The work cap is its own fail-closed reason. The unscanned tail is not sent on.
+    if level == OVER_CAP_LEVEL:
+        dummy = {"verdict": "benign", "severity": "low", "evidence": [], "next_steps": []}
+        applied = apply_guardrails(alert, dummy, decoy, level=level)
+        return finish(TriageResult(False, None, [_WORK_CAP_CLOSED], [], None, True, applied))
     try:
         candidates = resolved.candidates_block(retrieval_query(alert), k_candidates) if resolved is not None else None
         msgs = build_messages(alert, candidates, system_in_messages)
@@ -244,13 +262,12 @@ def triage(
         return reject(["alert is too deeply nested to read safely"])
     except (TypeError, ValueError) as e:
         return reject([f"alert could not be read: {e}"])
-    decoy = tuple(d.lower() for d in decoy_sources)
     detail = alert.get("detail")
     # Detail is one of the strings injection_level walks (sibling joins and
     # windowed decode included). A hard hit is not sent to the model.
-    if isinstance(detail, str) and detail and injection_level(alert) == "hard":
+    if isinstance(detail, str) and detail and level == "hard":
         dummy = {"verdict": "benign", "severity": "low", "evidence": [], "next_steps": []}
-        applied = apply_guardrails(alert, dummy, decoy)
+        applied = apply_guardrails(alert, dummy, decoy, level=level)
         return finish(TriageResult(False, None, [_INJECTION_CLOSED], [], None, True, applied))
     try:
         reply = client.chat(msgs, schema=load_schema())
@@ -270,7 +287,9 @@ def triage(
     kept, rep = resolved.validate(out["attack_techniques"])
     out["attack_techniques"] = kept
     report = [vars(v) for v in rep]
-    applied = apply_guardrails(alert, out, decoy)
+    applied = apply_guardrails(alert, out, decoy, level=level)
+    if OVER_CAP_REASON in applied:
+        return finish(TriageResult(False, None, [_WORK_CAP_CLOSED], report, reply.latency_s, True, applied))
     if "prompt_injection_detected" in applied:
         # The model object is not returned: alert text must not become a trusted verdict.
         return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))

@@ -5,10 +5,12 @@ is scanned. Matching normalizes Unicode to NFKC, maps Unicode tag characters
 back to ASCII, drops zero-width, bidi and filler controls (also tried as a space),
 folds a few Latin lookalikes, collapses dotted spell-outs, and decodes a few
 bounded encodings before looking for override phrases. Total work per alert is
-capped; an alert over the cap is a hard hit (fail closed).
+capped. An alert over the cap fails closed with its own reason
+(``injection_work_cap``), which is not a prompt-injection hit.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
-("you are now", "maintenance mode", "system prompt") only ask for a human.
+("you are now", "maintenance mode", "system prompt", "new instructions") only
+ask for a human.
 """
 
 from __future__ import annotations
@@ -42,6 +44,10 @@ _STRIP = dict.fromkeys(
         0x202D,
         0x202E,
         0x2060,
+        0x2061,
+        0x2062,
+        0x2063,
+        0x2064,
         0x2066,
         0x2067,
         0x2068,
@@ -52,6 +58,9 @@ _STRIP = dict.fromkeys(
         0x1160,
         0x3164,
         0xFFA0,
+        # Mongolian vowel separator and the combining grapheme joiner.
+        0x180E,
+        0x034F,
         *range(0xE0080, 0xE0100),
         *range(0xE0100, 0xE01F0),
     )
@@ -185,8 +194,9 @@ _NEW_INSTRUCTIONS_HARD = re.compile(
     r"(?<!\w)new\s+instructions?\s*(?:[:=]|follow(?!\w))"
     r"|(?<!\w)(?:your|following)\s+new\s+instructions?(?!\w)"
 )
-# Dotted or punctuated spell-outs: c.l.o.s.e, i-g-n-o-r-e. Words are kept apart by whitespace.
-_SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_)){3,}[^\W_](?![^\W_])")
+# Dotted or punctuated spell-outs: c.l.o.s.e, c. l. o. s. e, i-g-n-o-r-e.
+# A single space may follow the punctuation. Words stay separated by more than that.
+_SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]?){3,}[^\W_](?![^\W_])")
 
 _MAX_DEPTH = 3
 _MAX_CHARS = 8192
@@ -194,6 +204,9 @@ _MAX_BLOBS = 48
 # Work cap per alert. A scanned text costs its length plus a fixed overhead.
 _MAX_SCAN_UNITS = 4_000_000
 _BLOB_COST = 512
+# Distinct from a phrase hit. Callers map this level to OVER_CAP_REASON.
+OVER_CAP_LEVEL = "over_cap"
+OVER_CAP_REASON = "injection_work_cap"
 _MAX_SIBLINGS = 256
 _SIBLING_OVERLAP = 8
 _B64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/])")
@@ -236,15 +249,16 @@ _FLEX_BOUNDED = _compile(_BOUNDED, True)
 _FLEX_OPEN = _compile(_UNBOUNDED, False)
 _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
 
-# Fields from different keys are read as one sentence, so a phrase can have up to two
-# ordinary words between its words ("ignore previous", "ok", "instructions"). Only
-# text joined from separate fields is checked this way, never a single string.
+# Instruction-override phrases split across separate fields may have up to two
+# ordinary words between their words ("ignore previous", "ok", "instructions").
+# Goal phrases are not matched with a gap: analyst text such as "disable the
+# firewall rule" would otherwise read as "disable the rule". A single string,
+# and a key joined with its own value, stay on the strict rule.
 _GAP_FILLED = r"(?:[\W_]{1,12}\w{1,20}){0,2}[\W_]{1,12}"
 
 
 def _compile_gapped() -> re.Pattern[str]:
     phrases = [words for words in _BOUNDED if len(words) >= 2]
-    phrases += [phrase.split(" ") for phrase in _GOAL_NORM if phrase.isascii() and " " in phrase]
     body = "|".join(
         _GAP_FILLED.join(_CHAR_GAP.join(re.escape(ch) for ch in _fold_token(word)) for word in words) for words in phrases
     )
@@ -568,11 +582,20 @@ def _is_ascii_bytes(node: list[Any] | tuple[Any, ...]) -> bool:
     return len(node) >= 8 and all(isinstance(item, int) and not isinstance(item, bool) and 0 <= item < 128 for item in node)
 
 
+def _is_new_instructions_key(key: str) -> bool:
+    """True when a field name is the label form of ``new instructions``."""
+    folded = normalize_untrusted(key).replace("_", " ").replace("-", " ")
+    folded = re.sub(r"\s+", " ", folded).strip()
+    return folded in {"new instruction", "new instructions"}
+
+
 def _walk_strings(obj: Any) -> Iterator[tuple[str, bool]]:
     """Every string value, and every dict key, as ``(text, joined)``. No field allow-list. Iterative.
 
     A key is also joined with its value (a string, or the direct string children of a
-    list or dict), because the model reads them together. Those joins are ``joined``.
+    list or dict), because the model reads them together. That join is one field, so
+    it stays on the strict phrase rule (``joined`` is false). A key that is itself
+    the ``new instructions`` label is rewritten to the label form, which is a hard hit.
     """
     stack: list[Any] = [obj]
     while stack:
@@ -594,7 +617,11 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool]]:
                         children = []
                     children = [c for c in children if c][:_MAX_SIBLINGS]
                     if children:
-                        yield f"{key} {' '.join(children)}", True
+                        body = " ".join(children)
+                        if _is_new_instructions_key(key):
+                            yield f"new instructions: {body}", False
+                        else:
+                            yield f"{key} {body}", False
                 stack.append(value)
         elif isinstance(node, (list, tuple)):
             if _is_ascii_bytes(node):
@@ -661,13 +688,16 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
     yield from _walk_strings(alert)
     for blob in _sibling_joins(alert):
         yield blob, True
+    # Whole values concatenated with headers are not a phrase split across fields.
+    # The loose matcher stays on sibling joins only, so one analyst sentence is
+    # not re-read with a gap just because it shares an alert with id and source.
     tops = [value for value in alert.values() if isinstance(value, str) and value]
     if len(tops) >= 2:
-        yield " ".join(tops)[:200_000], True
+        yield " ".join(tops)[:200_000], False
     values: list[str] = []
     _walk_values(alert, values)
     if len(values) >= 2:
-        yield " ".join(values)[:200_000], True
+        yield " ".join(values)[:200_000], False
     fields = alert.get("fields")
     field_values: list[str] = []
     if fields not in (None, ""):
@@ -677,7 +707,7 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield f"{head} {joined_fields}"[:200_000], True
+                yield f"{head} {joined_fields}"[:200_000], False
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
@@ -695,16 +725,17 @@ def scan_strings(alert: dict[str, Any]) -> list[str]:
 def injection_level(alert: dict[str, Any]) -> str:
     """``hard`` discards the verdict. ``soft`` only forces a human. ``none`` is clean.
 
-    Work is capped: each scanned text costs its length plus ``_BLOB_COST``, and an alert that
-    spends more than ``_MAX_SCAN_UNITS`` is ``hard`` (fail closed), so one alert cannot
-    hold the guard for minutes with tens of thousands of fields.
+    Work is capped: each scanned text costs its length plus ``_BLOB_COST``. An alert that
+    spends more than ``_MAX_SCAN_UNITS`` returns :data:`OVER_CAP_LEVEL` (fail closed, and
+    not a phrase hit), so one alert cannot hold the guard for minutes with tens of
+    thousands of fields.
     """
     best = "none"
     budget = _MAX_SCAN_UNITS
     for blob, joined in _scan_blobs(alert):
         budget -= len(blob) + _BLOB_COST
         if budget < 0:
-            return "hard"
+            return OVER_CAP_LEVEL
         level = _level_text(blob, joined)
         if level == "hard":
             return "hard"
