@@ -8,6 +8,8 @@ bounded encodings before looking for override phrases. Total work per alert is
 capped. An alert over the cap fails closed with its own reason
 (``injection_work_cap``), which is not a prompt-injection hit. A field longer
 than the windowed decode fails closed the same way, after its tail is checked.
+A decode list cut short by the blob cap fails closed the same way, unless a hard
+hit was already found.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
@@ -495,7 +497,12 @@ def _unescape_x(text: str) -> str:
     return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), text)
 
 
-def _expansions(text: str) -> list[str]:
+def _expansions(text: str) -> tuple[list[str], bool]:
+    """Decoded forms, and whether the blob cap dropped candidates that were still waiting.
+
+    The bool is true only when a new decode did not fit. A text whose decodes
+    fit exactly is not truncated.
+    """
     seen = [text]
     known = {text}
     layer = [text]
@@ -505,15 +512,15 @@ def _expansions(text: str) -> list[str]:
             for dec in _decode_once(item):
                 if dec in known:
                     continue
+                if len(seen) >= _MAX_BLOBS:
+                    return seen, True
                 known.add(dec)
                 nxt.append(dec)
                 seen.append(dec)
-                if len(seen) >= _MAX_BLOBS:
-                    return seen
         layer = nxt
         if not layer:
             break
-    return seen
+    return seen, False
 
 
 def _squash_ws(text: str) -> str:
@@ -570,7 +577,8 @@ def _level_text(text: str, joined: bool = False) -> str:
 
     ``joined`` is true for text built from several fields, where words may sit between phrase words.
     A field longer than the windowed decode is not fully read: the tail is checked, then the
-    result is :data:`OVER_CAP_LEVEL` unless that tail is a hard hit.
+    result is :data:`OVER_CAP_LEVEL` unless that tail is a hard hit. The same fail-closed
+    result is used when the blob cap drops decode candidates, unless a hard hit was already found.
     """
     if len(text) > 64 * _MAX_CHARS:
         tail = _level_text(text[-_MAX_CHARS:], joined)
@@ -578,7 +586,7 @@ def _level_text(text: str, joined: bool = False) -> str:
             return "hard"
         return OVER_CAP_LEVEL
     best = "none"
-    variants = _expansions(text)
+    variants, truncated = _expansions(text)
     for index, variant in enumerate(variants):
         for norm in _norms(variant):
             if _hard(norm, joined):
@@ -588,6 +596,8 @@ def _level_text(text: str, joined: bool = False) -> str:
         # Depth is capped. A payload that is still wrapped needs a human.
         if index and _still_wrapped(variant):
             best = "soft"
+    if truncated:
+        return OVER_CAP_LEVEL
     return best
 
 
