@@ -10,7 +10,7 @@
 ## v3f scoring summary (1.2.0)
 
 `schemas/eval_summary.v1_2.schema.json` is additive over 1.0.0: optional top-level `task` (`v3f-scoring`) and `v3f`
-(verdict, checks, headline, held-out, regression, slices). Strip those two keys and the rest still validates against
+(verdict, checks, headline, held-out, regression, novel-tuple gate, slices). Strip those two keys and the rest still validates against
 `eval_summary.v1.schema.json`. See `docs/v3f_scoring.md`. Synthetic example: `examples/v3f_summary.example.json`.
 Real v3f predictions are not in this repo; the GPU eval re-run is pending.
 
