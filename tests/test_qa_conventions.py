@@ -33,12 +33,19 @@ def test_policy_file_is_proposed_and_well_formed():
     assert policy["not_a_gate_decision"] is True
     assert policy["format_auc"]["pass_at_or_below"] == 0.65
     assert policy["format_auc"]["fail_at_or_above"] == 0.75
+    assert "warn_below" not in policy["format_auc"]
+    assert policy["format_auc"]["min_rows_per_class"] == 10
+    assert policy["format_auc"]["hard_fail_n_per_class_at_or_above"] == 50
     assert policy["format_auc"]["content_review_at_or_above"] == 0.95
     assert policy["shortcut_macro_f1"]["lift_at_or_below"] == 0.02
     assert policy["shortcut_macro_f1"]["dummy_margin"] == 0.10
-    assert policy["shortcut_macro_f1"]["not_computed_below_n_val"] == 10
+    assert policy["shortcut_macro_f1"]["min_rows_per_class"] == 10
     assert policy["shortcut_macro_f1"]["hard_fail_from_n_val"] == 200
     assert policy["shortcut_macro_f1"]["zero_val_warn_from_n_train"] == 50
+    assert policy["interval"]["auc_method"] == "delong"
+    assert policy["interval"]["lift_resamples"] == 2000
+    assert policy["interval"]["lift_seed"] == 0
+    assert policy["approval_requires_code_change"] is True
     assert policy["scorer_source_slice"]["near_perfect_or_collapsed_numeric_cuts"] is None
     cited = policy["cited_format_auc"] + policy["cited_shortcut_val"]
     assert cited
@@ -58,10 +65,11 @@ def test_cited_format_auc_stays_inside_the_pass_band():
         assert item["in_repo"] is False
         assert qa.format_auc_result(policy, item["auc"], n_rendered=10, n_real=10) == "PASS"
     assert qa.format_auc_result(policy, 0.70, n_rendered=10, n_real=10) == "WARN"
-    assert qa.format_auc_result(policy, 0.80, n_rendered=50, n_real=10) == "FAIL"
-    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=0.70) == "WARN"
-    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=0.76) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=50, n_real=50) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=50, n_real=49) == "NOT EVALUABLE"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=49, n_real=50) == "NOT EVALUABLE"
     assert qa.format_auc_result(policy, 0.90, n_rendered=9, n_real=100) == "INFO"
+    assert qa.format_auc_result(policy, 0.90, n_rendered=15, n_real=6) == "INFO"
     draft = policy["cited_2026_12_03"]
     assert qa.format_auc_result(policy, draft["format_auc_rendered_sources"], n_rendered=10, n_real=10) == "PASS"
     assert qa.content_review(policy, draft["content_auc_about"]) is True
@@ -75,19 +83,32 @@ def test_cited_shortcut_scores_match_the_small_n_rule():
     lanl = by_source["lanl-cyber1"]
     attack = by_source["winsec-splunk-attack_data"]
     otrf = by_source["winsec-otrf-security-datasets"]
-    assert qa.shortcut_from_models(policy, n_val=lanl["n_val"], **_scores(lanl)) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=attack["n_val"], **_scores(attack)) == "WARN"
-    assert qa.shortcut_from_models(policy, n_val=attack["n_val"], ci_low=0.03, **_scores(attack)) == "FAIL"
-    assert qa.shortcut_from_models(policy, n_val=attack["n_val"], ci_low=0.02, **_scores(attack)) == "WARN"
+    lanl_got = qa.shortcut_from_models(policy, n_val=lanl["n_val"], class_counts=_classes(lanl["n_val"]), **_scores(lanl))
+    attack_got = qa.shortcut_from_models(policy, n_val=attack["n_val"], class_counts=_classes(attack["n_val"]), **_scores(attack))
+    assert lanl_got == "PASS"
+    assert attack_got == "WARN"
+    assert qa.shortcut_result(policy, n_val=56, entity_f1=0.097, majority=0.097, stratified=0.305) == "NOT EVALUABLE"
     assert qa.shortcut_result(policy, n_val=otrf["n_val"], n_train=0) == "INFO"
     assert qa.shortcut_result(policy, n_val=0, n_train=49) == "INFO"
     assert qa.shortcut_result(policy, n_val=0, n_train=policy["cited_2026_12_03"]["otrf_train_rows"]) == "WARN"
     old = policy["cited_2026_12_03"]["attack_data_val"]
-    assert qa.shortcut_from_models(policy, n_val=old["n_val"], **_scores(old)) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=95, majority=0.10, stratified=0.10, lr=0.90, gbdt=0.10) == "FAIL"
-    assert qa.shortcut_from_models(policy, n_val=200, majority=0.10, stratified=0.10, lr=0.13, gbdt=0.10) == "FAIL"
-    assert qa.shortcut_from_models(policy, n_val=200, majority=0.10, stratified=0.10, lr=0.12, gbdt=0.10) == "PASS"
-    assert qa.shortcut_result(policy, n_val=9, n_train=500, entity_f1=1.0, majority=0.0, stratified=0.0) == "INFO"
+    old_got = qa.shortcut_from_models(policy, n_val=old["n_val"], class_counts=_classes(old["n_val"]), **_scores(old))
+    assert old_got == "PASS"
+    cap = qa.shortcut_from_models(policy, n_val=95, class_counts=_classes(95), majority=0.10, stratified=0.10, lr=0.90, gbdt=0.10)
+    assert cap == "FAIL"
+    counts_200 = _classes(200)
+    over = qa.shortcut_from_models(policy, n_val=200, class_counts=counts_200, majority=0.10, stratified=0.10, lr=0.13, gbdt=0.10)
+    under = qa.shortcut_from_models(
+        policy, n_val=200, class_counts=counts_200, majority=0.10, stratified=0.10, lr=0.12, gbdt=0.10
+    )
+    assert over == "FAIL"
+    assert under == "PASS"
+    thin_total = qa.shortcut_result(
+        policy, n_val=9, n_train=500, entity_f1=1.0, majority=0.0, stratified=0.0, class_counts=_classes(9)
+    )
+    assert thin_total == "INFO"
+    thin = {"a": 5, "b": 25}
+    assert qa.shortcut_result(policy, n_val=30, entity_f1=0.2, majority=0.2, stratified=0.2, class_counts=thin) == "INFO"
 
 
 def test_source_slice_probe_is_separate_from_the_audit_rule():
@@ -98,11 +119,11 @@ def test_source_slice_probe_is_separate_from_the_audit_rule():
     assert qa.source_slice_probe(policy, n=39, lift=0.0, macro_f1=1.0) == "WARN"
     assert qa.source_slice_probe(policy, n=9, lift=0.5, macro_f1=1.0) == "INFO"
     assert qa.source_slice_probe(policy, n=200, lift=0.02, macro_f1=0.5) == "PASS"
-    # Three-decimal rounding, not a 1e-12 epsilon: 0.0204 rounds to 0.020.
-    assert qa.source_slice_probe(policy, n=200, lift=0.0204, macro_f1=0.5) == "PASS"
-    assert qa.source_slice_probe(policy, n=200, lift=0.0205, macro_f1=0.5) == "FAIL"
+    # Full precision with 1e-12. 0.0204 is above 0.02. Rendering still shows 3 dp.
+    assert qa.source_slice_probe(policy, n=200, lift=0.0204, macro_f1=0.5) == "FAIL"
+    assert qa.render_3dp(0.0204) == "0.020"
     assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=0.9994) == "PASS"
-    assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=0.9995) == "WARN"
+    assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=1.0) == "WARN"
 
 
 def test_synthetic_record_hash_blocks_a_copy_and_lets_a_fresh_row_through():
@@ -155,7 +176,8 @@ def test_nan_shortcut_or_probe_score_fails():
     assert qa.shortcut_result(policy, n_val=200, entity_f1=nan, majority=0.1, stratified=0.1) == "FAIL"
     assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=nan, stratified=0.1) == "FAIL"
     assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=0.1, stratified=nan) == "FAIL"
-    assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=0.1, stratified=0.1, ci_low=nan) == "FAIL"
+    nan_counts = qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=0.1, stratified=nan, class_counts=_classes(200))
+    assert nan_counts == "FAIL"
     assert qa.shortcut_result(policy, n_val=50, entity_f1=nan, majority=0.1, stratified=0.1) == "FAIL"
     assert qa.source_slice_probe(policy, n=200, lift=nan, macro_f1=0.5) == "FAIL"
     assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=nan) == "FAIL"
@@ -163,7 +185,7 @@ def test_nan_shortcut_or_probe_score_fails():
     assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=nan) == "FAIL"
     assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=nan, gbdt=0.1) == "FAIL"
     assert qa.format_auc_result(policy, nan, n_rendered=20, n_real=10) == "FAIL"
-    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=nan) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, scores=[float(nan), 0.1], y=[1, 0]) == "FAIL"
     assert qa.content_review(policy, nan) is True
 
 
@@ -174,12 +196,8 @@ def test_non_finite_and_out_of_range_scores_fail():
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=bad) == "FAIL"
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=bad, gbdt=0.1) == "FAIL"
         assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
-        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
-    for bad_lift in (float("inf"), float("-inf"), 1.5, 3.0, -1.5):
-        got = qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=bad_lift)
-        assert got == "FAIL"
-    # A negative lift bound is inside [-1, 1]. It must not fail the range check.
-    got = qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1, ci_low=-0.1)
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, scores=[bad, 0.2], y=[1, 0]) == "FAIL"
+    got = qa.shortcut_from_models(policy, n_val=500, class_counts=_classes(500), majority=0.1, stratified=0.1, lr=0.1, gbdt=0.1)
     assert got == "PASS"
     assert qa.content_review(policy, float("inf")) is True
     assert qa.content_review(policy, float("-inf")) is True
@@ -192,8 +210,10 @@ def test_non_finite_and_out_of_range_scores_fail():
 def test_lift_ci_may_be_negative_and_other_scores_stay_in_unit_interval():
     qa = _load()
     policy = qa.load_policy(ROOT)
-    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=-0.05) == "PASS"
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=-0.05) == "PASS"
+    counts = _classes(50)
+    point = qa.shortcut_from_models(policy, n_val=50, class_counts=counts, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2)
+    assert point == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, class_counts=counts, entity_f1=0.32, majority=0.3, stratified=0.3) == "PASS"
     assert qa.shortcut_result(policy, n_val=200, entity_f1=-0.1, majority=0.1, stratified=0.1) == "FAIL"
     assert qa.shortcut_result(policy, n_val=200, entity_f1=0.1, majority=1.5, stratified=0.1) == "FAIL"
     assert qa.source_slice_probe(policy, n=50, lift=0.0, macro_f1=1.5) == "FAIL"
@@ -203,8 +223,9 @@ def test_lift_ci_may_be_negative_and_other_scores_stay_in_unit_interval():
     assert qa.content_review(policy, -0.1) is True
     assert qa.content_review(policy, -0.2) is True
     # QA repro: lift 0 and a negative CI at n=50 must not fail the range check.
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.2, majority=0.2, stratified=0.2, ci_low=-0.05) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=50, majority=0.2, stratified=0.2, lr=0.2, gbdt=0.2, ci_low=-0.05) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, class_counts=_classes(50), entity_f1=0.2, majority=0.2, stratified=0.2) == "PASS"
+    quiet = qa.shortcut_from_models(policy, n_val=50, class_counts=_classes(50), majority=0.2, stratified=0.2, lr=0.2, gbdt=0.2)
+    assert quiet == "PASS"
     for bad_entity in (-0.2, -0.1):
         assert qa.shortcut_result(policy, n_val=300, entity_f1=bad_entity, majority=0.1, stratified=0.1) == "FAIL"
     assert qa.shortcut_result(policy, n_val=300, entity_f1=0.1, majority=1.5, stratified=0.1) == "FAIL"
@@ -214,8 +235,6 @@ def test_lift_ci_may_be_negative_and_other_scores_stay_in_unit_interval():
         assert qa.source_slice_probe(policy, n=300, lift=0.0, macro_f1=bad_f1) == "FAIL"
     for ok_lift in (-1.0, -0.3, 0.0, -0.186):
         assert qa.source_slice_probe(policy, n=300, lift=ok_lift, macro_f1=0.5) == "PASS"
-        got = qa.shortcut_from_models(policy, n_val=50, majority=0.2, stratified=0.2, lr=0.2, gbdt=0.2, ci_low=ok_lift)
-        assert got == "PASS"
     for bad_lift in (1.5, 3.0):
         assert qa.source_slice_probe(policy, n=300, lift=bad_lift, macro_f1=0.5) == "FAIL"
 
@@ -223,19 +242,15 @@ def test_lift_ci_may_be_negative_and_other_scores_stay_in_unit_interval():
 def test_zero_and_one_pass_the_range_check():
     qa = _load()
     policy = qa.load_policy(ROOT)
-    assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=0) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=50, majority=1, stratified=1, lr=1, gbdt=1) == "PASS"
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=0, majority=0, stratified=0) == "PASS"
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=1, majority=1, stratified=1) == "PASS"
+    counts = _classes(50)
+    assert qa.shortcut_from_models(policy, n_val=50, class_counts=counts, majority=0, stratified=0, lr=0, gbdt=0) == "PASS"
+    assert qa.shortcut_from_models(policy, n_val=50, class_counts=counts, majority=1, stratified=1, lr=1, gbdt=1) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, class_counts=counts, entity_f1=0, majority=0, stratified=0) == "PASS"
+    assert qa.shortcut_result(policy, n_val=50, class_counts=counts, entity_f1=1, majority=1, stratified=1) == "PASS"
     assert qa.format_auc_result(policy, 0, n_rendered=20, n_real=10) == "PASS"
-    # 1.0 is inside [0, 1]. The WARN is the small-source band, not the range check.
-    assert qa.format_auc_result(policy, 1, n_rendered=20, n_real=10) == "WARN"
-    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=0) == "PASS"
-    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=1) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=-1) == "PASS"
-    assert qa.shortcut_from_models(policy, n_val=50, majority=0.3, stratified=0.3, lr=0.32, gbdt=0.2, ci_low=1) == "PASS"
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=-1) == "PASS"
-    assert qa.shortcut_result(policy, n_val=50, entity_f1=0.32, majority=0.3, stratified=0.3, ci_low=1) == "PASS"
+    # 1.0 is inside [0, 1]. Both classes at 50 make it a size hard-fail, not a range fail.
+    assert qa.format_auc_result(policy, 1, n_rendered=50, n_real=50) == "FAIL"
+    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10) == "PASS"
 
 
 def test_bool_inputs_are_rejected():
@@ -245,7 +260,7 @@ def test_bool_inputs_are_rejected():
         assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=bad) == "FAIL"
         assert qa.shortcut_result(policy, n_val=50, entity_f1=bad, majority=0, stratified=0) == "FAIL"
         assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
-        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, scores=[bad, 0.2], y=[1, 0]) == "FAIL"
         assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=bad) == "FAIL"
         assert qa.content_review(policy, bad) is True
 
@@ -259,7 +274,7 @@ def test_numpy_bool_inputs_are_rejected():
         assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=bad) == "FAIL"
         assert qa.shortcut_result(policy, n_val=50, entity_f1=bad, majority=0, stratified=0) == "FAIL"
         assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
-        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, scores=[bad, 0.2], y=[1, 0]) == "FAIL"
         assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=bad) == "FAIL"
         assert qa.content_review(policy, bad) is True
 
@@ -273,7 +288,7 @@ def test_numpy_float32_non_finite_and_out_of_range_fail():
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=bad) == "FAIL"
         assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=bad, gbdt=0.1) == "FAIL"
         assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
-        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, ci_low=bad) == "FAIL"
+        assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, scores=[bad, 0.2], y=[1, 0]) == "FAIL"
     assert qa.content_review(policy, np.float32("inf")) is True
     assert qa.content_review(policy, np.float32("-inf")) is True
 
@@ -286,8 +301,102 @@ def test_numpy_float32_nan_fails_closed():
     nan = np.float32("nan")
     assert qa.shortcut_from_models(policy, n_val=500, majority=0.1, stratified=0.1, lr=0.1, gbdt=nan) == "FAIL"
     assert qa.format_auc_result(policy, nan, n_rendered=20, n_real=10) == "FAIL"
-    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, ci_low=nan) == "FAIL"
+    assert qa.format_auc_result(policy, 0.80, n_rendered=20, n_real=10, scores=[float(nan), 0.1], y=[1, 0]) == "FAIL"
     assert qa.content_review(policy, nan) is True
+
+
+def test_delong_and_bootstrap_replace_a_passed_in_interval():
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    perfect_y = [1] * 15 + [0] * 15
+    perfect_scores = [1.0] * 15 + [0.0] * 15
+    perfect = qa.delong_auc(perfect_y, perfect_scores)
+    assert perfect.status == "ok" and perfect.low == 1.0
+    assert qa.format_auc_result(policy, 0.5, n_rendered=15, n_real=15, y=perfect_y, scores=perfect_scores) == "FAIL"
+    overlap_y = [1] * 20 + [0] * 20
+    overlap_scores = [0.9] * 10 + [0.4] * 10 + [0.6] * 10 + [0.1] * 10
+    overlap = qa.delong_auc(overlap_y, overlap_scores)
+    assert overlap.status == "ok" and overlap.point is not None and overlap.low is not None
+    got = qa.format_auc_result(policy, overlap.point, n_rendered=20, n_real=20, y=overlap_y, scores=overlap_scores)
+    if overlap.low >= 0.75 - 1e-12:
+        assert got == "FAIL"
+    else:
+        assert got == "WARN"
+    assert qa.delong_auc([1], [0.5]).status == "NOT EVALUABLE"
+    y = ["b"] * 20 + ["m"] * 20
+    majority = ["b"] * 40
+    perfect_pred = list(y)
+    failed = qa.shortcut_from_models(
+        policy,
+        n_val=40,
+        class_counts={"b": 20, "m": 20},
+        majority=0.9,
+        stratified=0.9,
+        lr=1.0,
+        gbdt=0.9,
+        y_val=y,
+        pred_lr=perfect_pred,
+        pred_gbdt=majority,
+        pred_majority=majority,
+    )
+    assert failed == "FAIL"
+    same = qa.shortcut_result(
+        policy,
+        n_val=40,
+        entity_f1=0.4,
+        majority=0.4,
+        stratified=0.4,
+        y_val=y,
+        pred_entity=majority,
+        pred_majority=majority,
+    )
+    assert same == "PASS"
+    one_class = qa.paired_lift_interval(["b"] * 30, ["b"] * 30, ["b"] * 30, n_resamples=20, seed=0)
+    assert one_class.status == "NOT EVALUABLE"
+    assert one_class.n_skipped == 20
+    assert qa._too_many_skips(101, 2000, 0.05) is True
+    assert qa._too_many_skips(100, 2000, 0.05) is False
+    worse = ["m"] * 20 + ["b"] * 20
+    negative = qa.paired_lift_interval(y, worse, majority, n_resamples=200, seed=0)
+    assert negative.status == "ok" and negative.low is not None and negative.low < 0
+    assert qa._outside_lift_interval(negative.low) is False
+    held = qa.shortcut_result(
+        policy,
+        n_val=40,
+        entity_f1=0.2,
+        majority=0.4,
+        stratified=0.4,
+        y_val=y,
+        pred_entity=worse,
+        pred_majority=majority,
+    )
+    assert held == "PASS"
+
+
+def test_required_fixture_retired_or_deleted_fails_closed(tmp_path):
+    qa = _load()
+    text = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+
+    def install(body: str) -> list[str]:
+        repo = tmp_path / "repo"
+        (repo / "eval").mkdir(parents=True, exist_ok=True)
+        (repo / "eval" / "DO_NOT_TRAIN_REGISTRY.md").write_text(body, encoding="utf-8")
+        for rel in qa.REQUIRED_FIXTURES:
+            dest = repo / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes((ROOT / rel).read_bytes())
+        return qa.fixture_pin_problems(repo)
+
+    retired_lines = []
+    for line in text.splitlines():
+        if "pr39_guard_gaps.jsonl" in line:
+            line = line.replace("| active |", "| retired |")
+        retired_lines.append(line)
+    retired = install("\n".join(retired_lines) + "\n")
+    assert any(item == "tests/fixtures/pr39_guard_gaps.jsonl: active fixture-jsonl row missing" for item in retired)
+    deleted = "\n".join(line for line in text.splitlines() if "pr39_guard_gaps.jsonl" not in line) + "\n"
+    missing = install(deleted)
+    assert any(item == "tests/fixtures/pr39_guard_gaps.jsonl: active fixture-jsonl row missing" for item in missing)
 
 
 def test_pin_check_rejects_a_sha256_that_is_not_64_hex(tmp_path):
@@ -416,6 +525,15 @@ def test_conventions_doc_states_the_proposal_and_leaves_other_todos():
     register = doc.split("## 10. TODO register", 1)[1]
     assert register.count("Left open") == 2
     assert "source-conditional" in register
+    assert "netflow and endpoint only; auth aborts" in register
+    assert "Pins enforced; copy refusal not installed (wiring is a separate, approval-gated change)" in doc
+    assert "Recording approval needs a code change" in doc
+    assert "DeLong" in doc
+    assert "2000" in doc
+    script = (ROOT / "scripts" / "check_dataset_register.py").read_text(encoding="utf-8")
+    assert "fixture_pin_problems" in script
+    assert "hash_set_from_rows" not in script
+    assert "row_blocked" not in script
 
 
 def test_guard_and_scorer_do_not_import_the_proposal():
@@ -423,6 +541,12 @@ def test_guard_and_scorer_do_not_import_the_proposal():
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "qa_conventions" not in text
         assert "per_source_gates" not in text
+
+
+def _classes(n: int) -> dict[str, int]:
+    """Even split used only to meet the per-class floor in a unit test."""
+    half = n // 2
+    return {"a": half, "b": n - half}
 
 
 def _scores(item: dict) -> dict:
