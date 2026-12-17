@@ -200,10 +200,15 @@ block described in section 2.5.
 The `--probe` lift gate applies to `all` and to every `record_type=*` slice.
 Source slices are reported; they are not a `--probe` hard fail.
 
-Headline evaluation number: malicious recall on the designated held-out
-attack keys in the test login slice. A drop relative to a baseline
-predictions file is a fail even if overall macro-F1 rises. The default
-regression tolerance is **0** (any drop fails).
+Report headline: novel-tuple recall on LANL red-team test rows whose
+`(user, source, destination)` is absent from train and validation positives
+together (`seen` is train+val). The nearest-neighbour split uses train
+positives only and includes the simulated LANL source.
+The project owner, 13 Dec 2026 23:27 UK, set that headline and
+F = 0.20, G = 0.15. Malicious recall on all designated held-out attack keys in the test
+login slice stays in the report and is still the regression metric. A drop
+relative to a baseline predictions file is a fail even if overall macro-F1
+rises. The default regression tolerance is **0** (any drop fails).
 
 Held-out scoring uses QA's frozen definition: score only the renderable
 post-cut keys; fail if any renderable key has no prediction row, if a listed

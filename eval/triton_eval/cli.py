@@ -11,6 +11,7 @@ from pathlib import Path
 from .attack import AttackCatalog, fetch_catalog
 from .dataset import LabelPolicy, SplitConfig, build_eval_set, load_eval
 from .fixture import make_fixture
+from .novel_tuple import NOVEL_TUPLE_F, NOVEL_TUPLE_G
 from .overlap import check_overlap, check_window, load_train_manifest
 from .runner import run
 from .summary import atomic_write_json
@@ -39,6 +40,9 @@ def _v3f(a) -> int:
             regression_tol=a.regression_tol,
             name=a.name,
             attack_path=a.attack,
+            val_path=a.val,
+            novel_f=a.novel_f,
+            novel_g=a.novel_g,
         )
     except V3fInputError as e:
         print(f"v3f-score: INPUT ERROR: {e}", file=sys.stderr)
@@ -51,7 +55,11 @@ def _v3f(a) -> int:
         atomic_write_json(out / "eval_summary.json", summ)
         (out / "report.txt").write_text(text + "\n", encoding="utf-8")
     print(json.dumps(summ, indent=2, sort_keys=True) if a.json else text)
-    return 0 if res["verdict"] == "PASS" else 1
+    if res["verdict"] == "PASS":
+        return 0
+    if res["verdict"] == "NOT EVALUABLE":
+        return 3
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,6 +104,19 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--pred", required=True, help="predictions JSONL (id + label, or native test_eval rows)")
     v.add_argument("--keys", help="eval rows JSONL used to infer missing source/record_type/gold/redteam_key")
     v.add_argument("--train", help="train rows JSONL (dummy baselines fitted per record type)")
+    v.add_argument("--val", help="validation rows JSONL; with --train, defines novel vs repeated tuples")
+    v.add_argument(
+        "--novel-f",
+        type=float,
+        default=NOVEL_TUPLE_F,
+        help="Wilson lower-bound floor (default 0.20; project owner, 13 Dec 2026 23:27 UK)",
+    )
+    v.add_argument(
+        "--novel-g",
+        type=float,
+        default=NOVEL_TUPLE_G,
+        help="max recall(repeated)-recall(novel), and the same for near-nn vs far-nn (default 0.15; same decision)",
+    )
     v.add_argument("--baseline-pred", help="baseline predictions JSONL; LANL red-team recall regression = FAIL")
     v.add_argument(
         "--heldout-def",
