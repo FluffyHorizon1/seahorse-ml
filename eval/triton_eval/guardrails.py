@@ -1,7 +1,8 @@
 """'As-shipped' view: seahorse-ml's deterministic guardrails applied post hoc, identically to every system.
 
 Primary comparison = raw model output (guardrails OFF). Shipped view = same predictions after
-triton_triage.triage.apply_guardrails (decoy floor, prompt-injection floor). ATT&CK validity is always on raw IDs.
+triton_triage.triage.apply_guardrails (decoy floor, prompt-injection floor). An alert whose injection check was cut
+short gets no verdict, as in the shipped system, and is scored like a failure. ATT&CK validity is always on raw IDs.
 """
 
 from __future__ import annotations
@@ -42,5 +43,9 @@ def apply_shipped(
             continue
         o = copy.deepcopy(p.as_triage_output())
         applied = apply_guardrails(r["alert"], o, tuple(d.lower() for d in decoy_sources))
+        if "injection_scan_incomplete" in applied:
+            # The shipped system returns no verdict when the injection check was cut short.
+            out.append(ShippedPrediction(p.alert_id, None, p.label, applied))
+            continue
         out.append(ShippedPrediction(p.alert_id, o["verdict"], p.label, applied))
     return out
