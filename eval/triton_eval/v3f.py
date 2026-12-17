@@ -21,8 +21,9 @@ Prepared rows: `meta.source` = dataset source, `alert.source` = record type, `me
 Rules implemented (decisions: Triton QA 30 Nov, PM 2 Dec):
   * held-out: score LANL red-team recall over the 298 renderable post-cut keys. FAIL if any of the 298 has no
     prediction row, or if either unrenderable key appears (predictions or keys). Footnote is printed.
-  * headline = LANL red-team recall on test/auth; a regression against a baseline predictions file is a FAIL even when
-    overall macro-F1 rises.
+  * report headline = novel-tuple recall (unseen user, source, destination). The project owner set F = 0.20 and
+    G = 0.15 on 13 Dec 2026 23:27 UK. Overall LANL red-team recall on test/auth stays in the report and is still
+    the regression metric: a drop against a baseline predictions file is a FAIL even when overall macro-F1 rises.
   * dummies per record type: majority and stratified (expected value) fitted on the TRAIN slice of the same record type.
     Lift over the slice majority is reported; for shortcut probes (--probe) lift must be <= 0.02. The global dummy
     (fitted on all train rows) is reported for transparency.
@@ -42,6 +43,7 @@ import numpy as np
 
 from .attack import AttackCatalog, from_any, set_match_report, validity_report
 from .metrics import INVALID, prf_from_confusion
+from .novel_tuple import NOVEL_TUPLE_F, NOVEL_TUPLE_G, evaluate_novel_tuple_gate
 from .summary import harness_info
 from .util import canonical_json, sha256_text
 
@@ -966,6 +968,9 @@ def run_v3f(
     lanl_source: str = LANL_SOURCE,
     name: str | None = None,
     attack_path: str | Path | None = None,
+    val_path: str | Path | None = None,
+    novel_f: float = NOVEL_TUPLE_F,
+    novel_g: float = NOVEL_TUPLE_G,
 ) -> dict[str, Any]:
     classes = list(classes or CLASSES)
     if POSITIVE not in classes:
@@ -993,6 +998,19 @@ def run_v3f(
         )
         if {r["id"] for r in base["rows"]} != {r["id"] for r in cand["rows"]}:
             raise V3fInputError("baseline and candidate score different row sets; pass --keys to fix the eval universe")
+
+    key_rows = read_jsonl(keys_path) if keys_path else None
+    train_raw = read_jsonl(train_path) if train_path else None
+    val_raw = read_jsonl(val_path) if val_path else None
+    novel_gate = evaluate_novel_tuple_gate(
+        cand["rows"],
+        key_rows=key_rows,
+        train_rows=train_raw,
+        val_rows=val_raw,
+        f=novel_f,
+        g=novel_g,
+        lanl_source=lanl_source,
+    )
 
     # headline: LANL red-team recall on test/auth (key-based, 298 renderable) + slice cross-check
     ho = cand["heldout"]
@@ -1142,6 +1160,13 @@ def run_v3f(
         )
     elif catalog.version and catalog.version != "20.1":
         checks.append(_check("A0", "ATT&CK catalog version", "WARN", f"catalog version is {catalog.version}, expected 20.1"))
+    if novel_gate["affects_verdict"]:
+        nt_status = "FAIL"
+    elif novel_gate["status"] == "PASS":
+        nt_status = "PASS"
+    else:
+        nt_status = "INFO"
+    checks.append(_check("NT", "novel-tuple recall gate", nt_status, novel_gate["detail"]))
     verdict = "FAIL" if any(c["status"] == "FAIL" for c in checks) else "PASS"
 
     ho_pub = {k: v for k, v in ho.items() if k != "_outcomes"}
@@ -1152,6 +1177,7 @@ def run_v3f(
         "headline": headline,
         "heldout": ho_pub,
         "regression": reg,
+        "novel_tuple_gate": novel_gate,
         "slices": cand["slices"],
         "info": cand["info"],
         "classes": classes,
@@ -1164,6 +1190,7 @@ def run_v3f(
             "keys": Path(keys_path).name if keys_path else None,
             "train": Path(train_path).name if train_path else None,
             "baseline": Path(baseline_path).name if baseline_path else None,
+            "val": Path(val_path).name if val_path else None,
             "heldout_definition": Path(heldout_def or DEFAULT_DEF).name,
             "attack": Path(catalog.source).name if catalog and catalog.source else None,
         },
@@ -1172,6 +1199,8 @@ def run_v3f(
             "seed": seed,
             "split": split,
             "regression_tol": regression_tol,
+            "novel_f": novel_f,
+            "novel_g": novel_g,
             "probe_max_lift": PROBE_MAX_LIFT,
             "lanl_source": lanl_source,
             "key_scheme": KEY_SCHEME,
@@ -1189,12 +1218,56 @@ def run_v3f(
 # ---------------------------------------------------------------- text report
 
 
+def _fmt4(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:.4f}"
+
+
+def _novel_report_lines(gate: dict[str, Any]) -> list[str]:
+    """Novel-tuple recall is the report headline, ahead of overall red-team recall."""
+    recall = gate.get("novel_tuple_recall")
+    wilson = gate.get("novel_tuple_wilson95") or [None, None]
+    subset = (gate.get("subsets") or {}).get("novel_tuple") or {}
+    n = int(subset.get("n") or 0)
+    if recall is None or n == 0:
+        why = gate.get("why") or "not evaluable"
+        head = f"HEADLINE  novel-tuple recall: NOT EVALUABLE ({why})"
+    else:
+        head = (
+            f"HEADLINE  novel-tuple recall: {_fmt4(recall)} "
+            f"(Wilson 95% {_fmt4(wilson[0])}-{_fmt4(wilson[1])})  [{subset.get('caught')}/{n} caught]"
+        )
+    lines = [head, f"  novel-tuple gate: {gate.get('status')}"]
+    detail = gate.get("detail")
+    if detail and gate.get("status") != "NOT EVALUABLE":
+        lines.append(f"  {detail}")
+    subsets = gate.get("subsets") or {}
+    if not subsets:
+        return lines
+    lines.append(f"  {'subset':16s} {'n':>5s} {'caught':>6s} {'recall':>8s} {'wilson95':>19s} {'hits_for_F':>10s}")
+    hits = gate.get("hits_needed_for_lb_gt_F") or {}
+    for name in ("novel_tuple", "repeated_tuple", "novel_user", "novel_src_host", "far_nn", "near_nn", "all"):
+        block = subsets.get(name) or {}
+        bounds = block.get("wilson95") or [None, None]
+        needed = hits.get(name)
+        needed_txt = "n/a" if needed is None else str(needed)
+        note = "  reported, not a gate" if name in ("novel_user", "novel_src_host") else ""
+        lines.append(
+            f"  {name:16s} {int(block.get('n') or 0):5d} {int(block.get('caught') or 0):6d} "
+            f"{_fmt4(block.get('recall')):>8s} {_fmt4(bounds[0]) + '-' + _fmt4(bounds[1]):>19s} {needed_txt:>10s}{note}"
+        )
+    return lines
+
+
 def format_report(res: dict[str, Any]) -> str:
     h = res["headline"]
+    gate = res.get("novel_tuple_gate") or {"status": "NOT EVALUABLE", "why": "novel-tuple gate was not computed"}
     L = [f"v3f scoring: {res['name']}  ->  {res['verdict']}", ""]
+    L.extend(_novel_report_lines(gate))
     ci = f" (95% CI {h['ci'][0]:.3f}-{h['ci'][1]:.3f})" if h["ci"] else ""
     v = "n/a" if h["value"] is None else f"{h['value']:.4f}"
-    L.append(f"HEADLINE  LANL red-team recall, {h['split']}/auth: {v}{ci}  [{h['tp']}/{h['n_keys']} keys]")
+    L.append(f"overall LANL red-team recall, {h['split']}/auth: {v}{ci}  [{h['tp']}/{h['n_keys']} keys]")
     L.append(f"  footnote: {h['footnote']}")
     if res["regression"]:
         g = res["regression"]
@@ -1522,6 +1595,7 @@ def build_summary(res: dict[str, Any], *, created_at: str, run_id: str | None = 
         "headline": res["headline"],
         "heldout": res["heldout"],
         "regression": res["regression"],
+        "novel_tuple_gate": res.get("novel_tuple_gate"),
         "slices": res["slices"],
         "probe": res["probe"],
         "params": res["params"],
@@ -1534,6 +1608,8 @@ def build_summary(res: dict[str, Any], *, created_at: str, run_id: str | None = 
             "lift = model macro-F1 minus slice-majority dummy macro-F1",
             f"shortcut probes must have lift <= {PROBE_MAX_LIFT}",
             "macro-F1 averages classes with gold support in the slice",
+            "report headline is novel-tuple recall; F and G were decided by the project owner on 13 Dec 2026 23:27 UK",
+            "novel_user and novel_src_host are reported and are not gates",
             res["headline"]["footnote"],
         ],
     }

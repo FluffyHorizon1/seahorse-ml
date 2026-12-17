@@ -10,6 +10,9 @@ python -m triton_eval v3f-score \
   --keys test_rows.jsonl        # eval rows: infer source / record_type / gold / redteam_key missing from --pred \
   --train train_rows.jsonl      # fit the per-record-type dummies \
   [--baseline-pred base.jsonl]  # LANL red-team recall regression vs this file = FAIL \
+  [--val val_rows.jsonl]        # with --train, the train+val LANL positives that define novel tuples \
+  [--novel-f 0.20]              # Wilson lower-bound floor; decided 13 Dec 2026 23:27 UK \
+  [--novel-g 0.15]              # max recall gap, repeated minus novel; same decision \
   [--probe]                     # treat --pred as a shortcut probe: lift over slice majority must be <= 0.02 \
   --out results/v3f-<name>/     # eval_summary.json (schema 1.2.0) + report.txt
 ```
@@ -53,9 +56,15 @@ macro-F1 (classes with gold support), accuracy, a confusion matrix (last column 
 
 Each slice also reports, when the fields are present: mean Jaccard (and exact-set / micro F1) of `attack_techniques` vs gold, ATT&CK v20.1 validity of predicted IDs (active / revoked / deprecated / unknown / malformed), exact severity accuracy, a 10-bin verdict-confidence ECE, and latency p50/p95 (seconds). Rows with `injection=true` are scored as their own slice (`injection=true` / `injection=false`) as well as in the source and record-type slices.
 
-**Headline** (`lanl_redteam_recall_test_auth`): malicious recall on LANL test/auth over the **298 renderable** red-team keys,
-with a bootstrap CI and the footnote `excluded 2 unrenderable (source join gap)`. A cross-check against the LANL/auth slice
-recall is stored next to it.
+**Report headline** is novel-tuple recall: malicious recall on the LANL red-team rows whose raw
+`(user, src, dst)` tuple is absent from every train and validation LANL auth positive. The text report prints it
+ahead of overall LANL red-team recall. `novel_user` and `novel_src_host` are reported beside it and are not gates.
+The project owner decided this headline on 13 Dec 2026 23:27 UK so the headline is scored on unseen users and hosts.
+
+**Overall recall** (`lanl_redteam_recall_test_auth`): malicious recall on LANL test/auth over the **298 renderable**
+red-team keys, with a bootstrap CI and the footnote `excluded 2 unrenderable (source join gap)`. A cross-check against
+the LANL/auth slice recall is stored next to it. This remains the regression metric. The JSON field `headline` keeps
+this id.
 
 **Held-out rule** (decision of Triton QA on check #17): the definition is 300 post-cut
 red-team keys; 2 are marked unrenderable because they do not join to a source record.
@@ -73,6 +82,29 @@ does not match, or a changed definition fails closed. A missing list or definiti
 
 The scoring report gives counts only. It does not include key values or source lines.
 `eval_summary.json` must never be posted or committed. It is gitignored.
+
+**Novel-tuple gate** (project owner, 13 Dec 2026 23:27 UK; F = 0.20 and G = 0.15, in force). Subsets are taken from
+the test LANL red-team rows and compared with the train+val LANL auth positives in `--train` and `--val`:
+
+- `novel_tuple`: raw `(user, src, dst)` from `meta.auth_entities_raw` is not a train or val positive. The complement is `repeated_tuple`.
+- `novel_user` and `novel_src_host`: reported, never used alone.
+- `far_nn` / `near_nn`: 8-count `log1p` vector (`pair_seen_24h`, `user_dst_seen_24h`, `user_src_seen_24h`,
+  `user_distinct_dst_24h`, `user_distinct_src_24h`, `src_distinct_users_24h`, `dst_distinct_users_24h`,
+  `user_logons_24h`), standardised on train auth positives (LANL and the simulated LANL source). Far means the
+  nearest-train-positive distance is above the 5th percentile of train-positive nearest-neighbour distances.
+
+A row is caught when `pred.verdict == malicious`. Each rule passes only when the lower 95% Wilson bound of recall
+on the novel (or far) subset is **greater than** F and `recall(repeated or near) - recall(novel or far)` is **at most**
+G. The gate passes only when both rules pass. An empty subset is NOT EVALUABLE. Missing prepared rows, a missing
+`--train` or `--val`, or rows without `auth_entities_raw` (or without the eight counts, for the nearest-neighbour
+rule) are NOT EVALUABLE: the scorer does not crash, and NOT EVALUABLE is not a pass. A FAIL on either rule fails the
+run, and only when the scored rows include the LANL slice. A run with no LANL slice stays NOT EVALUABLE and does not
+fail the run by itself. H1–H6 and R1 are unchanged.
+
+`v3f.novel_tuple_gate` in `eval_summary.json` records every subset (`n`, `caught`, `recall`, `wilson95`), each rule's
+status (`PASS`, `FAIL`, or `NOT EVALUABLE`), and `hits_needed_for_lb_gt_F`. On the current v4 test set, `novel_tuple`
+n = 248 of 298 renderable red-team keys. That count is not a fixture in this repo. `--novel-f` and `--novel-g`
+override the decided defaults for one run.
 
 **Regression gate** (`--baseline-pred`): FAIL R1 when LANL red-team recall drops below the baseline's by more than
 `--regression-tol` (default 0: any drop), even if overall macro-F1 rises (`masked_by_overall_gain: true` is recorded).
