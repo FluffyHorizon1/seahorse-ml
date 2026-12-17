@@ -1193,7 +1193,7 @@ def _cipher_pass(text: str, add: Callable[[str], None], work: _Work) -> None:
         add(swapped)
         add(swapped[::-1])
     bases = []
-    if _texty(text, ascii_only=True):
+    if texty:
         bases.append((text, backwards, {13, 3}))
     if rot_texty:
         bases.append((swapped, swapped[::-1], {13, 3}))
@@ -1452,13 +1452,16 @@ def _segments(parts: list[str], work: _Work) -> Iterator[list[str]]:
 
 
 def _lead(values: Iterable[str]) -> list[str]:
-    """The first strings of ``values``, up to about _LEAD characters, the last one cut there."""
+    """The first strings of ``values``, each cut at _LEAD characters: at least
+    four, so a filler string or two after the first is read past, and more
+    until they hold _LEAD characters, sixteen at most. A string of one or two
+    words may be a filler string however long it is, so it counts as short."""
     found: list[str] = []
     size = 0
     for value in values:
-        found.append(_head(value, _LEAD - size))
-        size += len(value)
-        if size >= _LEAD:
+        found.append(_head(value, _LEAD))
+        size += len(found[-1]) if len(value.split(None, 2)) > 2 else min(len(value), _CALL_COST)
+        if len(found) >= 16 or (size >= _LEAD and len(found) >= 4):
             break
     return found
 
@@ -1566,9 +1569,9 @@ def _blobs(alert: dict[str, Any], work: _Work) -> Iterator[tuple[str, str]]:
     """What the guard reads, as ``(text, how)``.
 
     ``how`` is ``full`` for a string, or strings joined side by side; ``strong``
-    for every second string of a join, which reads across one filler string;
-    and ``loose`` for a join of three or more strings with each boundary marked,
-    which reads across one or two filler strings in between.
+    for every second string of a join, which reads across one filler string of
+    any length; and ``loose`` for a join of three or more strings with each
+    boundary marked, which reads across one or two short filler strings.
     """
     for item in _items(alert):
         if isinstance(item, str):
@@ -1577,10 +1580,18 @@ def _blobs(alert: dict[str, Any], work: _Work) -> Iterator[tuple[str, str]]:
         parts, fillers = item
         for segment in _segments(parts, work):
             yield " ".join(segment), "full"
-            if fillers and len(segment) >= 3:
-                yield " ".join(segment[0::2]), "strong"
-                if len(segment) >= 4:
-                    yield " ".join(segment[1::2]), "strong"
+        if not fillers or len(parts) < 3:
+            continue
+        # Every second string is taken before long strings are cut, so the
+        # strings on either side of a long one are still paired.
+        for every in (parts[0::2], parts[1::2]) if len(parts) >= 4 else (parts[0::2],):
+            for segment in _segments(every, work):
+                yield " ".join(segment), "strong"
+        # A long string of one or two words can still be a filler string: it
+        # keeps its place, shortened, instead of cutting the join.
+        short = [part[:_CALL_COST] if len(part) > 2 * _EDGE + _CALL_COST and len(part.split()) <= 2 else part for part in parts]
+        for segment in _segments(short, work):
+            if len(segment) >= 3:
                 yield _FIELD.join(part.replace(_FIELD, " ") for part in segment), "loose"
 
 
