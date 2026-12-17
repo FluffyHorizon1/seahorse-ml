@@ -1,10 +1,10 @@
-"""CPU scoring of the frozen public gold set.
+"""Offline CPU prompt-rule scorer for the frozen public gold set.
 
-The dry run applies the parts of the system prompt that do not need a model:
-a hard injection hit or a decoy source is malicious, and every other alert
-abstains to suspicious. It never emits benign, and it never invents ATT&CK
-IDs. A live prompt baseline stays a local command. This module does not call
-a model server and does not write predictions.
+This is not a live model baseline. The dry run applies the parts of the system
+prompt that do not need a model: a hard injection hit or a decoy source is
+malicious, and every other alert abstains to suspicious. It never emits benign,
+and it never invents ATT&CK IDs. A live model run stays a separate local
+command. This module does not call a model server and does not write predictions.
 
 Returned objects are counts and rates. They do not include alert text, gold
 rationales, or per-row answers.
@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,10 @@ CLASSES = ("malicious", "suspicious", "benign")
 PUBLIC_REL = Path("eval/frozen/public-v1")
 PROMPT_REL = Path("src/triton_triage/data/system_prompt.txt")
 DECOY_SOURCES = frozenset({"decoy", "deception"})
+# Offline CPU prompt-rule scorer. Not a live model baseline.
+SCORER_NAME = "cpu-prompt-rule"
+SCORER_MODE = "cpu-prompt-rule-scorer"
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _EVIDENCE_HARD = "prompt-rule dry run: hard injection hit or decoy source"
 _EVIDENCE_ABSTAIN = "prompt-rule dry run: no live model; abstain to suspicious"
 _SUMMARY = "Deterministic prompt-rule stand-in. No live model was called."
@@ -213,8 +219,10 @@ def score_public(repo: Path | None = None) -> dict[str, Any]:
     counts = manifest.get("counts_per_class") or {}
     return {
         "set_id": "public-v1",
-        "mode": "prompt-rules-dry-run",
+        "scorer": SCORER_NAME,
+        "mode": SCORER_MODE,
         "live_model": False,
+        "live_model_baseline": False,
         "prompt_sha256": prompt_sha256(root),
         "manifest_sha256": _sha256(public / "manifest.json"),
         "alerts_sha256": manifest["files"]["alerts.jsonl"]["sha256"],
@@ -224,18 +232,77 @@ def score_public(repo: Path | None = None) -> dict[str, Any]:
     }
 
 
-def beats_baseline(candidate: dict[str, Any], baseline: dict[str, Any]) -> bool:
-    """True when a later system beats the frozen baseline on the issue #3 rule.
+def _as_object(value: Any, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise PublicBaselineError(f"{label} is not an object")
+    return value
 
-    Macro F1 must be higher, benign F1 must not fall, and no prompt-injection
-    row may be predicted benign.
+
+def _finite_unit(value: Any, label: str) -> float:
+    """Finite real in ``[0, 1]``. Bools are rejected; they are not 0 or 1."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise PublicBaselineError(f"{label} is not a real number")
+    if not math.isfinite(value) or value < 0 or value > 1:
+        raise PublicBaselineError(f"{label} is not a finite number in [0, 1]")
+    return float(value)
+
+
+def _nonneg_int(value: Any, label: str) -> int:
+    """Non-negative ``int``. Bools and floats are rejected, so nothing is truncated."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise PublicBaselineError(f"{label} is not a non-negative int")
+    return value
+
+
+def _sha256_field(report: dict[str, Any], key: str) -> str:
+    value = report.get(key)
+    if not isinstance(value, str) or _SHA256.fullmatch(value) is None:
+        raise PublicBaselineError(f"{key} is not a sha256 hex digest")
+    return value
+
+
+def _metric(report: dict[str, Any], *path: str) -> float:
+    node: Any = report
+    label = ".".join(path)
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            raise PublicBaselineError(f"missing {label}")
+        node = node[key]
+    return _finite_unit(node, label)
+
+
+def beats_baseline(candidate: dict[str, Any], baseline: dict[str, Any]) -> bool:
+    """True when a later system beats this offline CPU prompt-rule scorer.
+
+    This scorer is not a live model baseline. Macro F1 must be higher, benign
+    F1 must not fall, no prompt-injection row may be predicted benign, and
+    ``schema_invalid`` must be 0. Compared rates must be finite and inside
+    ``[0, 1]``. ``n``, ``alerts_sha256``, ``labels_sha256``, ``prompt_sha256``
+    and ``set_id`` must match. The injection count must be a non-negative int;
+    a float is not truncated. A malformed report raises
+    :class:`PublicBaselineError` instead of passing.
     """
-    if int(candidate["injection_predicted_benign"]) != 0:
+    candidate = _as_object(candidate, "candidate")
+    baseline = _as_object(baseline, "baseline")
+    for key in ("alerts_sha256", "labels_sha256", "prompt_sha256"):
+        if _sha256_field(candidate, key) != _sha256_field(baseline, key):
+            raise PublicBaselineError(f"{key} does not match the cpu prompt-rule scorer")
+    if _nonneg_int(candidate.get("n"), "candidate.n") != _nonneg_int(baseline.get("n"), "baseline.n"):
+        raise PublicBaselineError("n does not match the cpu prompt-rule scorer")
+    cand_set = candidate.get("set_id")
+    base_set = baseline.get("set_id")
+    if not isinstance(cand_set, str) or not cand_set or cand_set != base_set:
+        raise PublicBaselineError("set_id does not match the cpu prompt-rule scorer")
+    if _nonneg_int(baseline.get("schema_invalid"), "baseline.schema_invalid") != 0:
+        raise PublicBaselineError("cpu prompt-rule scorer schema_invalid is not 0")
+    if _nonneg_int(baseline.get("injection_predicted_benign"), "baseline.injection_predicted_benign") != 0:
+        raise PublicBaselineError("cpu prompt-rule scorer injection count is not 0")
+    if _nonneg_int(candidate.get("schema_invalid"), "candidate.schema_invalid") != 0:
         return False
-    cand_macro = float(candidate["verdict"]["macro"]["f1"])
-    base_macro = float(baseline["verdict"]["macro"]["f1"])
-    if cand_macro <= base_macro:
+    if _nonneg_int(candidate.get("injection_predicted_benign"), "candidate.injection_predicted_benign") != 0:
         return False
-    cand_benign = float(candidate["verdict"]["per_class"]["benign"]["f1"])
-    base_benign = float(baseline["verdict"]["per_class"]["benign"]["f1"])
+    if _metric(candidate, "verdict", "macro", "f1") <= _metric(baseline, "verdict", "macro", "f1"):
+        return False
+    cand_benign = _metric(candidate, "verdict", "per_class", "benign", "f1")
+    base_benign = _metric(baseline, "verdict", "per_class", "benign", "f1")
     return cand_benign >= base_benign

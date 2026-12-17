@@ -130,11 +130,12 @@ events; many held-out events share a user with train. The no-leakage claim cover
 the held host and near-duplicates, not entities.
 
 The harness itself is documented in `eval/README.md`. Public CI scores `public-v1` with
-`python -m triton_eval score-public`. That command is a CPU dry run of the frozen prompt
-rules (hard injection or a decoy source is malicious; every other alert abstains to
-suspicious). It does not call a live model. A live prompt baseline is a local command
-with `TRITON_EVAL_ALLOW_LIVE=1` and is not required in GitHub Actions. Only aggregate
-rates are printed. Do not commit prediction files or per-row answers.
+`python -m triton_eval score-public`. That command is an offline CPU prompt-rule scorer
+(hard injection or a decoy source is malicious; every other alert abstains to
+suspicious). It is not a live model baseline and it does not call one. A live model run
+is a separate local command with `TRITON_EVAL_ALLOW_LIVE=1` and is not required in
+GitHub Actions. Only aggregate rates are printed. Do not commit prediction files or
+per-row answers.
 
 ## Licence and attribution
 

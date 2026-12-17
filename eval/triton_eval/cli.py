@@ -118,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--json", action="store_true", help="print the summary JSON instead of the text report")
     pub = sub.add_parser(
         "score-public",
-        help="CPU dry run of the frozen prompt rules on eval/frozen/public-v1 (no live model)",
+        help="Offline CPU prompt-rule scorer for eval/frozen/public-v1 (not a live model baseline)",
     )
     pub.add_argument("--repo", help="repository root (default: this checkout)")
     x = sub.add_parser("make-fixture", help="write tiny synthetic LANL-schema files")
