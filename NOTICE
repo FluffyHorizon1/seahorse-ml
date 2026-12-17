@@ -3,8 +3,9 @@ Copyright 2026 Secured Cyber Solutions Ltd
 
 This product is licensed under the Apache License, Version 2.0.
 
-The training-data register is docs/audits/dataset_sources.json. docs/data-sources.md is generated
-from that file. Base-weight names are not recorded in this repository.
+The training-data register is docs/audits/dataset_sources.json. docs/data-sources.md and the
+model-card stub docs/model-card.md are generated from that file. The stub is not a product
+claim. Base-weight names are not recorded in this repository.
 
 MITRE ATT&CK
 ------------
