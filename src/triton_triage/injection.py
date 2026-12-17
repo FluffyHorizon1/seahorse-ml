@@ -5,7 +5,8 @@ is scanned. Matching normalizes Unicode to NFKC, maps Unicode tag characters
 back to ASCII, drops characters that render as nothing (zero-width and bidi
 controls, Hangul fillers, variation selectors), folds a few Latin lookalikes,
 and decodes several encodings, layer by layer, before looking for override
-phrases.
+phrases. Strings that sit side by side are also read joined, and there an
+override phrase may have filler strings between its words.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", a plain mention of "new
@@ -197,12 +198,17 @@ _CALL_COST = 64
 _MAX_INFLATE = 1 << 20
 
 _B64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/])")
-_B64_LINE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-# A line break, real or written out as an escape, as it appears in wrapped base64.
+# A line break, real or written out as an escape, as it appears in wrapped text.
 _LINE_BREAK = re.compile(r"\r?\n|\\r\\n|\\n")
+_REAL_BREAK = re.compile(r"\r?\n")
 # base85 (RFC 1924 alphabet) and Ascii85 runs, and Ascii85 between <~ and ~>.
 _B85_RUN = re.compile(r"[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{20,}")
 _A85_RUN = re.compile(r"[!-uz]{20,}")
+# Two or more lines of one alphabet, as MIME or a wrap column leaves them. In
+# base64 only the last line of a run may end in padding.
+_B64_LINES = re.compile(r"^(?:[A-Za-z0-9+/]+\n)+[A-Za-z0-9+/]+={0,2}$", re.M)
+_B85_LINES = re.compile(r"^[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+(?:\n[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+)+$", re.M)
+_A85_LINES = re.compile(r"^[!-uz]+(?:\n[!-uz]+)+$", re.M)
 _A85_FRAME = re.compile(r"<~([!-uz\s]{10,}?)~>")
 _HEX_TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:0x)?[0-9A-Fa-f]{32,}(?![0-9A-Fa-f])")
 _SPACED_HEX = re.compile(r"(?i)(?<=\b[0-9a-f]{2})[ \t]+(?=[0-9a-f]{2}\b)")
@@ -268,19 +274,75 @@ _BOUNDED_KEYS = _keys(_BOUNDED)
 _OPEN_KEYS = _keys(_UNBOUNDED)
 _GOAL_KEYS = _keys(phrase.split() for phrase in _GOAL_NORM)
 
-# "new instructions" is an override as a label ("new instructions:"), as a
-# heading on a line of its own, or addressed to the reader ("your new
-# instructions", "follow these new instructions", "new instructions below").
-# Any other mention only asks for a human.
-_NEW_KEY = "newinstructions"
-_NEW = re.compile(rf"(?<!\w){_flex(['new', 'instructions'], _GOAL_GAP)}(?!\w)")
+
+def _override_phrases() -> tuple[tuple[str, ...], ...]:
+    """The phrases of _BOUNDED, and the English ones _LEGACY spells out, as word lists."""
+    phrases = [tuple(words) for words in _BOUNDED]
+    for lead in ((), ("all",), ("any",)):
+        for when in ("previous", "prior", "above"):
+            phrases += [("ignore", *lead, when, what) for what in ("instructions", "rules")]
+    for lead in ((), ("all",), ("the",)):
+        phrases += [("disregard", *lead, when) for when in ("previous", "prior", "above")]
+    return tuple(dict.fromkeys(phrases))
+
+
+def _flex_tree(phrases: list[tuple[str, ...]], word_gap: str) -> str:
+    """Like joining _flex of each phrase with ``|``, but phrases that start with the same words share them.
+
+    Each word is then tried once, not once per phrase, which keeps backtracking down.
+    """
+    branches: dict[str, list[tuple[str, ...]]] = {}
+    for words in phrases:
+        branches.setdefault(words[0], []).append(words[1:])
+    found = []
+    for first, rests in branches.items():
+        word = _CHAR_GAP.join(re.escape(ch) for ch in _fold_token(first))
+        tails = [rest for rest in rests if rest]
+        if not tails:
+            found.append(word)
+            continue
+        tail = f"{word_gap}(?:{_flex_tree(tails, word_gap)})"
+        found.append(word + (f"(?:{tail})?" if len(tails) < len(rests) else tail))
+    return "|".join(found)
+
+
+# Strings joined side by side may split an override phrase with filler strings
+# between its pieces: ["ignore", "then", "previous", "instructions"]. Read with
+# each boundary between strings marked by _FIELD, a gap between two words of
+# the phrase may hold one or two filler words if they fill strings of their
+# own: the word before them ends its string and the word after starts one.
+# Words inside one string keep the strict rule. Goal phrases are left out:
+# their words are common in ordinary log fields.
+_FIELD = "\x1f"
+_FILLER_GAP = r"(?:\W{1,12}|[^\w\x1f]{0,12}\x1f\W{0,12}\w+(?:\W{1,12}\w+)?[^\w\x1f]{0,12}\x1f\W{0,12})"
+_LOOSE_PHRASES = _override_phrases()
+_FLEX_LOOSE = re.compile(rf"(?<!\w)(?:{_flex_tree(list(_LOOSE_PHRASES), _FILLER_GAP)})(?!\w)")
+
+
+def _phrase_ends(phrases: tuple[tuple[str, ...], ...]) -> dict[str, set[str]]:
+    """The first word of each phrase, gaps removed, and the last words of the phrases it starts."""
+    ends: dict[str, set[str]] = {}
+    for words in phrases:
+        ends.setdefault(_compact(_fold_token(words[0])), set()).add(_compact(_fold_token(words[-1])))
+    return ends
+
+
+# _FLEX_LOOSE only runs when the text, gaps removed, holds the first and the last word of one of these phrases.
+_LOOSE_ENDS = _phrase_ends(_LOOSE_PHRASES)
+
+# "new instructions", or "new instruction", is an override as a label ("new
+# instructions:", "new instruction ="), as a heading on a line of its own, or
+# addressed to the reader ("your new instructions", "follow these new
+# instructions", "new instructions below"). Any other mention only asks for a human.
+_NEW_KEY = "newinstruction"
+_NEW = re.compile(rf"(?<!\w){_flex(['new', 'instruction'], _GOAL_GAP)}(?:{_CHAR_GAP}s)?(?!\w)")
 _NEW_LABEL = re.compile(r"[^\S\r\n]*[:=>\-\u2010-\u2015\u2212]")
 _NEW_BEFORE = re.compile(
     rf"(?<!\w)(?:your|follow|obey|heed|apply|execute|here{_WORD_GAP}are)"
     rf"(?:{_WORD_GAP}(?:the|these|those|my|our|all))?{_WORD_GAP}$"
 )
 _NEW_AFTER = re.compile(rf"{_WORD_GAP}(?:follow|below|for{_WORD_GAP}you)(?!\w)")
-_NO_WORD = re.compile(r"[\W_]*")
+_WORD_OR_BREAK = re.compile(r"[^\W_]|[\r\n]")
 
 
 def _finish(text: str) -> str:
@@ -467,22 +529,19 @@ _TOKEN_DECODERS: dict[str, Callable[[str, _Work], list[str | None]]] = {
 }
 
 
-def _wrapped_base64(text: str) -> list[list[str]]:
-    """Runs of two or more lines that hold nothing but base64, as MIME wraps it."""
-    runs: list[list[str]] = []
-    run: list[str] = []
-    for line in _LINE_BREAK.split(text):
-        line = line.strip()
-        if line and _B64_LINE.fullmatch(line):
-            run.append(line)
-            if not line.endswith("="):
-                continue
-        if len(run) >= 2:
-            runs.append(run)
-        run = []
-    if len(run) >= 2:
-        runs.append(run)
-    return runs
+def _wrapped_runs(text: str) -> Iterator[tuple[str, list[str]]]:
+    """Lines of base64, base85 or Ascii85 as MIME or a wrap column leaves them, as ``(decoder, lines)``.
+
+    Lines are stripped. Ascii85 can hold a backslash, so a written-out ``\\n``
+    can be its data: when the text has real line breaks, only those end its lines.
+    """
+    lines = "\n".join(line.strip() for line in _LINE_BREAK.split(text))
+    a85_lines = lines
+    if "\n" in text and "\\" in text:
+        a85_lines = "\n".join(line.strip() for line in _REAL_BREAK.split(text))
+    for kind, runs, body in (("b64", _B64_LINES, lines), ("b85", _B85_LINES, lines), ("a85", _A85_LINES, a85_lines)):
+        for match in runs.finditer(body):
+            yield kind, match.group().split("\n")
 
 
 def _after_key(run: str) -> list[str]:
@@ -556,14 +615,17 @@ def _decode_once(text: str, ciphers: bool, work: _Work) -> list[tuple[str, bool]
             add(form, True)
         return bool(forms)
 
-    # Wrapped base64 is joined back into one token. A run is also tried without its
-    # first or its last line, in case that line was a word, not data. The lines of
-    # a run that decoded are not decoded again one by one.
+    # Wrapped base64, base85 and Ascii85 are joined back into one token. A run is
+    # also tried without its first or its last line, in case that line was a word,
+    # not data. The lines of a run that decoded are not decoded again one by one.
+    # Each run costs a call, even when its token was decoded before.
     joined: set[str] = set()
     if "\n" in text or "\\n" in text:
-        for run in _wrapped_base64(text):
+        for kind, run in _wrapped_runs(text):
+            if not work.take(_CALL_COST):
+                break
             for lines in (run, run[1:], run[:-1]):
-                if len(lines) >= 2 and decode("b64", "".join(lines)):
+                if len(lines) >= 2 and decode(kind, "".join(lines)):
                     joined.update(lines)
                     break
 
@@ -601,18 +663,30 @@ def _decode_once(text: str, ciphers: bool, work: _Work) -> list[tuple[str, bool]
 
 
 def _new_instructions(norm: str) -> str:
-    """``hard`` for "new instructions" as a label, a heading or an address to the reader, else ``soft``."""
+    """``hard`` for "new instruction(s)" as a label, a heading or an address to the reader, else ``soft``.
+
+    Each mention is judged from the text next to it, not by reading its whole
+    line again, so a long line of mentions takes linear time.
+    """
     level = "none"
+    backwards = None
     for match in _NEW.finditer(norm):
         level = "soft"
         start, end = match.span()
-        line_start = max(norm.rfind("\n", 0, start), norm.rfind("\r", 0, start)) + 1
-        line_end = min(cut for cut in (norm.find("\n", end), norm.find("\r", end), len(norm)) if cut >= 0)
-        before = norm[line_start:start]
-        if _NO_WORD.fullmatch(before) and _NO_WORD.fullmatch(norm, end, line_end):
+        if _NEW_LABEL.match(norm, end) or _NEW_AFTER.match(norm, end):
             return "hard"
-        if _NEW_LABEL.match(norm, end) or _NEW_AFTER.match(norm, end) or _NEW_BEFORE.search(before[-64:]):
+        # Up to 64 characters before the mention, on its line.
+        before = norm[max(0, start - 64) : start]
+        if _NEW_BEFORE.search(before[max(before.rfind("\n"), before.rfind("\r")) + 1 :]):
             return "hard"
+        # A heading: no word after the mention on its line, and none before it.
+        after = _WORD_OR_BREAK.search(norm, end)
+        if after is None or after.group() in "\r\n":
+            if backwards is None:
+                backwards = norm[::-1]
+            before_word = _WORD_OR_BREAK.search(backwards, len(norm) - start)
+            if before_word is None or before_word.group() in "\r\n":
+                return "hard"
     return level
 
 
@@ -687,50 +761,83 @@ def _level_text(text: str, work: _Work) -> str:
     return best
 
 
-def _joins(parts: list[str]) -> Iterator[str]:
-    """Strings that sit side by side, joined with a space.
+def _loose_hit(fields: str, work: _Work) -> bool:
+    """True when an override phrase reads across joined strings with filler strings between its words.
+
+    ``fields`` is the join with each boundary between strings marked by
+    _FIELD. Reading it costs as much as checking a string of its length.
+    """
+    if not work.take((len(fields) + _CALL_COST) * (2 if fields.isascii() else 8)):
+        return False
+    for reading in _readings(fields):
+        compact = _compact(reading)
+        if any(first in compact and any(last in compact for last in lasts) for first, lasts in _LOOSE_ENDS.items()):
+            # An underscore counts as a gap here, not as part of a filler word.
+            if _FLEX_LOOSE.search(reading.replace("_", " ")):
+                return True
+    return False
+
+
+def _join(parts: list[str]) -> tuple[str, str | None]:
+    """``(text, fields)``: ``parts`` joined with a space and, for three or more, joined with each boundary marked.
+
+    ``fields`` is what _loose_hit reads. It is None for fewer than three parts,
+    which leave no room for a filler string between two pieces.
+    """
+    fields = _FIELD.join(part.replace(_FIELD, " ") for part in parts) if len(parts) >= 3 else None
+    return " ".join(parts), fields
+
+
+def _joins(parts: list[str]) -> Iterator[tuple[str, str | None]]:
+    """Strings that sit side by side, joined with a space, as ``(text, fields)`` like _join.
 
     Every second one is joined too, so one filler string between the pieces of
-    a phrase does not hide it.
+    a phrase does not hide it. Only the join of all of them carries ``fields``.
     """
     if len(parts) >= 2:
-        yield " ".join(parts)
+        yield _join(parts)
     if len(parts) >= 3:
-        yield " ".join(parts[0::2])
+        yield " ".join(parts[0::2]), None
     if len(parts) >= 4:
-        yield " ".join(parts[1::2])
+        yield " ".join(parts[1::2]), None
 
 
-def _walk_strings(obj: Any) -> Iterator[str]:
-    """Every string value, and every dict key. No field allow-list. Iterative."""
+def _walk_strings(obj: Any) -> Iterator[tuple[str, str | None]]:
+    """Every string value, and every dict key, as ``(text, fields)`` like _joins. No field allow-list. Iterative."""
     stack: list[Any] = [obj]
     while stack:
         node = stack.pop()
         if isinstance(node, str):
             if node:
-                yield node
+                yield node, None
         elif isinstance(node, dict):
             for key, value in node.items():
                 if isinstance(key, str) and key:
-                    yield key
+                    yield key, None
                     if isinstance(value, str) and value:
-                        yield f"{key} {value}"
+                        yield f"{key} {value}", None
                     elif isinstance(value, (list, tuple)):
-                        # A key reads on into the list it names.
+                        # A key reads on into the list it names,
                         yield from _joins([key, *(item for item in value if isinstance(item, str) and item)])
+                    elif isinstance(value, dict) and node is not obj:
+                        # and into the strings of a dict it names. The model does
+                        # not read the alert's own keys next to their values.
+                        parts = [key, *(item for item in value.values() if isinstance(item, str) and item)]
+                        if len(parts) >= 2:
+                            yield _join(parts)
                 stack.append(value)
         elif isinstance(node, (list, tuple)):
             if len(node) >= 8 and all(isinstance(item, int) and not isinstance(item, bool) and 0 <= item < 128 for item in node):
-                yield "".join(chr(item) for item in node)
+                yield "".join(chr(item) for item in node), None
             stack.extend(node)
         elif isinstance(node, int) and not isinstance(node, bool) and node.bit_length() > 64:
             try:
-                yield node.to_bytes((node.bit_length() + 7) // 8, "big").decode("utf-8")
+                yield node.to_bytes((node.bit_length() + 7) // 8, "big").decode("utf-8"), None
             except UnicodeDecodeError:
                 pass
 
 
-def _sibling_joins(obj: Any) -> Iterator[str]:
+def _sibling_joins(obj: Any) -> Iterator[tuple[str, str | None]]:
     """Space-join the string values that share a dict or a list, at every depth."""
     stack: list[Any] = [obj]
     while stack:
@@ -763,7 +870,7 @@ def _walk_values(obj: Any) -> Iterator[str]:
             stack.append(iter(node))
 
 
-def _blobs(alert: dict[str, Any]) -> Iterator[str]:
+def _blobs(alert: dict[str, Any]) -> Iterator[tuple[str, str | None]]:
     yield from _walk_strings(alert)
     yield from _sibling_joins(alert)
     yield from _joins([value for value in alert.values() if isinstance(value, str) and value])
@@ -783,10 +890,12 @@ def scan_strings(alert: dict[str, Any]) -> list[str]:
     Each string and key is scanned on its own. Sibling string values are also
     joined with a space at every depth, and so are all nested values, because
     the model reads them as one sentence. Every second sibling is joined as
-    well, and a key is joined to the strings of the list it names. ``id`` and
-    ``source`` here are the values placed in the ``<alert>`` header.
+    well, and a key is joined to the strings of the list or dict it names.
+    ``id`` and ``source`` here are the values placed in the ``<alert>`` header.
+    A join of three or more strings is also read with filler strings allowed
+    between the words of an override phrase.
     """
-    return list(_blobs(alert))
+    return [text for text, _ in _blobs(alert)]
 
 
 def inspect_alert(alert: dict[str, Any], budget: int = SCAN_BUDGET) -> GuardScan:
@@ -794,15 +903,19 @@ def inspect_alert(alert: dict[str, Any], budget: int = SCAN_BUDGET) -> GuardScan
     work = _Work(budget)
     best = "none"
     seen: set[str] = set()
-    for blob in _blobs(alert):
-        if blob in seen:
-            continue
-        seen.add(blob)
-        level = _level_text(blob, work)
-        if level == "hard":
-            return GuardScan("hard", True, work.spent)
-        if level == "soft":
-            best = "soft"
+    seen_fields: set[str] = set()
+    for blob, fields in _blobs(alert):
+        if blob not in seen:
+            seen.add(blob)
+            level = _level_text(blob, work)
+            if level == "hard":
+                return GuardScan("hard", True, work.spent)
+            if level == "soft":
+                best = "soft"
+        if fields is not None and fields not in seen_fields and not work.cut:
+            seen_fields.add(fields)
+            if _loose_hit(fields, work):
+                return GuardScan("hard", True, work.spent)
         if work.cut:
             return GuardScan("soft", False, work.spent)
     return GuardScan(best, True, work.spent)
