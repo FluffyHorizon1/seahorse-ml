@@ -3,21 +3,31 @@
   "status": "PROPOSED",
   "approval": "PROPOSED, for Finnian's approval",
   "not_a_gate_decision": true,
+  "approval_requires_code_change": true,
+  "approval_recording": "Recording approval needs a code change. policy_problems rejects any status other than PROPOSED.",
   "source_means": "dataset origin, not record type",
   "format_auc": {
     "pass_at_or_below": 0.65,
-    "warn_below": 0.75,
     "fail_at_or_above": 0.75,
-    "min_rows_each_side": 10,
-    "hard_fail_n_rendered_at_or_above": 50,
+    "min_rows_per_class": 10,
+    "hard_fail_n_per_class_at_or_above": 50,
     "content_review_at_or_above": 0.95
   },
   "shortcut_macro_f1": {
     "lift_at_or_below": 0.02,
     "dummy_margin": 0.10,
-    "not_computed_below_n_val": 10,
+    "min_rows_per_class": 10,
     "hard_fail_from_n_val": 200,
     "zero_val_warn_from_n_train": 50
+  },
+  "interval": {
+    "auc_method": "delong",
+    "lift_method": "stratified-bootstrap",
+    "lift_resamples": 2000,
+    "lift_seed": 0,
+    "lift_max_skip_fraction": 0.05,
+    "compare_tolerance": 1e-12,
+    "render_decimal_places": 3
   },
   "scorer_source_slice": {
     "lift_at_or_below": 0.02,

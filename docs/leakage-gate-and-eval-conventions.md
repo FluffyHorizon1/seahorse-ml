@@ -176,7 +176,8 @@ source**, alongside the pooled figure. The PASS / WARN / FAIL bands in
 section 3 apply to the **pooled** format-only AUC. They are the in-force
 rule. The per-source rules in this section are **PROPOSED, for Finnian's
 approval**. They are not a gate-decision file. The leakage audit and the
-scorer do not apply them until that approval is recorded. The numbers live
+scorer do not apply them until that approval is recorded. Recording approval needs a code change: `policy_problems` rejects any status other than
+`PROPOSED`. Editing this prose does not record it. The numbers live
 in `docs/audits/per_source_gates.json`.
 
 #### Per-source format-only AUC (TODO 1)
@@ -190,24 +191,32 @@ format-only AUC:
 | `> 0.65` and `< 0.75` | WARN |
 | `>= 0.75` | FAIL |
 
-**Minimum-n.** The check is computed for a source only when that source has
-at least **10** rendered train+val rows and the real held-out-corpus login
-side has at least **10** rows, the same floor as the pooled check. If either
-side is below 10, the source is reported as not computed (INFO). A missing
-per-source figure does not fail the build when login training is absent by
-design. The pooled check still fail-closes when it cannot be computed and
-login training was not absent by design.
+**Minimum size, per class.** Rendered and real are the two classes. The
+check counts each class. It does not add them into one total. It is computed
+only when each class has at least **10** rows. If either class is below 10,
+the source is INFO. A missing per-source figure does not fail the build when
+login training is absent by design. The pooled check still fail-closes when
+it cannot be computed and login training was not absent by design.
 
-**Bootstrap CI.** The audit report should include a 95% bootstrap confidence
-interval on each computed per-source format-only AUC, and on the pooled AUC,
-plus `n_rendered` per source. Severity under this proposal:
+**DeLong interval.** The 95% interval on a format-only AUC is DeLong's
+variance, which is deterministic (no seed and no resample). The normal
+quantile is 1.959963984540054. A class with fewer than 2 rows is not
+evaluable; the floor of 10 already sits above that. Bounds are clipped to
+[0, 1] after the approximation. Comparisons use full precision with a
+tolerance of 1e-12. Figures in this document are rendered at 3 decimal
+places and are not re-rounded before the comparison.
 
-- **FAIL** if the point estimate is `>= 0.75` and either `n_rendered >= 50`
-  or the CI lower bound is also `>= 0.75`.
+- **FAIL** if the point estimate is `>= 0.75` and **both** classes have at
+  least **50** rows. The rendered class and the real class use that same
+  cutoff. This replaces a rule that hard-failed on the rendered count alone.
+- **FAIL** if the point estimate is `>= 0.75`, either class has fewer than
+  50 rows, and the DeLong lower bound is also `>= 0.75`.
 - **WARN** if the point estimate is in `(0.65, 0.75)`, or if the point
-  estimate is `>= 0.75` but `n_rendered < 50` and the CI lower bound is
-  `< 0.75` (an uncertain FAIL). A missing CI on that small source is WARN,
-  not FAIL.
+  estimate is `>= 0.75`, either class is below 50, and the DeLong lower
+  bound is `< 0.75`.
+- **NOT EVALUABLE** if that small-source FAIL needs the interval and the
+  scores were not supplied, or DeLong cannot be formed. A caller does not
+  pass a CI bound in.
 - **PASS** if the point estimate is `<= 0.65`.
 
 The content-view AUC stays information only, per section 3. A per-source
@@ -217,9 +226,9 @@ logons, and the figure has to be read next to the scorer's per-source slices.
 
 These are the pooled bands, not a tighter cut. The cited point estimates
 below all sit under 0.65, so a tighter cut would be fit to one batch of
-sources. The CI / `n_rendered < 50` clause keeps a small source from failing
-on a noisy point estimate. That softer small-source rule is flagged for
-Finnian's decision. It is not changed in this revision.
+sources. The size hard-fail now requires 50 rows in **each** class. Using
+the DeLong lower bound when either class is smaller is flagged for
+Finnian's decision.
 
 Cited format-only AUC. Each figure is `in_repo: false` and citation-only.
 None of them is an audit result stored in this repository:
@@ -259,36 +268,50 @@ For each rendered source with a computable val slice:
 - Fit the majority and stratified dummies on **that source's train rows
   only**.
 - Entity-only macro-F1 is the better of logistic regression and gradient
-  boosting on the shortcut view, as in section 2.2. Macro-F1 is rounded to
-  three decimal places before the lift and the cap.
+  boosting on the shortcut view, as in section 2.2. Comparisons use full
+  precision and a tolerance of 1e-12. Three decimal places are how a figure
+  is rendered, not how it is compared.
 - `lift = entity-only macro-F1 − per-source majority dummy macro-F1`.
 - The slice **passes** only if entity-only F1 is at or under
   `max(per-source majority F1, per-source stratified F1) + 0.10` **and**
   lift is **0.02 or less**.
 
-**Too few validation rows.**
+**Too few validation rows, counted per class.**
 
-- `n_val < 10`: not computed (INFO). Not a FAIL. Ten is the same floor as
-  the format-only check. Macro-F1 on a thinner slice is not a gate.
-- `10 <= n_val < 200`: report the point lift and a 95% bootstrap CI on the
-  lift. **FAIL** only if the CI **lower** bound is greater than 0.02, or if
-  entity-only F1 is over the `+ 0.10` cap. If the point lift is greater than
-  0.02 but the CI lower bound is not, the result is **WARN**. If the point
-  lift is 0.02 or less and the cap holds, **PASS**. A missing CI does not
-  turn a point lift above 0.02 into a FAIL.
-- `n_val >= 200`: the 0.02 limit and the `+ 0.10` cap are hard FAILs, as for
-  a section 2.3 slice. The CI is still reported.
-- `n_val = 0`: not computed. **WARN** if that source has **50** or more train
-  rows, because there is then no per-source val gate. Below 50 train rows the
-  absence stays INFO. Fifty is a policy cut for "large enough that a missing
-  val slice matters", not a count taken from a split file in this repository.
+- Every gold class needs at least **10** validation rows before the slice is
+  computed. A class below 10 is INFO, even when the total is 10 or more.
+  Ten is the same per-class floor as the format-only check. Without class
+  counts the slice is NOT EVALUABLE. It is not treated as a total.
+- Exceeding the `+ 0.10` cap is a **FAIL at any computed slice, with no
+  interval**. The lift limit is what the small-source rule softens. That
+  split is flagged for Finnian's decision.
+- Total validation rows below **200**, and a point lift above 0.02: the
+  interval is a stratified bootstrap of the paired lift. **FAIL** only if
+  the CI lower bound is greater than 0.02. If the point lift is greater than
+  0.02 but the lower bound is not, the result is **WARN**. If the point lift
+  is 0.02 or less and the cap holds, **PASS**. Without the validation rows
+  the point lift above 0.02 stays WARN. It is not a FAIL, and a caller does
+  not pass a CI bound in.
+- Total validation rows **200** or more: the 0.02 lift is a hard FAIL. The
+  200 cutoff is the total row count. The floor of 10 is per class.
+- `n_val = 0`: not computed. **WARN** if that source has **50** or more
+  train rows in total, because there is then no per-class val gate. Below
+  50 train rows the absence stays INFO.
 
-The small-n rule softens the 0.02 lift only. A breach of the `+ 0.10` cap
-remains a FAIL once the slice is computed. Rebalancing a source's train rows
-so the minority class is no longer minority remains a rejected alternative.
-Two hundred is the point at which the 0.02 lift is hard: the computable
-rendered val slices cited below are 56 and 95 rows, and a hard 0.02 fail on
-those sizes is the noise the rule is written to avoid.
+**Lift interval.** Stratified bootstrap by gold class. Each class is redrawn
+with replacement to its own count. `random.Random(0)` and **2000** resamples.
+The lift on a resample is entity macro-F1 minus majority macro-F1 on that
+same index set (paired). The 95% bounds are the type-7 percentiles at 0.025
+and 0.975. The minority class is the smallest gold class, ties broken by
+the label. A resample with no minority-class rows is skipped and counted.
+If the skipped share is above **0.05**, or fewer than two resamples remain,
+the result is **NOT EVALUABLE**. One gold class skips every resample.
+
+Rebalancing a source's train rows so the minority class is no longer
+minority remains a rejected alternative. The cited val totals below are 56
+and 95. A hard 0.02 fail on those totals is the noise the lift rule avoids.
+The brief does not report per-class counts, so those rows are a point-lift
+reading that assumes every class has at least 10 rows.
 
 Cited shortcut scores on val, **not stored as an audit result in this
 repository**. Lift is `max(LR, GBDT) − majority` on the figures as cited.
@@ -473,10 +496,9 @@ repeated here. `scripts/check_dataset_register.py` fails if an active
 does not match, or a row is missing `do_not_train: true`. It does not print
 case text.
 
-`finetune/v3/qa_conventions.py` can build a per-record hash set (canonical
-JSON of the row, of the alert, and of a text or prompt field) so a caller
-can refuse a train or validation row that copies one. That refusal is **not**
-installed in `finetune/v3/v3_guard.py` or in the scorer. The existing
+Pins enforced; copy refusal not installed (wiring is a separate, approval-gated change). `scripts/check_dataset_register.py` checks the file
+pin only. `hash_set_from_rows` and `row_blocked` are test helpers. They are
+not called from that script, from prep, or from the guard. The existing
 registry text scan still applies to these paths when the files are present.
 
 No separate decoy corpus and no refusal corpus were found in the tree. The
@@ -583,12 +605,11 @@ a gate-decision file.
 2. Per-source shortcut macro-F1 on validation (section 4.1), including the
    rule for too few val rows. **PROPOSED, for Finnian's approval**. Not in
    force. Section 2.3 is unchanged.
-3. Left open. A reconciliation, the source-conditional baseline, between
-   the leakage-audit dummy on a mixed `all` slice and the scorer's mixture
-   of per-type dummies (section 2.5).
+3. Left open. A source-conditional baseline on a mixed `all` slice
+   (section 2.5): netflow and endpoint only; auth aborts.
 4. QA guard-case corpora in `eval/DO_NOT_TRAIN_REGISTRY.md` (section 6).
-   The two committed fixture files are pinned. A decoy corpus and a refusal
-   corpus were not found, so they are not listed. The per-record hash
-   refusal is not installed in the guard.
+   Pins enforced; copy refusal not installed (wiring is a separate, approval-gated change).
+   A decoy corpus and a refusal corpus were not
+   found, so they are not listed.
 5. Left open. A standalone committed policy paragraph for gate-decision
    ownership, separate from the existing addendum (section 8).
