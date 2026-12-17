@@ -271,8 +271,9 @@ def test_committed_pin_is_hash_only():
 
 def test_oracle_passes_with_footnote_and_headline(fx):
     res = _run(fx)
-    assert res["verdict"] == "PASS"
-    h = res["headline"]
+    assert res["verdict"] == "NOT EVALUABLE"
+    assert res["headline"]["id"] == "novel_tuple_recall" and res["headline"]["value"] is None
+    h = res["redteam_recall"]
     assert h["id"] == "lanl_redteam_recall_test_auth" and h["value"] == 1.0 and h["n_keys"] == 8 and h["tp"] == 8
     assert res["heldout"]["footnote"] == "excluded 2 unrenderable (source join gap)"
     assert "excluded 2 unrenderable (source join gap)" in v3f.format_report(res)
@@ -289,7 +290,7 @@ def test_missing_renderable_key_fails(fx):
     detail = next(c["detail"] for c in res["checks"] if c["id"] == "H1")
     assert "missing 1" in detail and "[" not in detail
     assert res["heldout"]["missing_key_examples"] == []
-    assert res["headline"]["value"] == pytest.approx(7 / 8)  # missing counts as a miss, denominator stays 298-style
+    assert res["redteam_recall"]["value"] == pytest.approx(7 / 8)  # missing counts as a miss, denominator stays 298-style
 
 
 def _assert_heldout_report_is_counts_only(res, fx):
@@ -338,7 +339,7 @@ def test_invalid_label_on_red_key_is_a_miss_not_missing(fx):
             _set_label(p, "garbage")
     res = _run(fx, _write(fx["tmp"] / "p.jsonl", preds))
     assert _status(res, "H1") == "PASS" and _status(res, "H5") == "WARN"
-    assert res["headline"]["value"] == pytest.approx(7 / 8)
+    assert res["redteam_recall"]["value"] == pytest.approx(7 / 8)
 
 
 # ---------------------------------------------------------------- regression gate
@@ -383,7 +384,9 @@ def test_no_regression_passes_and_tolerance(fx):
             _set_label(q, "benign")
         worse.append(q)
     bpath = _write(fx["tmp"] / "b.jsonl", worse)
-    assert _run(fx, baseline_path=bpath)["verdict"] == "PASS"  # candidate better than baseline
+    better = _run(fx, baseline_path=bpath)
+    assert better["verdict"] == "NOT EVALUABLE"  # candidate recall is higher; the novel-tuple gate has no val rows
+    assert better["regression"]["regressed"] is False
     res = _run(fx, _write(fx["tmp"] / "c.jsonl", worse), baseline_path=fx["pred"], regression_tol=0.2)
     assert res["regression"]["regressed"] is False  # 1/8 = 0.125 drop within tol 0.2
     res = _run(fx, _write(fx["tmp"] / "c.jsonl", worse), baseline_path=fx["pred"], regression_tol=0.1)
@@ -565,7 +568,7 @@ def test_flat_prediction_rows_with_embedded_fields(fx):
         for k, v in keys.items()
     ]
     res = v3f.run_v3f(_write(fx["tmp"] / "flat.jsonl", flat), train_path=fx["train"], heldout_def=fx["heldout"], n_boot=20)
-    assert res["verdict"] == "PASS" and res["headline"]["value"] == 1.0
+    assert res["verdict"] == "NOT EVALUABLE" and res["redteam_recall"]["value"] == 1.0
 
 
 def test_bad_gold_duplicate_ids_and_bad_json(fx):
@@ -587,7 +590,7 @@ def test_missing_predictions_for_non_key_rows_warn_only(fx):
     skip = {k["id"] for k in _rows(fx["keys"]) if k["alert"]["source"] == "netflow"}
     preds = [p for p in _rows(fx["pred"]) if _pid(p) not in skip]
     res = _run(fx, _write(fx["tmp"] / "p.jsonl", preds))
-    assert res["verdict"] == "PASS" and _status(res, "I1") == "WARN"
+    assert res["verdict"] == "NOT EVALUABLE" and _status(res, "I1") == "WARN"
     assert res["slices"]["record_type=netflow"]["invalid_predictions"] == 16
 
 
@@ -611,7 +614,8 @@ def test_summary_is_1_2_0_and_backward_compatible(fx):
         core = {k: v for k, v in s.items() if k not in ("task", "v3f")}  # what a 1.0.0 / 1.1.0 reader sees
         assert not list(jsonschema.Draft202012Validator(v1).iter_errors(core))
         assert s["v3f"]["compatible_with"] == ["1.0.0", "1.1.0"]
-        assert s["v3f"]["headline"]["id"] == "lanl_redteam_recall_test_auth"
+        assert s["v3f"]["headline"]["id"] == "novel_tuple_recall"
+        assert s["v3f"]["redteam_recall"]["id"] == "lanl_redteam_recall_test_auth"
         assert s["systems"][-1]["views"]["raw"]["headline"]["metric"] == "macro_f1"
     # no absolute paths or secrets in the summary
     blob = json.dumps(s)
@@ -635,7 +639,7 @@ def test_cli_exit_codes_and_outputs(fx, capsys):
         "--out",
         str(out),
     ]
-    assert cli_main(base) == 0
+    assert cli_main(base) == 1
     text = capsys.readouterr().out
     assert "HEADLINE" in text and "excluded 2 unrenderable (source join gap)" in text
     s = json.loads((out / "eval_summary.json").read_text())
@@ -671,7 +675,7 @@ def test_cli_exit_codes_and_outputs(fx, capsys):
     assert cli_main(["v3f-score", "--pred", str(fx["tmp"] / "bare.jsonl"), "--heldout-def", str(fx["heldout"])]) == 2
     assert "INPUT ERROR" in capsys.readouterr().err
     # --json prints the summary
-    assert cli_main(base[:-2] + ["--json"]) == 0
+    assert cli_main(base[:-2] + ["--json"]) == 1
     assert json.loads(capsys.readouterr().out)["schema_version"] == "1.2.0"
 
 
@@ -686,7 +690,7 @@ def test_native_predictions_join_redteam_key_from_prepared_keys(fx):
     assert keys[0]["meta"]["key_scheme"] == "lanl-cyber1-v1"
     assert any(k["meta"].get("redteam_key") for k in keys)
     res = _run(fx)
-    assert res["verdict"] == "PASS" and res["headline"]["value"] == 1.0
+    assert res["verdict"] == "NOT EVALUABLE" and res["redteam_recall"]["value"] == 1.0
     assert res["heldout"]["n_scored"] == 8
 
 

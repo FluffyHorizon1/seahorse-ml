@@ -1,8 +1,18 @@
 """Novel-tuple recall gate for LANL red-team rows.
 
 Subsets are defined against the train and validation LANL auth positives of the
-dataset under evaluation. A row is caught when the predicted verdict is
-``malicious``.
+dataset under evaluation (``seen`` is train+val, not train alone). A row is
+caught when the predicted verdict is ``malicious``.
+
+The v4 novel-tuple count of 248 out of 298 renderable red-team keys uses this
+same train+val definition. Those rows are not in this repository, so the count
+was not recomputed from data here. The standalone gate that produced 248
+compared test tuples with train+val LANL auth positives, which is what this
+module does.
+
+``far_nn`` uses train auth positives only. Validation positives do not set the
+threshold. The train reference includes ``lanl-cyber1`` and the simulated
+source ``triton-lanl-sim``.
 
 Decided by the project owner on 13 Dec 2026 23:27 UK, and in force:
 F = 0.20, G = 0.15. A rule passes only when the lower 95% Wilson bound of
@@ -29,7 +39,8 @@ import numpy as np
 NOVEL_TUPLE_F = 0.20
 NOVEL_TUPLE_G = 0.15
 NOVEL_TUPLE_DECISION = "project owner, 13 Dec 2026 23:27 UK"
-WILSON_Z = 1.96
+# 97.5% standard-normal quantile, to 6 decimal places. Bounds are still rounded to 4 decimals.
+WILSON_Z = 1.959964
 SIM_SOURCE = "triton-lanl-sim"
 CAUGHT_WHEN = "pred.verdict == malicious"
 REPORTED_NOT_GATED = ("novel_user", "novel_src_host")
@@ -103,6 +114,8 @@ def evaluate_novel_tuple_gate(
     lanl_slice = any(row.get("source") == lanl_source for row in scored_rows)
     if not lanl_slice:
         return _not_evaluable("run has no LANL slice", lanl_slice=False, f=floor, g=gap_limit)
+    if _duplicate_scored(scored_rows):
+        return _not_evaluable("duplicate scored ids", lanl_slice=True, f=floor, g=gap_limit)
     if key_rows is None or train_rows is None or val_rows is None:
         return _not_evaluable(
             "prepared test rows, train rows, and val rows are required",
@@ -110,6 +123,10 @@ def evaluate_novel_tuple_gate(
             f=floor,
             g=gap_limit,
         )
+    if _rows_missing_split(key_rows) or _rows_missing_split(train_rows) or _rows_missing_split(val_rows):
+        return _not_evaluable("a train, val, or test row has no split", lanl_slice=True, f=floor, g=gap_limit)
+    if _overlaps_test(key_rows, train_rows, val_rows):
+        return _not_evaluable("train or val rows overlap the test set", lanl_slice=True, f=floor, g=gap_limit)
     red = [row for row in scored_rows if row.get("source") == lanl_source and row.get("redteam_key")]
     if not red:
         return _not_evaluable("LANL slice has no red-team rows", lanl_slice=True, f=floor, g=gap_limit)
@@ -170,6 +187,7 @@ def evaluate_novel_tuple_gate(
             g=gap_limit,
         )
 
+    # seen = train+val LANL auth positives, not train alone.
     seen = set(positives)
     seen_users = {user for user, _src, _dst in seen}
     seen_src = {src for _user, src, _dst in seen}
@@ -357,7 +375,92 @@ def _is_tuple_positive(row: Mapping[str, Any], lanl_source: str) -> bool:
 
 
 def _is_nn_positive(row: Mapping[str, Any], lanl_source: str) -> bool:
+    """Train auth positives only, including the simulated source. Validation rows are not included."""
     return _record_type(row) == "auth" and _source(row) in {lanl_source, SIM_SOURCE} and _verdict(row) == "malicious"
+
+
+def _duplicate_scored(rows: Sequence[Mapping[str, Any]]) -> bool:
+    seen: set[str] = set()
+    for row in rows:
+        rid = row.get("id")
+        if rid is None:
+            continue
+        key = str(rid)
+        if key in seen:
+            return True
+        seen.add(key)
+    return False
+
+
+def _rows_missing_split(rows: Sequence[Mapping[str, Any]]) -> int:
+    return sum(1 for row in rows if _split_name(row) is None)
+
+
+def _redteam_key(row: Mapping[str, Any]) -> str | None:
+    meta = row.get("meta") if isinstance(row.get("meta"), Mapping) else {}
+    value = meta.get("redteam_key") if isinstance(meta, Mapping) else None
+    if not value:
+        value = row.get("redteam_key")
+    return value if isinstance(value, str) and value else None
+
+
+def _overlaps_test(
+    test_rows: Sequence[Mapping[str, Any]],
+    train_rows: Sequence[Mapping[str, Any]],
+    val_rows: Sequence[Mapping[str, Any]],
+) -> bool:
+    test_ids = {rid for row in test_rows if (rid := _row_id(row)) is not None}
+    test_keys = {key for row in test_rows if (key := _redteam_key(row)) is not None}
+    for row in (*train_rows, *val_rows):
+        rid = _row_id(row)
+        if rid is not None and rid in test_ids:
+            return True
+        key = _redteam_key(row)
+        if key is not None and key in test_keys:
+            return True
+    return False
+
+
+def _chunk_rows(n_rows: int, n_cols: int) -> int:
+    """Rows per block so a (chunk, n_cols) float64 matrix stays under 8 MiB."""
+    budget = 8 * 1024 * 1024
+    width = max(n_cols * 8, 1)
+    return max(1, min(n_rows, budget // width))
+
+
+def _nearest_other(points: np.ndarray) -> np.ndarray:
+    """Distance from each row to its nearest other row. Does not allocate an n×n×d cube."""
+    n = int(points.shape[0])
+    nearest = np.empty(n, dtype=float)
+    if n == 0:
+        return nearest
+    norms = np.square(points).sum(axis=1)
+    for start in range(0, n, _chunk_rows(n, n)):
+        stop = min(n, start + _chunk_rows(n, n))
+        block = points[start:stop]
+        dist2 = norms[start:stop, None] + norms[None, :] - 2.0 * (block @ points.T)
+        np.maximum(dist2, 0.0, out=dist2)
+        for offset, row in enumerate(range(start, stop)):
+            dist2[offset, row] = np.inf
+        nearest[start:stop] = np.sqrt(dist2.min(axis=1))
+    return nearest
+
+
+def _nearest_to(queries: np.ndarray, points: np.ndarray) -> np.ndarray:
+    m = int(queries.shape[0])
+    n = int(points.shape[0])
+    out = np.empty(m, dtype=float)
+    if m == 0 or n == 0:
+        return out
+    query_norms = np.square(queries).sum(axis=1)
+    point_norms = np.square(points).sum(axis=1)
+    for start in range(0, m, _chunk_rows(m, n)):
+        stop = min(m, start + _chunk_rows(m, n))
+        block = queries[start:stop]
+        dist2 = query_norms[start:stop, None] + point_norms[None, :] - 2.0 * (block @ points.T)
+        np.maximum(dist2, 0.0, out=dist2)
+        out[start:stop] = np.sqrt(dist2.min(axis=1))
+    return out
 
 
 def _far_flags(
@@ -401,23 +504,16 @@ def _far_flags(
     centre = matrix.mean(axis=0)
     scale = matrix.std(axis=0) + 1e-9
     standardised = (matrix - centre) / scale
-    gaps = standardised[:, None, :] - standardised[None, :, :]
-    pairwise = np.sqrt(np.square(gaps).sum(axis=-1))
-    np.fill_diagonal(pairwise, np.inf)
-    nearest = pairwise.min(axis=1)
+    nearest = _nearest_other(standardised)
     if not np.isfinite(nearest).all():
         return None, None, "nearest-neighbour threshold is not finite", eligible
     threshold = float(np.percentile(nearest, 5))
     if not math.isfinite(threshold):
         return None, None, "nearest-neighbour threshold is not finite", eligible
-    flags: list[bool] = []
-    for vector in test_vectors:
-        scored = (vector - centre) / scale
-        distance = float(np.sqrt(np.square(scored - standardised).sum(axis=1)).min())
-        if not math.isfinite(distance):
-            return None, None, "nearest-neighbour distance is not finite", eligible
-        flags.append(distance > threshold)
-    return threshold, flags, "", eligible
+    distances = _nearest_to(np.stack(test_vectors), standardised)
+    if not np.isfinite(distances).all():
+        return None, None, "nearest-neighbour distance is not finite", eligible
+    return threshold, [bool(distance > threshold) for distance in distances], "", eligible
 
 
 def _subset(ids: Sequence[str], caught: Mapping[str, bool]) -> dict[str, Any]:
@@ -441,9 +537,10 @@ def _apply_rule(
     if not repeated["n"]:
         return _rule("NOT EVALUABLE", floor, gap_limit, why=f"{repeated_name} empty")
     lower = novel["wilson95"][0]
-    gap = _bound(float(repeated["recall"]) - float(novel["recall"]))
-    status = "PASS" if lower is not None and lower > floor and gap <= gap_limit else "FAIL"
-    return _rule(status, floor, gap_limit, lower_bound=lower, gap=gap)
+    raw_gap = (repeated["caught"] / repeated["n"]) - (novel["caught"] / novel["n"])
+    # G is applied to the unrounded gap. 1e-9 absorbs binary noise, not a real excess such as 0.15005.
+    status = "PASS" if lower is not None and lower > floor and raw_gap <= gap_limit + 1e-9 else "FAIL"
+    return _rule(status, floor, gap_limit, lower_bound=lower, gap=_bound(raw_gap), gap_raw=float(raw_gap))
 
 
 def _rule(
@@ -454,6 +551,7 @@ def _rule(
     why: str | None = None,
     lower_bound: float | None = None,
     gap: float | None = None,
+    gap_raw: float | None = None,
 ) -> dict[str, Any]:
     return {
         "status": status,
@@ -461,6 +559,7 @@ def _rule(
         "lower_bound": lower_bound,
         "F": floor,
         "gap": gap,
+        "gap_raw": gap_raw,
         "G": gap_limit,
     }
 
@@ -550,7 +649,8 @@ def _finish(
     novel_recall: float | None,
     novel_wilson: list[float | None] | None,
 ) -> dict[str, Any]:
-    affects = status == "FAIL" and lanl_slice
+    # A LANL run that cannot be scored is not a pass. A run with no LANL slice is unchanged.
+    affects = bool(lanl_slice) and status != "PASS"
     detail = f"NOT EVALUABLE: {why}" if status == "NOT EVALUABLE" else _detail(rules)
     stored_threshold = None if threshold is None or not math.isfinite(threshold) else threshold
     return {

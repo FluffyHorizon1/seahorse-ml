@@ -1825,7 +1825,8 @@
         "verdict": {
           "enum": [
             "PASS",
-            "FAIL"
+            "FAIL",
+            "NOT EVALUABLE"
           ]
         },
         "checks": {
@@ -1844,7 +1845,8 @@
                   "PASS",
                   "FAIL",
                   "WARN",
-                  "INFO"
+                  "INFO",
+                  "NOT EVALUABLE"
                 ]
               }
             }
@@ -1862,7 +1864,7 @@
           ],
           "properties": {
             "id": {
-              "const": "lanl_redteam_recall_test_auth"
+              "const": "novel_tuple_recall"
             },
             "value": {
               "type": [

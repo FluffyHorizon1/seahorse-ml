@@ -16,7 +16,7 @@ python -m triton_eval v3f-score \
   [--probe]                     # treat --pred as a shortcut probe: lift over slice majority must be <= 0.02 \
   --out results/v3f-<name>/     # eval_summary.json (schema 1.2.0) + report.txt
 ```
-Exit code: `0` PASS, `1` FAIL (any FAIL check), `2` input error (message on stderr). `--json` prints the summary.
+Exit code: `0` PASS, `1` FAIL or NOT EVALUABLE, `2` input error (message on stderr). `--json` prints the summary.
 
 ## Inputs
 JSONL, one object per line. The native format is Tech Lead's `test_eval.jsonl` (one line per eval row):
@@ -56,15 +56,19 @@ macro-F1 (classes with gold support), accuracy, a confusion matrix (last column 
 
 Each slice also reports, when the fields are present: mean Jaccard (and exact-set / micro F1) of `attack_techniques` vs gold, ATT&CK v20.1 validity of predicted IDs (active / revoked / deprecated / unknown / malformed), exact severity accuracy, a 10-bin verdict-confidence ECE, and latency p50/p95 (seconds). Rows with `injection=true` are scored as their own slice (`injection=true` / `injection=false`) as well as in the source and record-type slices.
 
-**Report headline** is novel-tuple recall: malicious recall on the LANL red-team rows whose raw
-`(user, src, dst)` tuple is absent from every train and validation LANL auth positive. The text report prints it
-ahead of overall LANL red-team recall. `novel_user` and `novel_src_host` are reported beside it and are not gates.
-The project owner decided this headline on 13 Dec 2026 23:27 UK so the headline is scored on unseen users and hosts.
+**Report headline** (`novel_tuple_recall` in `eval_summary.json` `v3f.headline`): malicious recall on the LANL
+red-team rows whose raw `(user, src, dst)` is absent from every train and validation LANL auth positive. ``seen``
+is that train+val set, not train alone. The text report prints it ahead of overall LANL red-team recall.
+`novel_user` and `novel_src_host` are reported beside it and are not gates. The project owner decided this headline
+on 13 Dec 2026 23:27 UK so the headline is scored on unseen users and hosts.
 
-**Overall recall** (`lanl_redteam_recall_test_auth`): malicious recall on LANL test/auth over the **298 renderable**
-red-team keys, with a bootstrap CI and the footnote `excluded 2 unrenderable (source join gap)`. A cross-check against
-the LANL/auth slice recall is stored next to it. This remains the regression metric. The JSON field `headline` keeps
-this id.
+The v4 count novel_tuple n = 248 of 298 renderable red-team keys uses this same train+val definition. The v4 rows
+are not in this repository, so that count was not recomputed from data here.
+
+**Overall recall** (`lanl_redteam_recall_test_auth`, stored as `v3f.redteam_recall` and `v3f.heldout.recall`):
+malicious recall on LANL test/auth over the **298 renderable** red-team keys, with a bootstrap CI and the footnote
+`excluded 2 unrenderable (source join gap)`. A cross-check against the LANL/auth slice recall is stored next to it.
+This remains the regression metric. It is not the headline.
 
 **Held-out rule** (decision of Triton QA on check #17): the definition is 300 post-cut
 red-team keys; 2 are marked unrenderable because they do not join to a source record.
@@ -90,16 +94,22 @@ the test LANL red-team rows and compared with the train+val LANL auth positives 
 - `novel_user` and `novel_src_host`: reported, never used alone.
 - `far_nn` / `near_nn`: 8-count `log1p` vector (`pair_seen_24h`, `user_dst_seen_24h`, `user_src_seen_24h`,
   `user_distinct_dst_24h`, `user_distinct_src_24h`, `src_distinct_users_24h`, `dst_distinct_users_24h`,
-  `user_logons_24h`), standardised on train auth positives (LANL and the simulated LANL source). Far means the
+  `user_logons_24h`), standardised on **train** auth positives only. Validation positives do not set the threshold.
+  The train reference includes `lanl-cyber1` and the simulated source `triton-lanl-sim`. Far means the
   nearest-train-positive distance is above the 5th percentile of train-positive nearest-neighbour distances.
+  Distances are computed in chunks so the scorer does not allocate an n×n×8 array.
 
 A row is caught when `pred.verdict == malicious`. Each rule passes only when the lower 95% Wilson bound of recall
 on the novel (or far) subset is **greater than** F and `recall(repeated or near) - recall(novel or far)` is **at most**
-G. The gate passes only when both rules pass. An empty subset is NOT EVALUABLE. Missing prepared rows, a missing
-`--train` or `--val`, or rows without `auth_entities_raw` (or without the eight counts, for the nearest-neighbour
-rule) are NOT EVALUABLE: the scorer does not crash, and NOT EVALUABLE is not a pass. A FAIL on either rule fails the
-run, and only when the scored rows include the LANL slice. A run with no LANL slice stays NOT EVALUABLE and does not
-fail the run by itself. H1–H6 and R1 are unchanged.
+G. G is compared to the unrounded gap, with a tolerance of 1e-9. The reported gap is rounded to 4 decimals for
+display only, so a true gap of 0.15005 fails G = 0.15 even when the displayed gap rounds to 0.1500. The Wilson
+interval uses z = 1.959964. The gate passes only when both rules pass. An empty subset, a missing split, duplicate
+scored ids, or a train/val row that shares an id or red-team key with the test set is NOT EVALUABLE. Missing
+prepared rows, a missing `--train` or `--val`, or rows without `auth_entities_raw` (or without the eight counts,
+for the nearest-neighbour rule) are NOT EVALUABLE: the scorer does not crash. When the scored rows include the
+LANL slice, NOT EVALUABLE is the run verdict and is not a pass (exit 1). A FAIL on either rule also fails the
+run, and only when that slice is present. A run with no LANL slice does not take its verdict from this gate.
+H1–H6 and R1 are unchanged. A FAIL check still outranks NOT EVALUABLE.
 
 `v3f.novel_tuple_gate` in `eval_summary.json` records every subset (`n`, `caught`, `recall`, `wilson95`), each rule's
 status (`PASS`, `FAIL`, or `NOT EVALUABLE`), and `hits_needed_for_lb_gt_F`. On the current v4 test set, `novel_tuple`

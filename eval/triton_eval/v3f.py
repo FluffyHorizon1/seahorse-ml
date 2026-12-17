@@ -54,7 +54,8 @@ TASK = "v3f-scoring"
 CLASSES = ["malicious", "suspicious", "benign"]
 POSITIVE = "malicious"
 LANL_SOURCE = "lanl-cyber1"
-HEADLINE_ID = "lanl_redteam_recall_test_auth"
+HEADLINE_ID = "novel_tuple_recall"
+REDTEAM_RECALL_ID = "lanl_redteam_recall_test_auth"
 FOOTNOTE = "excluded 2 unrenderable (source join gap)"
 PROBE_MAX_LIFT = 0.02
 PKG_ROOT = Path(__file__).resolve().parents[1]
@@ -1012,12 +1013,28 @@ def run_v3f(
         lanl_source=lanl_source,
     )
 
-    # headline: LANL red-team recall on test/auth (key-based, 298 renderable) + slice cross-check
+    # Headline is novel-tuple recall. Overall renderable-key recall stays in redteam_recall and heldout.
     ho = cand["heldout"]
     lanl_auth = cand["slices"].get(f"source={lanl_source}|record_type=auth")
     slice_recall = lanl_auth["recall_malicious"] if lanl_auth else None
+    novel_subset = (novel_gate.get("subsets") or {}).get("novel_tuple") or {}
     headline = {
         "id": HEADLINE_ID,
+        "metric": "novel_tuple_recall",
+        "slice": "novel_tuple",
+        "split": split,
+        "n_keys": novel_subset.get("n"),
+        "n_scored": novel_subset.get("n"),
+        "tp": novel_subset.get("caught"),
+        "value": novel_gate.get("novel_tuple_recall"),
+        "ci": novel_gate.get("novel_tuple_wilson95"),
+        "escalate_recall": None,
+        "footnote": ho["footnote"],
+        "slice_recall_crosscheck": slice_recall,
+        "gate_status": novel_gate["status"],
+    }
+    redteam_recall = {
+        "id": REDTEAM_RECALL_ID,
         "metric": "recall_malicious",
         "slice": f"source={lanl_source}|record_type=auth",
         "split": split,
@@ -1160,14 +1177,21 @@ def run_v3f(
         )
     elif catalog.version and catalog.version != "20.1":
         checks.append(_check("A0", "ATT&CK catalog version", "WARN", f"catalog version is {catalog.version}, expected 20.1"))
-    if novel_gate["affects_verdict"]:
+    if novel_gate["status"] == "FAIL" and novel_gate.get("lanl_slice"):
         nt_status = "FAIL"
     elif novel_gate["status"] == "PASS":
         nt_status = "PASS"
+    elif novel_gate.get("affects_verdict"):
+        nt_status = "NOT EVALUABLE"
     else:
         nt_status = "INFO"
     checks.append(_check("NT", "novel-tuple recall gate", nt_status, novel_gate["detail"]))
-    verdict = "FAIL" if any(c["status"] == "FAIL" for c in checks) else "PASS"
+    if any(c["status"] == "FAIL" for c in checks):
+        verdict = "FAIL"
+    elif any(c["status"] == "NOT EVALUABLE" for c in checks):
+        verdict = "NOT EVALUABLE"
+    else:
+        verdict = "PASS"
 
     ho_pub = {k: v for k, v in ho.items() if k != "_outcomes"}
     result = {
@@ -1175,6 +1199,7 @@ def run_v3f(
         "verdict": verdict,
         "checks": checks,
         "headline": headline,
+        "redteam_recall": redteam_recall,
         "heldout": ho_pub,
         "regression": reg,
         "novel_tuple_gate": novel_gate,
@@ -1593,6 +1618,7 @@ def build_summary(res: dict[str, Any], *, created_at: str, run_id: str | None = 
         "verdict": res["verdict"],
         "checks": res["checks"],
         "headline": res["headline"],
+        "redteam_recall": res.get("redteam_recall"),
         "heldout": res["heldout"],
         "regression": res["regression"],
         "novel_tuple_gate": res.get("novel_tuple_gate"),

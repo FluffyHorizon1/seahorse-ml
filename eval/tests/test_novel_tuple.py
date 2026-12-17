@@ -346,7 +346,7 @@ def test_empty_subsets_are_not_evaluable_and_not_a_pass():
     scored, keys, train, val = _reference_and_tests(_empty_novel_specs())
     out = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
     assert out["status"] == "NOT EVALUABLE"
-    assert out["affects_verdict"] is False
+    assert out["affects_verdict"] is True
     assert out["gate"]["novel_tuple"]["status"] == "NOT EVALUABLE"
     assert out["gate"]["novel_tuple"]["why"] == "novel_tuple empty"
     assert out["subsets"]["novel_tuple"]["n"] == 0
@@ -358,7 +358,7 @@ def test_empty_subsets_are_not_evaluable_and_not_a_pass():
     assert out["gate"]["novel_tuple"]["why"] == "repeated_tuple empty"
     assert out["status"] == "NOT EVALUABLE"
     assert out["gate"]["far_nn"]["status"] == "PASS"
-    assert out["affects_verdict"] is False
+    assert out["affects_verdict"] is True
 
 
 def test_gap_equal_to_g_passes_and_a_tighter_g_fails():
@@ -468,7 +468,7 @@ def test_one_train_positive_does_not_warn_on_nearest_neighbour():
     assert out["gate"]["far_nn"]["why"] == "nearest-neighbour threshold is not finite"
     assert out["nn_threshold_p5"] is None
     assert out["status"] == "NOT EVALUABLE"
-    assert out["affects_verdict"] is False
+    assert out["affects_verdict"] is True
 
 
 def test_missing_data_is_not_evaluable_and_does_not_crash():
@@ -477,12 +477,12 @@ def test_missing_data_is_not_evaluable_and_does_not_crash():
     train = [_prepared("t", split="train", user="synth-user-0", src="synth-src-0", dst="synth-dst-0", count=0)]
     assert evaluate_novel_tuple_gate(scored, key_rows=None, train_rows=train, val_rows=[])["status"] == "NOT EVALUABLE"
     assert evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=None, val_rows=[])["why"].startswith("prepared test")
-    assert evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=None)["affects_verdict"] is False
+    assert evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=None)["affects_verdict"] is True
     bare = [_prepared("row-0", split="test", user="synth-user-0", src="synth-src-0", dst="synth-dst-0", count=0, redteam="k")]
     del bare[0]["meta"]["auth_entities_raw"]
     missing = evaluate_novel_tuple_gate(scored, key_rows=bare, train_rows=train, val_rows=[])
     assert missing["status"] == "NOT EVALUABLE"
-    assert missing["affects_verdict"] is False
+    assert missing["affects_verdict"] is True
     assert "auth_entities_raw" in missing["why"]
     no_slice = evaluate_novel_tuple_gate(
         [_scored("row-0", source="cic-synthetic")],
@@ -533,14 +533,16 @@ def test_novel_user_is_reported_and_is_not_the_gate():
 # ---------------------------------------------------------------- scorer integration
 
 
-def test_missing_val_on_a_lanl_run_does_not_fail_the_verdict(fx):
+def test_missing_val_on_a_lanl_run_is_not_evaluable(fx):
     res = run_v3f(fx["pred"], keys_path=fx["keys"], train_path=fx["train"], heldout_def=fx["heldout"], n_boot=20)
     gate = res["novel_tuple_gate"]
     assert gate["status"] == "NOT EVALUABLE"
-    assert gate["affects_verdict"] is False
+    assert gate["affects_verdict"] is True
     assert gate["lanl_slice"] is True
-    assert res["verdict"] == "PASS"
-    assert next(check["status"] for check in res["checks"] if check["id"] == "NT") == "INFO"
+    assert res["verdict"] == "NOT EVALUABLE"
+    assert res["headline"]["id"] == "novel_tuple_recall"
+    assert res["headline"]["value"] is None
+    assert next(check["status"] for check in res["checks"] if check["id"] == "NT") == "NOT EVALUABLE"
     assert next(check["status"] for check in res["checks"] if check["id"] == "H1") == "PASS"
     text = format_report(res)
     assert text.index("HEADLINE") < text.index("overall LANL red-team recall")
@@ -578,9 +580,10 @@ def test_empty_novel_subset_does_not_pass_or_fail_the_run(fx):
     armed = _arm(fx, _empty_novel_specs())
     res = _score(fx, armed["pred"], armed["val"])
     assert res["novel_tuple_gate"]["status"] == "NOT EVALUABLE"
-    assert res["novel_tuple_gate"]["affects_verdict"] is False
-    assert res["verdict"] == "PASS"
-    assert res["headline"]["id"] == "lanl_redteam_recall_test_auth"
+    assert res["novel_tuple_gate"]["affects_verdict"] is True
+    assert res["verdict"] == "NOT EVALUABLE"
+    assert res["headline"]["id"] == "novel_tuple_recall"
+    assert res["redteam_recall"]["id"] == "lanl_redteam_recall_test_auth"
 
 
 def test_regression_still_fails_when_the_novel_tuple_gate_passes(fx):
@@ -627,7 +630,9 @@ def test_cli_threshold_override(fx, capsys):
     assert gate["status"] == "PASS"
     assert gate["F"] == NOVEL_TUPLE_F and gate["G"] == NOVEL_TUPLE_G
     assert gate["custom_thresholds"] is False
-    assert passed["v3f"]["headline"]["id"] == "lanl_redteam_recall_test_auth"
+    assert passed["v3f"]["headline"]["id"] == "novel_tuple_recall"
+    assert passed["v3f"]["headline"]["value"] == 1.0
+    assert passed["v3f"]["redteam_recall"]["id"] == "lanl_redteam_recall_test_auth"
     assert cli_main(base + ["--novel-f", "0.99"]) == 1
     overridden = json.loads(capsys.readouterr().out)
     assert overridden["v3f"]["verdict"] == "FAIL"
@@ -638,6 +643,81 @@ def test_cli_threshold_override(fx, capsys):
     gap_override = json.loads(capsys.readouterr().out)
     assert gap_override["v3f"]["novel_tuple_gate"]["status"] == "FAIL"
     assert gap_override["v3f"]["novel_tuple_gate"]["G"] == -0.01
+
+
+def _cohort(caught_novel: int, n_novel: int, n_repeated: int):
+    specs = [_spec(i, "novel", count=100, caught=i < caught_novel) for i in range(n_novel)]
+    specs += [_spec(i, "repeated", count=0, caught=False, pool="train" if i % 2 == 0 else "val") for i in range(n_repeated)]
+    scored, keys, train, val = _reference_and_tests(specs)
+    return evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+
+
+def test_end_to_end_counts_around_248():
+    # 62/248 is the first count whose rounded lower bound exceeds F. Repeated rows are misses, so the gap does not fail.
+    for caught, expect in ((61, "FAIL"), (62, "PASS"), (63, "PASS")):
+        out = _cohort(caught, 248, 8)
+        assert out["subsets"]["novel_tuple"]["n"] == 248
+        assert out["subsets"]["novel_tuple"]["caught"] == caught
+        assert out["gate"]["novel_tuple"]["status"] == expect
+        assert out["gate"]["far_nn"]["status"] == expect
+        assert out["status"] == expect
+        assert out["train_val_lanl_positives"] >= 1
+
+
+def test_lower_bound_exactly_equal_to_f_fails():
+    # 14/44 rounds to a lower bound of 0.2000, which is not greater than F.
+    out = _cohort(14, 44, 8)
+    rule = out["gate"]["novel_tuple"]
+    assert rule["lower_bound"] == 0.20
+    assert rule["status"] == "FAIL"
+    assert out["status"] == "FAIL"
+    scored, keys, train, val = _reference_and_tests(
+        [_spec(i, "novel", count=100, caught=i < 14) for i in range(44)]
+        + [_spec(i, "repeated", count=0, caught=False, pool="train") for i in range(4)]
+    )
+    cleared = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val, f=0.1999, g=0.15)
+    assert cleared["gate"]["novel_tuple"]["lower_bound"] == 0.20
+    assert cleared["gate"]["novel_tuple"]["status"] == "PASS"
+    assert cleared["status"] == "PASS"
+
+
+def test_gap_just_above_g_fails_on_the_raw_difference():
+    # 44/67 - 76/150 = 0.15005. Rounded recalls differ by 0.1500, which must not pass G=0.15.
+    specs = [_spec(i, "novel", count=100, caught=i < 76) for i in range(150)]
+    specs += [_spec(i, "repeated", count=0, caught=i < 44, pool="train" if i % 2 == 0 else "val") for i in range(67)]
+    scored, keys, train, val = _reference_and_tests(specs)
+    out = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+    rule = out["gate"]["novel_tuple"]
+    assert rule["gap"] == 0.15
+    assert rule["gap_raw"] > 0.15
+    assert rule["gap_raw"] == pytest.approx(44 / 67 - 76 / 150)
+    assert rule["lower_bound"] > NOVEL_TUPLE_F
+    assert rule["status"] == "FAIL"
+    assert out["status"] == "FAIL"
+
+
+def test_missing_split_overlap_and_duplicate_ids_are_not_evaluable():
+    scored, keys, train, val = _reference_and_tests(_pass_specs())
+    train[0].pop("split")
+    train[0]["meta"].pop("split")
+    missing = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+    assert missing["status"] == "NOT EVALUABLE"
+    assert missing["why"] == "a train, val, or test row has no split"
+    assert missing["affects_verdict"] is True
+
+    scored, keys, train, val = _reference_and_tests(_pass_specs())
+    train[0]["id"] = scored[0]["id"]
+    train[0]["alert"]["id"] = scored[0]["id"]
+    overlap = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+    assert overlap["status"] == "NOT EVALUABLE"
+    assert overlap["why"] == "train or val rows overlap the test set"
+
+    scored, keys, train, val = _reference_and_tests(_pass_specs())
+    scored.append(dict(scored[0]))
+    dup = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+    assert dup["status"] == "NOT EVALUABLE"
+    assert dup["why"] == "duplicate scored ids"
+    assert dup["affects_verdict"] is True
 
 
 def test_scoring_still_rejects_a_bad_val_file(fx):
