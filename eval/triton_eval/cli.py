@@ -55,7 +55,11 @@ def _v3f(a) -> int:
         atomic_write_json(out / "eval_summary.json", summ)
         (out / "report.txt").write_text(text + "\n", encoding="utf-8")
     print(json.dumps(summ, indent=2, sort_keys=True) if a.json else text)
-    return 0 if res["verdict"] == "PASS" else 1
+    if res["verdict"] == "PASS":
+        return 0
+    if res["verdict"] == "NOT EVALUABLE":
+        return 3
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:

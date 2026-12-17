@@ -16,7 +16,7 @@ python -m triton_eval v3f-score \
   [--probe]                     # treat --pred as a shortcut probe: lift over slice majority must be <= 0.02 \
   --out results/v3f-<name>/     # eval_summary.json (schema 1.2.0) + report.txt
 ```
-Exit code: `0` PASS, `1` FAIL or NOT EVALUABLE, `2` input error (message on stderr). `--json` prints the summary.
+Exit code: `0` PASS, `1` FAIL, `2` input error (message on stderr), `3` NOT EVALUABLE. `--json` prints the summary.
 
 ## Inputs
 JSONL, one object per line. The native format is Tech Lead's `test_eval.jsonl` (one line per eval row):
@@ -97,17 +97,19 @@ the test LANL red-team rows and compared with the train+val LANL auth positives 
   `user_logons_24h`), standardised on **train** auth positives only. Validation positives do not set the threshold.
   The train reference includes `lanl-cyber1` and the simulated source `triton-lanl-sim`. Far means the
   nearest-train-positive distance is above the 5th percentile of train-positive nearest-neighbour distances.
-  Distances are computed in chunks so the scorer does not allocate an n×n×8 array.
+  Distances are exact sums of squared coordinate differences, in chunks whose
+  `(rows, columns, 8)` block stays under 8 MiB. Identical rows are distance 0.
 
 A row is caught when `pred.verdict == malicious`. Each rule passes only when the lower 95% Wilson bound of recall
 on the novel (or far) subset is **greater than** F and `recall(repeated or near) - recall(novel or far)` is **at most**
 G. G is compared to the unrounded gap, with a tolerance of 1e-9. The reported gap is rounded to 4 decimals for
 display only, so a true gap of 0.15005 fails G = 0.15 even when the displayed gap rounds to 0.1500. The Wilson
-interval uses z = 1.959964. The gate passes only when both rules pass. An empty subset, a missing split, duplicate
-scored ids, or a train/val row that shares an id or red-team key with the test set is NOT EVALUABLE. Missing
+interval uses z = 1.959964. The gate passes only when both rules pass. An empty subset, a missing split, a train
+or val row labelled with a different split, duplicate scored ids, or a train/val row that shares an id or
+red-team key with the test set is NOT EVALUABLE. Missing
 prepared rows, a missing `--train` or `--val`, or rows without `auth_entities_raw` (or without the eight counts,
 for the nearest-neighbour rule) are NOT EVALUABLE: the scorer does not crash. When the scored rows include the
-LANL slice, NOT EVALUABLE is the run verdict and is not a pass (exit 1). A FAIL on either rule also fails the
+LANL slice, NOT EVALUABLE is the run verdict and is not a pass (exit 3). A FAIL on either rule also fails the
 run, and only when that slice is present. A run with no LANL slice does not take its verdict from this gate.
 H1–H6 and R1 are unchanged. A FAIL check still outranks NOT EVALUABLE.
 

@@ -639,7 +639,7 @@ def test_cli_exit_codes_and_outputs(fx, capsys):
         "--out",
         str(out),
     ]
-    assert cli_main(base) == 1
+    assert cli_main(base) == 3  # NOT EVALUABLE: LANL rows are present and the novel-tuple gate has no val file
     text = capsys.readouterr().out
     assert "HEADLINE" in text and "excluded 2 unrenderable (source join gap)" in text
     s = json.loads((out / "eval_summary.json").read_text())
@@ -675,7 +675,7 @@ def test_cli_exit_codes_and_outputs(fx, capsys):
     assert cli_main(["v3f-score", "--pred", str(fx["tmp"] / "bare.jsonl"), "--heldout-def", str(fx["heldout"])]) == 2
     assert "INPUT ERROR" in capsys.readouterr().err
     # --json prints the summary
-    assert cli_main(base[:-2] + ["--json"]) == 1
+    assert cli_main(base[:-2] + ["--json"]) == 3
     assert json.loads(capsys.readouterr().out)["schema_version"] == "1.2.0"
 
 

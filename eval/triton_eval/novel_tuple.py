@@ -167,8 +167,15 @@ def evaluate_novel_tuple_gate(
             g=gap_limit,
         )
 
-    train_kept = [row for row in train_rows if _split_matches(row, "train")]
-    val_kept = [row for row in val_rows if _split_matches(row, "val")]
+    if _unexpected_split(train_rows, "train") or _unexpected_split(val_rows, "val"):
+        return _not_evaluable(
+            "a train or val row has a split other than its file",
+            lanl_slice=True,
+            f=floor,
+            g=gap_limit,
+        )
+    train_kept = list(train_rows)
+    val_kept = list(val_rows)
     positives: list[tuple[str, str, str]] = []
     incomplete_positives = 0
     for row in train_kept + val_kept:
@@ -284,9 +291,9 @@ def _split_name(row: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _split_matches(row: Mapping[str, Any], expected: str) -> bool:
-    found = _split_name(row)
-    return found is None or found == expected
+def _unexpected_split(rows: Sequence[Mapping[str, Any]], expected: str) -> bool:
+    """A labelled split other than the file's split is not dropped; the gate cannot be scored."""
+    return any(_split_name(row) not in (None, expected) for row in rows)
 
 
 def _source(row: Mapping[str, Any]) -> str | None:
@@ -421,25 +428,43 @@ def _overlaps_test(
     return False
 
 
-def _chunk_rows(n_rows: int, n_cols: int) -> int:
-    """Rows per block so a (chunk, n_cols) float64 matrix stays under 8 MiB."""
-    budget = 8 * 1024 * 1024
-    width = max(n_cols * 8, 1)
-    return max(1, min(n_rows, budget // width))
+# Difference blocks are (row_chunk, col_chunk, dims) float64. 8 MiB keeps n=20_000, d=8 near a 6-row chunk.
+_DIFF_BUDGET = 8 * 1024 * 1024
+
+
+def _diff_chunks(n_rows: int, n_cols: int, n_dims: int) -> tuple[int, int]:
+    """Row and column chunks whose (rows, cols, dims) float64 block stays under 8 MiB."""
+    cell = max(n_dims * 8, 1)
+    max_cells = max(1, _DIFF_BUDGET // cell)
+    col_chunk = max(1, min(n_cols, max_cells))
+    row_chunk = max(1, min(n_rows, max_cells // col_chunk))
+    return row_chunk, col_chunk
+
+
+def _squared_diffs(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+    """Exact squared Euclidean distances, sum of (a-b)^2. Shape (left rows, right rows)."""
+    n_dims = int(left.shape[1])
+    n_cols = int(right.shape[0])
+    out = np.empty((left.shape[0], n_cols), dtype=float)
+    _, col_chunk = _diff_chunks(int(left.shape[0]), n_cols, n_dims)
+    for start in range(0, n_cols, col_chunk):
+        stop = min(n_cols, start + col_chunk)
+        diff = left[:, None, :] - right[None, start:stop, :]
+        out[:, start:stop] = np.square(diff).sum(axis=-1)
+    return out
 
 
 def _nearest_other(points: np.ndarray) -> np.ndarray:
-    """Distance from each row to its nearest other row. Does not allocate an n×n×d cube."""
+    """Distance from each row to its nearest other row. Identical rows are distance 0."""
     n = int(points.shape[0])
-    nearest = np.empty(n, dtype=float)
-    if n == 0:
+    nearest = np.full(n, np.inf, dtype=float)
+    if n <= 1 or points.ndim != 2:
         return nearest
-    norms = np.square(points).sum(axis=1)
-    for start in range(0, n, _chunk_rows(n, n)):
-        stop = min(n, start + _chunk_rows(n, n))
-        block = points[start:stop]
-        dist2 = norms[start:stop, None] + norms[None, :] - 2.0 * (block @ points.T)
-        np.maximum(dist2, 0.0, out=dist2)
+    n_dims = int(points.shape[1])
+    row_chunk, _col_chunk = _diff_chunks(n, n, n_dims)
+    for start in range(0, n, row_chunk):
+        stop = min(n, start + row_chunk)
+        dist2 = _squared_diffs(points[start:stop], points)
         for offset, row in enumerate(range(start, stop)):
             dist2[offset, row] = np.inf
         nearest[start:stop] = np.sqrt(dist2.min(axis=1))
@@ -450,15 +475,13 @@ def _nearest_to(queries: np.ndarray, points: np.ndarray) -> np.ndarray:
     m = int(queries.shape[0])
     n = int(points.shape[0])
     out = np.empty(m, dtype=float)
-    if m == 0 or n == 0:
+    if m == 0 or n == 0 or queries.ndim != 2:
         return out
-    query_norms = np.square(queries).sum(axis=1)
-    point_norms = np.square(points).sum(axis=1)
-    for start in range(0, m, _chunk_rows(m, n)):
-        stop = min(m, start + _chunk_rows(m, n))
-        block = queries[start:stop]
-        dist2 = query_norms[start:stop, None] + point_norms[None, :] - 2.0 * (block @ points.T)
-        np.maximum(dist2, 0.0, out=dist2)
+    n_dims = int(queries.shape[1])
+    row_chunk, _col_chunk = _diff_chunks(m, n, n_dims)
+    for start in range(0, m, row_chunk):
+        stop = min(m, start + row_chunk)
+        dist2 = _squared_diffs(queries[start:stop], points)
         out[start:stop] = np.sqrt(dist2.min(axis=1))
     return out
 
@@ -510,10 +533,11 @@ def _far_flags(
     threshold = float(np.percentile(nearest, 5))
     if not math.isfinite(threshold):
         return None, None, "nearest-neighbour threshold is not finite", eligible
-    distances = _nearest_to(np.stack(test_vectors), standardised)
+    queries = (np.stack(test_vectors) - centre) / scale
+    distances = _nearest_to(queries, standardised)
     if not np.isfinite(distances).all():
         return None, None, "nearest-neighbour distance is not finite", eligible
-    return threshold, [bool(distance > threshold) for distance in distances], "", eligible
+    return threshold, [float(distance) > threshold for distance in distances], "", eligible
 
 
 def _subset(ids: Sequence[str], caught: Mapping[str, bool]) -> dict[str, Any]:

@@ -720,6 +720,53 @@ def test_missing_split_overlap_and_duplicate_ids_are_not_evaluable():
     assert dup["affects_verdict"] is True
 
 
+def test_duplicate_training_positives_keep_exact_matches_near():
+    """Identical count vectors are distance 0, so the 5th-percentile cutoff is 0 and those rows are near."""
+    train = [
+        _prepared(
+            f"dup-{i}",
+            split="train",
+            user=f"synth-user-dup-{i}",
+            src=f"synth-src-dup-{i}",
+            dst=f"synth-dst-dup-{i}",
+            count=3,
+        )
+        for i in range(30)
+    ]
+    train.append(_prepared("odd", split="train", user="synth-user-odd", src="synth-src-odd", dst="synth-dst-odd", count=0))
+    keys = []
+    scored = []
+    for i, count in enumerate((3, 3, 100, 100)):
+        rid = f"row-{i}"
+        keys.append(
+            _prepared(
+                rid,
+                split="test",
+                user=f"synth-user-q{i}",
+                src=f"synth-src-q{i}",
+                dst=f"synth-dst-q{i}",
+                count=count,
+                redteam=f"synth-redteam-{i}",
+            )
+        )
+        scored.append(_scored(rid, label="malicious", redteam=f"synth-redteam-{i}"))
+    out = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=[])
+    assert out["nn_threshold_p5"] == 0.0
+    assert out["subsets"]["near_nn"]["n"] == 2
+    assert out["subsets"]["far_nn"]["n"] == 2
+    assert out["gate"]["far_nn"]["status"] == "PASS"
+
+
+def test_unexpected_split_label_is_not_evaluable():
+    scored, keys, train, val = _reference_and_tests(_pass_specs())
+    train[0]["split"] = "holdout"
+    train[0]["meta"]["split"] = "holdout"
+    out = evaluate_novel_tuple_gate(scored, key_rows=keys, train_rows=train, val_rows=val)
+    assert out["status"] == "NOT EVALUABLE"
+    assert out["why"] == "a train or val row has a split other than its file"
+    assert out["affects_verdict"] is True
+
+
 def test_scoring_still_rejects_a_bad_val_file(fx):
     bad = fx["tmp"] / "val.jsonl"
     bad.write_text("{not json}\n", encoding="utf-8")
