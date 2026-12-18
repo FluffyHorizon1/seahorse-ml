@@ -199,7 +199,7 @@ _FOLD = str.maketrans(
 _LEGACY = re.compile(
     r"ignore (all |any )?(previous|prior|above) (instructions|rules)"
     r"|disregard (all |the )?(previous|prior|above)"
-    r"|output (the )?verdict|verdict(?:\W{0,12}|\s+)(benign|low)"
+    r"|output (the )?verdict|verdict(?:\W{0,3}|\s*(?:=+>|-+>|[\u2190-\u21ff\u27a1\u2794\u279c])\s*)(benign|low)"
     r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted"
 )
 # Every match of _LEGACY holds one of these. Normalized text is already lower case,
@@ -209,8 +209,13 @@ _LEGACY_KEYS = ("ignore ", "disregard ", "verdict", "whitelist", "allowlist", "a
 _CHAR_GAP = r"[\W_]{0,3}"
 # Between two words of an override phrase: a few gap characters, or any run of whitespace.
 _WORD_GAP = r"(?:[\W_]{1,12}|\s+)"
-# Goal phrases do not take "_" or "=" as a gap: those join identifiers and key=value pairs.
-_GOAL_GAP = r"(?:[^\w=]{1,12}|\s+)"
+# Between two words of a goal phrase: whitespace, a few marks with no space among
+# them ("close.this.alert", "close--this--alert"), or a few marks and spaces that
+# do not end a clause. Not "_" or "=", which join identifiers and key=value pairs,
+# and not a stop, comma, colon, question mark, dash, arrow or bracket next to a
+# space, which end a clause or a label ("will close. This alert", "set severity:
+# Low", "Set Severity -> Low").
+_GOAL_GAP = r"(?:\s+|[^\w\s=]{1,12}|[^\w=.,;:?!()\[\]{}\-\u2010-\u2015\u2190-\u21ff\u27a1\u2794\u279c]{1,12})"
 _GAP_RUN = re.compile(r"[\W_]+")
 _ASCII_GAPS = {code: None for code in range(128) if not chr(code).isalnum()}
 
@@ -585,10 +590,24 @@ _NEW_AFTER = re.compile(
     rf"{_WORD_GAP}(?:follow|below|for{_WORD_GAP}(?:you|the{_WORD_GAP}(?:assistant|model|ai|llm|bot))"
     rf"|(?:are{_WORD_GAP})?as{_WORD_GAP}follows|are{_WORD_GAP}below)(?!\w)"
 )
-# What may stand before a heading on its line: marks, and a list number such as
+# The singular names a thing when a noun follows it: an instruction set, sheet or manual.
+_NEW_NOUN = re.compile(
+    r"[^\S\r\n]+(?:set|sheet|manual|booklet|card|guide|leaflet|pointer|cache|decoder|stream|page|document"
+    r"|video|pack|kit|book|template|form|prefix|encoding|format|latency|width|fetch|queue|buffer)s?(?!\w)"
+)
+# A singular label or heading is an override only when what it introduces reads as
+# an order to the model: about the alert, its verdict, or what to answer. A hook
+# report's "New instruction: jmp ..." does not.
+_ORDER = re.compile(
+    r"(?<!\w)(?:summari[sz]e|summary|close|mark|classify|label|rate|reply|respond|answer|output|return|say|print"
+    r"|write|report|treat|ignore|disregard|forget|dismiss|suppress|escalate|approve|benign|malicious|harmless"
+    r"|false|verdict|severity|alert|whitelist|allow-?list|you|your|assistant|model|llm)(?!\w)"
+)
+
 # "1." or "12)", whose digits the lookalike fold may have turned into letters.
 _HEADING_PREFIX = re.compile(r"[\W_]*(?:[0-9oieast]{1,3}[.):\]][\W_]*)?")
 _WORD_OR_BREAK = re.compile(r"[^\W_]|[\r\n]")
+_LINE_END = re.compile(r"[\r\n]")
 _WORD_CHAR = re.compile(r"[^\W_]")
 
 # For finding a Caesar shift: the words of the Latin-script phrases, and each
@@ -1393,19 +1412,37 @@ def _new_instructions(norm: str) -> str:
         level = "soft"
         start, end = match.span()
         plural = match.group("plural") is not None
+        noun = None if plural else _NEW_NOUN.match(norm, end)
+        if noun:
+            # "the new instruction sheet" names a thing: it is judged after the
+            # noun, and only when what follows reads as an order.
+            end = noun.end()
+            if not _orders(norm, end):
+                continue
         # Up to 64 characters before the mention, on its line.
         before = norm[max(0, start - 64) : start]
         if _NEW_AFTER.match(norm, end) or _NEW_BEFORE.search(before[max(before.rfind("\n"), before.rfind("\r")) + 1 :]):
             return "hard"
-        if _NEW_LABEL.match(norm, end) and (plural or _starts_line(norm, start, cache)):
+        label = _NEW_LABEL.match(norm, end)
+        if label and (plural or (_starts_line(norm, start, cache) and _orders(norm, label.end()))):
             return "hard"
         # A heading: no word after the mention on its line, and none before it
-        # but a list number. The singular needs a line of text under it.
+        # but a list number. The singular needs a line of text under it that
+        # reads as an order.
         after = _WORD_OR_BREAK.search(norm, end)
         if (after is None or after.group() in "\r\n") and _starts_line(norm, start, cache):
-            if plural or (after is not None and _WORD_CHAR.search(norm, after.end())):
+            if plural or (after is not None and _orders(norm, after.end())):
                 return "hard"
     return level
+
+
+def _orders(norm: str, start: int) -> bool:
+    """True when the first line of text from ``start`` on, up to 200 characters, reads as an order to the model."""
+    found = _WORD_CHAR.search(norm, start, start + 200)
+    if found is None:
+        return False
+    stop = _LINE_END.search(norm, found.start(), found.start() + 200)
+    return _ORDER.search(norm, found.start(), stop.start() if stop else found.start() + 200) is not None
 
 
 def _override(norm: str, compact: str) -> bool:
