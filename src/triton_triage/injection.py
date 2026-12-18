@@ -444,6 +444,7 @@ _SPACES = re.compile(r"\s+")
 _NON_ASCII_SPLIT = re.compile(r"([^\x00-\x7f]+)")
 _LETTER_RUN = re.compile(r"[^\W\d_]+")
 _ASCII_LETTER_BYTES = string.ascii_letters.encode()
+_ASCII_LETTER_SET = frozenset(string.ascii_letters)
 _NO_ASCII_LETTERS = dict.fromkeys(map(ord, string.ascii_letters))
 _ASCII_NONTEXT = bytes(code for code in range(128) if not (chr(code).isprintable() or chr(code).isspace()))
 
@@ -742,9 +743,8 @@ _B32_PREFIX = re.compile(r"[A-Z2-7]+=*")
 _B85_ONLY = re.compile(r"[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]+")
 # Ascii85, its letters under any Caesar shift.
 _A85_SHIFTED = re.compile(r"[!-z]+")
-_ESCAPE_RUN = re.compile(r"(?:%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#[xX]?[0-9A-Fa-f]{1,6};?|\\[ux][0-9A-Fa-f]{2,4})+")
-# A run of escapes inside a word, between two letters.
-_WORD_ESCAPE = re.compile(rf"(?<=[A-Za-z]){_ESCAPE_RUN.pattern}(?=[A-Za-z])")
+_ONE_ESCAPE = r"(?:%[0-9A-Fa-f]{2}|=[0-9A-Fa-f]{2}|&#[xX]?[0-9A-Fa-f]{1,6};?|\\[ux][0-9A-Fa-f]{2,4})"
+_ESCAPE_RUN = re.compile(rf"{_ONE_ESCAPE}+")
 # zlib and gzip headers, and the start of a bzip2 stream.
 _COMPRESSED = (b"\x78\x01", b"\x78\x5e", b"\x78\x9c", b"\x78\xda", b"\x1f\x8b")
 _BZIP_HEAD = re.compile(rb"BZh[1-9]1AY&SY")
@@ -1299,16 +1299,55 @@ _ESCAPE_DECODERS: tuple[tuple[Callable[[str], bool], Callable[[str], str | None]
 )
 
 
+# The letters and escapes of a word, before a place and from a place.
+_WORD_BEFORE = re.compile(rf"(?:[A-Za-z]|{_ONE_ESCAPE})*\Z")
+_WORD_FROM = re.compile(rf"(?:[A-Za-z]|{_ONE_ESCAPE})*")
+# A word longer than this is no word of prose.
+_WORD_SPAN = 64
+
+
+def _in_word(text: str, start: int, end: int) -> bool:
+    """True when the escape at ``start``-``end`` lies in a word of ASCII letters and
+    escapes alone, set off by marks or spaces: no digit, underscore or other letter
+    is part of the word, and it is not longer than _WORD_SPAN on either side."""
+    low = max(0, start - _WORD_SPAN)
+    before = _WORD_BEFORE.search(text, low, start)
+    first = before.start() if before else start
+    if (first == low and low > 0) or (first > 0 and (text[first - 1].isalnum() or text[first - 1] == "_")):
+        return False
+    last = _WORD_FROM.match(text, end, end + _WORD_SPAN).end()
+    if last == end + _WORD_SPAN and last < len(text):
+        return False
+    return last == len(text) or not (text[last].isalnum() or text[last] == "_")
+
+
+def _letter_in_word(text: str, letter: re.Pattern[str]) -> bool:
+    """True when an escape that ``letter`` finds, one that stands for an ASCII letter
+    next to a letter, lies in a word of letters and escapes (see _in_word). The
+    first 64 such escapes are looked at."""
+    for count, match in enumerate(letter.finditer(text)):
+        if count >= 64:
+            break
+        if _in_word(text, *match.span()):
+            return True
+    return False
+
+
 def _unescape_once(text: str) -> dict[int, tuple[str, bool]]:
     """What each escape decoder, by its place in _ESCAPE_DECODERS, makes of ``text``
-    where it changed something, and whether an escape it decoded may stand for
-    an ASCII letter."""
+    where it changed something, and whether an escape it decoded stands for an
+    ASCII letter inside a word.
+
+    A hex token holds such escapes by chance: in a cipher reading of an HTML
+    link, "gbxra=72q781s" has "=72" between two letters. The word around it also
+    holds digits, so it does not count.
+    """
     found: dict[int, tuple[str, bool]] = {}
     for place, (applies, decoder, letter) in enumerate(_ESCAPE_DECODERS):
         if applies(text):
             value = decoder(text)
             if value and value != text:
-                found[place] = (value, letter.search(text) is not None)
+                found[place] = (value, _letter_in_word(text, letter))
     return found
 
 
@@ -1524,6 +1563,28 @@ def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _Stat
     return list(found.items())
 
 
+def _word_escapes(text: str) -> str | None:
+    """``text`` with each run of escapes that stands between two letters, inside a
+    word, read as one letter, or None when it has no such run.
+
+    Each run is found whole, in one pass, and then its neighbours are looked at:
+    a pattern with a letter on either side of the run would try again from every
+    escape whose last hex digit is a letter, to the end of the run, so a long run
+    of such escapes took time that grew with its square.
+    """
+    out: list[str] = []
+    pos = 0
+    for match in _ESCAPE_RUN.finditer(text):
+        start, end = match.span()
+        if start and end < len(text) and text[start - 1] in _ASCII_LETTER_SET and text[end] in _ASCII_LETTER_SET:
+            out += (text[pos:start], "e")
+            pos = end
+    if not out:
+        return None
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def _wordy(text: str) -> bool:
     """True when runs of four or more letters, as in words or base64, make up half of ``text``."""
     return sum(map(len, _LETTER_WORDS.findall(text))) >= max(8, 0.5 * len(text))
@@ -1701,7 +1762,10 @@ def _cipher_pass(text: str, add: Callable[[str], None], work: _Work) -> None:
     swapped = _translate(text, _ROT47)
     probe = text if len(text) <= _PROBE else text[: _PROBE // 2] + "\n" + text[-_PROBE // 2 :]
     # Escapes between letters stand for letters, so a word with a few of them still counts as letters.
-    texty = _texty(text) or (_WORD_ESCAPE.search(probe) is not None and _texty(_WORD_ESCAPE.sub("e", probe)))
+    texty = _texty(text)
+    if not texty:
+        escaped = _word_escapes(probe)
+        texty = escaped is not None and _texty(escaped)
     rot_texty = _wordy(swapped) or _encoded(swapped)
     # Outside text that is half letters, and in a rot47 reading that does not
     # read as words, a shift or a reversal needs words of eight letters or more
