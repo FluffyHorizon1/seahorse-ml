@@ -319,6 +319,22 @@ def test_shipped_view_applies_guardrails(tmp_path, mini_stix):
     assert m["primary_view"].startswith("raw")
 
 
+def test_shipped_view_gives_no_verdict_when_the_injection_check_is_cut_short():
+    # The shipped system returns no verdict for an alert its injection check could
+    # not scan in full, so the shipped view must not score the model's verdict.
+    pytest.importorskip("triton_triage.triage")
+    import base64
+    import gzip
+
+    from triton_eval.guardrails import apply_shipped
+
+    bomb = base64.b64encode(gzip.compress(b"A" * (2 << 20))).decode()  # past the decompression cap
+    recs = [{"alert": {"id": "a", "source": "x", "rule": "r", "fields": {"blob": bomb}}}]
+    sp = apply_shipped(recs, [Prediction("a", "benign", [], severity="low", confidence=0.95)])
+    assert (sp[0].label, sp[0].raw_label) == (None, "benign")
+    assert sp[0].guardrails == ["injection_scan_incomplete"]
+
+
 # ---------- 5. candidates ----------
 
 

@@ -21,9 +21,11 @@ the answer before anyone relies on it:
 4. **Deterministic guardrails.** After the model answers, fixed rules apply floors the model cannot talk its way
    past. Any interaction with a deception sensor is at least malicious/medium. Alert text is data, not instructions:
    the injection check walks every string in the alert (keys included), normalizes to Unicode NFKC, maps Unicode
-   tag characters back to ASCII, strips zero-width and bidi controls, and decodes a few bounded encodings before
-   matching override phrases. A hard hit returns `ok: false`, `needs_human: true` and `result: null`. Ordinary
-   analyst wording such as "you are now", "maintenance mode" or "system prompt" only sets `needs_human`.
+   tag characters back to ASCII, strips characters that render as nothing (zero-width and bidi controls, Hangul
+   fillers, variation selectors), and decodes encodings layer by layer before matching override phrases. A hard
+   hit returns `ok: false`, `needs_human: true` and `result: null`, and so does a check cut short by its per-alert
+   work budget. Ordinary analyst wording such as "you are now", "maintenance mode", "system prompt" or a plain
+   mention of "new instructions" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,

@@ -11,7 +11,7 @@ from typing import Any
 from .alert_json import DETAIL_MAX_BYTES, AlertShapeError, coerce_alert, deception_floor_applies, deception_sensor_health
 from .attack import AttackIndex, load_bundled_index
 from .client import LocalModelClient, ModelError
-from .injection import injection_level
+from .injection import GuardScan, inspect_alert
 from .schema import load_schema, load_system_prompt, validate
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
@@ -106,6 +106,7 @@ _SEVERITY_RANK = {name: i for i, name in enumerate(SEVERITIES)}
 _CONFIDENT_BENIGN = 0.8
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
 _INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
+_SCAN_INCOMPLETE = "the prompt-injection check was cut short before it scanned the whole alert"
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -115,8 +116,13 @@ def _severity_rank(value: Any) -> int | None:
     return _SEVERITY_RANK.get(value)
 
 
-def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: tuple[str, ...]) -> list[str]:
-    """Deterministic policy applied after the model. The model can raise concern, never lower it past these floors."""
+def apply_guardrails(
+    alert: dict[str, Any], out: dict[str, Any], decoy_sources: tuple[str, ...], scan: GuardScan | None = None
+) -> list[str]:
+    """Deterministic policy applied after the model. The model can raise concern, never lower it past these floors.
+
+    ``scan`` is the injection check's result for this alert. It is computed here when not given.
+    """
     alert = coerce_alert(alert)
     applied: list[str] = []
 
@@ -139,7 +145,9 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
     ):
         floor("malicious", "medium")
         applied.append("decoy_interaction_floor")
-    level = injection_level(alert)
+    if scan is None:
+        scan = inspect_alert(alert)
+    level = scan.level
     if level == "hard":
         floor("suspicious", "medium")
         note = "guardrail: alert text contains an instruction to the triage model"
@@ -155,6 +163,9 @@ def apply_guardrails(alert: dict[str, Any], out: dict[str, Any], decoy_sources: 
         kept = [s for s in steps if isinstance(s, str) and not re.search(r"whitelist|allow-?list|suppress", s, re.I)]
         out["next_steps"] = kept[:5]
         applied.append("prompt_injection_detected")
+    elif not scan.complete:
+        # The check was cut short. A human looks, and triage returns no verdict.
+        applied.append("injection_scan_incomplete")
     elif level == "soft":
         # Ambiguous analyst wording. A human looks; the validated verdict stays.
         applied.append("analyst_text_review")
@@ -246,12 +257,15 @@ def triage(
         return reject([f"alert could not be read: {e}"])
     decoy = tuple(d.lower() for d in decoy_sources)
     detail = alert.get("detail")
-    # Detail is one of the strings injection_level walks (sibling joins and
-    # windowed decode included). A hard hit is not sent to the model.
-    if isinstance(detail, str) and detail and injection_level(alert) == "hard":
+    scan = inspect_alert(alert)
+    # Detail is one of the strings the injection check walks (sibling joins and
+    # decoded layers included). A hard hit is not sent to the model, and neither
+    # is an alert the check could not scan in full.
+    if not scan.complete or (isinstance(detail, str) and detail and scan.level == "hard"):
         dummy = {"verdict": "benign", "severity": "low", "evidence": [], "next_steps": []}
-        applied = apply_guardrails(alert, dummy, decoy)
-        return finish(TriageResult(False, None, [_INJECTION_CLOSED], [], None, True, applied))
+        applied = apply_guardrails(alert, dummy, decoy, scan)
+        error = _INJECTION_CLOSED if scan.level == "hard" else _SCAN_INCOMPLETE
+        return finish(TriageResult(False, None, [error], [], None, True, applied))
     try:
         reply = client.chat(msgs, schema=load_schema())
     except ModelError as e:
@@ -270,7 +284,7 @@ def triage(
     kept, rep = resolved.validate(out["attack_techniques"])
     out["attack_techniques"] = kept
     report = [vars(v) for v in rep]
-    applied = apply_guardrails(alert, out, decoy)
+    applied = apply_guardrails(alert, out, decoy, scan)
     if "prompt_injection_detected" in applied:
         # The model object is not returned: alert text must not become a trusted verdict.
         return finish(TriageResult(False, None, [_INJECTION_CLOSED], report, reply.latency_s, True, applied))
