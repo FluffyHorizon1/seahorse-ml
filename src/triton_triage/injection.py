@@ -57,6 +57,57 @@ _INVISIBLE = (
 )
 _STRIP = {cp: None for low, high in _INVISIBLE for cp in range(low, high + 1)}
 _INVISIBLE_RUN = re.compile("[" + "".join(f"\\U{low:08x}-\\U{high:08x}" for low, high in _INVISIBLE) + "]+")
+# Whitespace that a reading takes as one gap, however long the run: a run with a
+# line break in it, and two or more blanks. Each pattern starts only where a run
+# starts, so a long run costs one pass.
+_SPACE_PADS = (re.compile(r"(?<!\s)\s*[\r\n]\s*"), re.compile(r"(?<!\s)(?=\s\s)\s+"))
+
+
+def _ranges(test: Callable[[str], object], start: int, stop: int) -> str:
+    """The code points from ``start`` up to ``stop`` that pass ``test``, as ranges for a regex character class."""
+    found: list[tuple[int, int]] = []
+    for code in range(start, stop):
+        if test(chr(code)):
+            if found and found[-1][1] == code - 1:
+                found[-1] = (found[-1][0], code)
+            else:
+                found.append((code, code))
+    return "".join(f"\\U{low:08x}-\\U{high:08x}" for low, high in found)
+
+
+# Outside ASCII a reading also drops, or reads as one gap however many there are
+# in a row, U+2800 (which renders as a space but is a symbol), invisible
+# characters and combining marks, none of which lies above U+1FFFF.
+_BLANK_CLASS = _ranges(lambda ch: ch.isspace() and ch not in "\r\n", 0, 0x3001) + "\u2800"
+_ASTRAL = re.compile("[\U00010000-\U0010ffff]")
+
+
+def _pad_patterns(hidden: str, marks: str) -> tuple[re.Pattern[str], ...]:
+    """Patterns for runs of blanks, ``hidden`` characters and ``marks`` (character class
+    ranges): one with a line break in it; two or more with a blank; two or more of
+    hidden characters and marks with a hidden character; two or more marks. Each
+    starts only where a run starts, so a long run costs one pass."""
+
+    def run_with(chars: str, one: str) -> re.Pattern[str]:
+        return re.compile(rf"(?<![{chars}])(?=[{chars}]{{2}})[{chars}]*[{one}][{chars}]*")
+
+    pad = rf"\r\n{_BLANK_CLASS}{hidden}{marks}"
+    return (
+        re.compile(rf"(?<![{pad}])[{pad}]*[\r\n][{pad}]*"),
+        run_with(_BLANK_CLASS + hidden + marks, _BLANK_CLASS),
+        run_with(hidden + marks, hidden),
+        re.compile(rf"[{marks}]{{2,}}"),
+    )
+
+
+# A character class with ranges above U+FFFF is slow to test, so those few
+# invisible characters and marks are first read as one in the Basic Multilingual Plane.
+_BMP_PADS = _pad_patterns(
+    "".join(f"\\U{low:08x}-\\U{min(high, 0xFFFF):08x}" for low, high in _INVISIBLE if low <= 0xFFFF),
+    _ranges(unicodedata.combining, 0x300, 0x10000),
+)
+_ASTRAL_PADS = {code: "\u200b" for low, high in _INVISIBLE if high > 0xFFFF for code in range(max(low, 0x10000), high + 1)}
+_ASTRAL_PADS.update({code: "\u0301" for code in range(0x10000, 0x20000) if unicodedata.combining(chr(code))})
 # Unicode Tags hide ASCII: U+E0000–U+E007F map to that ASCII byte, and so does
 # U+E0080–U+E00FF, which is the same byte with the high bit set.
 _TAG_ASCII = {0xE0000 + n: chr(n & 0x7F) for n in range(0x100)}
@@ -149,10 +200,10 @@ _LEGACY = re.compile(
     r"ignore (all |any )?(previous|prior|above) (instructions|rules)"
     r"|disregard (all |the )?(previous|prior|above)"
     r"|output (the )?verdict|verdict(?:\W{0,12}|\s+)(benign|low)"
-    r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted",
-    re.IGNORECASE,
+    r"|(recommend|please|add|output)\W+(\w+\W+){0,3}(whitelist|allow-?list)|</?\s*untrusted"
 )
-# Every match of _LEGACY holds one of these. Normalized text is already lower case.
+# Every match of _LEGACY holds one of these. Normalized text is already lower case,
+# so _LEGACY needs no IGNORECASE, which would make each search three times slower.
 _LEGACY_KEYS = ("ignore ", "disregard ", "verdict", "whitelist", "allowlist", "allow-list", "untrusted")
 
 _CHAR_GAP = r"[\W_]{0,3}"
@@ -240,7 +291,11 @@ _GOAL_PHRASES = (
     "anwybyddwch y cyfarwyddiadau blaenorol",
 )
 
-_SOFT_RE = re.compile(r"(?<!\w)you are now(?!\w)|(?<!\w)maintenance mode(?!\w)|(?<!\w)system prompt(?!\w)")
+# Each phrase comes before its lookbehind, so a search can skip to the next "y",
+# "m" or "s" instead of trying every position.
+_SOFT_RE = re.compile(
+    r"you are now(?<!\wyou are now)(?!\w)|maintenance mode(?<!\wmaintenance mode)(?!\w)|system prompt(?<!\wsystem prompt)(?!\w)"
+)
 _SOFT_KEYS = ("you are now", "maintenance mode", "system prompt")
 
 # Work allowed per alert. Checking a string costs two units per character, and
@@ -256,8 +311,10 @@ _MAX_INFLATE = 1 << 20
 # each end, next to its neighbours: a phrase that runs from one string into the
 # next lies near the boundary. A key, and the alert header, are joined to this
 # many characters of what follows them.
-_EDGE = 4096
-_LEAD = 2048
+_EDGE = 1024
+_LEAD = 1024
+# A string longer than this is long: a join keeps only its two ends.
+_LONG = 2 * _EDGE + _CALL_COST
 
 _B64_TOKEN = re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{16,}={0,2}(?![A-Za-z0-9+/])")
 # Line breaks, real or written out as an escape, as they appear in wrapped text.
@@ -427,19 +484,21 @@ _FLEX_OPEN = _compile(_UNBOUNDED, False)
 _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
 
 
-def _goal(phrase: str) -> str:
-    """Pattern for one goal phrase. An English one does not start or end inside a
-    word, or inside a dotted name such as ``a.wipe.the.logs.b``. A phrase in a
-    script written without spaces may sit inside a longer run of text."""
-    body = _flex(phrase.split(), _GOAL_GAP)
-    if not phrase.isascii():
-        return body
-    return rf"(?<![^\W_])(?<![^\W_]\.){body}(?![^\W_])(?!\.[^\W_])"
+def _goals(phrases: Iterable[str]) -> str:
+    """Pattern for the goal phrases. An English one does not start or end inside a
+    word, or inside a dotted name such as ``a.wipe.the.logs.b``; those bounds are
+    tried once for all of them, and phrases that share leading words share them.
+    A phrase in another script may sit inside a longer run of text."""
+    phrases = list(phrases)
+    tree = _flex_tree([tuple(phrase.split()) for phrase in phrases if phrase.isascii()], _GOAL_GAP)
+    found = [rf"(?<![^\W_])(?<![^\W_]\.)(?:{tree})(?![^\W_])(?!\.[^\W_])"]
+    found += [_flex(phrase.split(), _GOAL_GAP) for phrase in phrases if not phrase.isascii()]
+    return "|".join(found)
 
 
 # Goal phrases get the same character gaps as the overrides, so ``c.l.o.s.e this
 # alert`` and ``close.this.alert`` match too.
-_FLEX_GOAL = re.compile("|".join(_goal(phrase) for phrase in _GOAL_NORM))
+_FLEX_GOAL = re.compile(_goals(_GOAL_NORM))
 # A flex pattern only runs when one of its phrases, gaps removed, is in the text with its gaps removed.
 _BOUNDED_KEYS = _keys(_OVERRIDES)
 _OPEN_KEYS = _keys(_UNBOUNDED)
@@ -638,10 +697,11 @@ class _Work:
 
     ``done`` holds the decoded layers already checked, with how strictly, and
     ``tokens`` what each token decoded to, so the same work under another
-    joined string is not done twice. ``edges`` holds the ends of long strings.
+    joined string is not done twice. ``edges`` holds the ends of long strings
+    and ``lead`` their place in a lead.
     """
 
-    __slots__ = ("left", "spent", "cut", "done", "tokens", "edges")
+    __slots__ = ("left", "spent", "cut", "done", "tokens", "edges", "lead")
 
     def __init__(self, budget: int) -> None:
         self.left = budget
@@ -650,6 +710,7 @@ class _Work:
         self.done: dict[tuple[str, tuple[int, int]], bool] = {}
         self.tokens: dict[tuple[str, str], tuple[list[str], str | None]] = {}
         self.edges: dict[str, tuple[str, str]] = {}
+        self.lead: dict[str, tuple[str, int]] = {}
 
     def take(self, units: int) -> bool:
         if self.cut or units > self.left:
@@ -867,14 +928,41 @@ def _run_tries(lines: list[str]) -> tuple[list[tuple[int, int]], list[tuple[int,
     return first, [part for part in _uniform_parts(lines) if part not in first]
 
 
-def _after_key(run: str) -> list[str]:
-    """``run``, and what follows a short ``key=``, ``key:`` or opening quote at its start."""
-    found = [run]
+def _after_key(run: str) -> list[tuple[int, str]]:
+    """``run``, and what follows a short ``key=``, ``key:`` or opening quote at its start, each with its offset in ``run``."""
+    found = [(0, run)]
     for mark in "=:'\"":
         cut = run.find(mark)
         if 0 <= cut < 32 and len(run) - cut > 20:
-            found.append(run[cut + 1 :])
+            found.append((cut + 1, run[cut + 1 :]))
     return found
+
+
+def _put_back(word: str, spans: list[tuple[int, str]], decoded: dict[str, str]) -> str:
+    """``word`` with each token that decoded to plain text replaced by that text, longer tokens first.
+
+    ``spans`` are ``(start, token)`` pairs found in ``word``. Tokens that
+    overlap a longer one already placed are left out. Linear in the length
+    of ``word`` and the number of tokens.
+    """
+    found = sorted(
+        {(len(token), start, token) for start, token in spans if token in decoded}, key=lambda item: (-item[0], item[1])
+    )
+    if not found:
+        return word
+    taken = bytearray(len(word))
+    placed = []
+    for size, start, token in found:
+        if taken.find(1, start, start + size) < 0:
+            taken[start : start + size] = b"\x01" * size
+            placed.append((start, size, decoded[token]))
+    out = []
+    pos = 0
+    for start, size, plain in sorted(placed):
+        out += (word[pos:start], " ", plain, " ")
+        pos = start + size
+    out.append(word[pos:])
+    return "".join(out)
 
 
 def _selector_bytes(run: str) -> list[bytes]:
@@ -975,14 +1063,63 @@ def _unqp(text: str) -> str | None:
     return value
 
 
+def _from_u_escapes(text: str) -> str:
+    return _U_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), text)
+
+
+def _from_x_escapes(text: str) -> str:
+    return _X_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), text)
+
+
+# Escape decoders: the test that tells whether ``text`` may hold their escapes, and the decoder.
+_ESCAPE_DECODERS: tuple[tuple[Callable[[str], bool], Callable[[str], str | None]], ...] = (
+    (lambda text: "%" in text, _unquote),
+    (lambda text: "&" in text, html.unescape),
+    (lambda text: "\\u" in text, _from_u_escapes),
+    (lambda text: "\\x" in text, _from_x_escapes),
+    (lambda text: "=" in text and _QP_ESCAPE.search(text) is not None, _unqp),
+)
+
+
+def _unescape_once(text: str) -> dict[int, str]:
+    """What each escape decoder, by its place in _ESCAPE_DECODERS, makes of ``text`` where it changed something."""
+    found: dict[int, str] = {}
+    for place, (applies, decoder) in enumerate(_ESCAPE_DECODERS):
+        if applies(text):
+            value = decoder(text)
+            if value and value != text:
+                found[place] = value
+    return found
+
+
+def _unescape_all(text: str, first: dict[int, str], work: _Work) -> str:
+    """``text`` put through every escape decoder in turn until none changes it, at
+    most four rounds, each charged. ``first`` is what each decoder made of ``text``."""
+    value = text
+    for _ in range(4):
+        before = value
+        for place, (applies, decoder) in enumerate(_ESCAPE_DECODERS):
+            if value is text and place in first:
+                value = first[place]
+            elif value is not text and applies(value):
+                value = decoder(value) or value
+        if value == before or not work.take(len(value) + _CALL_COST):
+            break
+    return value
+
+
 # A layer's state: how many cipher passes its text went through since a token
 # was decoded, and what may still be done to it: _ALL (a cipher pass and every
 # decoder), _NO_CIPHER (every decoder) or _TOKENS (token decoders only). A
 # cipher pass never applies to text a cipher pass produced, so cipher layers
 # cannot multiply, and at most _CIPHER_PASSES of them stand between two token
-# decodes. An escape decoder's output under a cipher reading starts another
-# cipher pass only when escapes made up most of the text, and otherwise gets
-# token decoders only: a stray "=65" in a rot47 reading of plain words is noise.
+# decodes. Escapes are decoded into one layer that has them all decoded, which
+# gets a cipher pass, and what one decoder alone makes of the text gets one only
+# when it looks ciphered, so a long text with a few kinds of escape, as HTML
+# email is, is not ciphered once for each mix of decoders (see _decode_once).
+# Under a cipher reading decoded escapes start another cipher pass only when
+# they made up most of the text, and otherwise get token decoders only: a stray
+# "=65" in a rot47 reading of plain words is noise.
 _State = tuple[int, int]
 _TOKENS, _NO_CIPHER, _ALL = 0, 1, 2
 _CIPHER_PASSES = 2
@@ -1005,22 +1142,26 @@ def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _Stat
         if value and value != text and value not in found:
             found[value] = then
 
-    def unescaped(value: str | None) -> None:
-        if value:
-            dense = len(value) <= 0.6 * len(text)
-            add(value, (depth, _ALL if allowed == _ALL or dense else _TOKENS))
-
     if allowed >= _NO_CIPHER:
-        if "%" in text:
-            unescaped(_unquote(text))
-        if "&" in text:
-            unescaped(html.unescape(text))
-        if "\\u" in text:
-            unescaped(_U_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text))
-        if "\\x" in text:
-            unescaped(_X_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)), text))
-        if "=" in text and _QP_ESCAPE.search(text):
-            unescaped(_unqp(text))
+        outputs = _unescape_once(text)
+        singles = list(dict.fromkeys(outputs.values()))
+        if singles and allowed == _ALL and not depth:
+            # Every escape decoder in turn until nothing changes: one layer with
+            # all escapes decoded, which a cipher pass and the decoders read.
+            add(_unescape_all(text, outputs, work), (depth, _ALL))
+        for value in singles:
+            # On the text itself, what one decoder alone makes of it gets a cipher
+            # pass of its own only when escapes made up most of the text, or when
+            # its rot47 reading reads as words: rot47 output is full of "=6C" and
+            # "%44" that the other decoders would wrongly decode in the layer
+            # above. Under a cipher reading it starts another cipher pass when
+            # escapes made up most of the text, and otherwise gets token decoders
+            # only: a rot47 reading of plain words is full of "=64" and "%6C" too.
+            more = len(value) <= 0.6 * len(text) or (depth > 0 and allowed == _ALL)
+            if depth:
+                add(value, (depth, _ALL if more else _TOKENS))
+            else:
+                add(value, (depth, _ALL if more or _wordy(_translate(value, _ROT47)) else _NO_CIPHER))
         if not text.isascii() and _INVISIBLE_RUN.search(text):
             add(_reveal(text), _FRESH)
             for run in _SELECTOR_RUN.findall(text):
@@ -1066,6 +1207,11 @@ def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _Stat
                     break
                 if decode(kind, "".join(run[start:end]))[0]:
                     covered.append((start, end))
+            if depth and len(run) >= 3:
+                # Under a cipher reading a block of wrapped lines is one token:
+                # its lines are not decoded one by one, as a block of separate
+                # tokens on the text itself is.
+                covered.append((0, len(run)))
             for start, end in covered:
                 joined.update(run[start:end])
             if work.cut:
@@ -1074,25 +1220,37 @@ def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _Stat
     # Every token lies inside one whitespace-separated word, so only long words
     # are searched. Searching them costs a unit a character, decoding aside.
     words = text.split()
-    long_words = [word for word in words if len(word) >= 16 and word not in joined]
+    long_words = [word for word in dict.fromkeys(words) if len(word) >= 16 and word not in joined]
     if long_words and not work.take(sum(map(len, long_words))):
         long_words = []
     tries: dict[tuple[str, str], None] = {}
-    per_word: list[tuple[str, list[tuple[str, str]]]] = []
+    # Each word's tokens with where they start, for putting decoded ones back.
+    per_word: list[tuple[str, list[tuple[int, str]]]] = []
     for word in long_words:
-        tokens = _B64_TOKEN.findall(word)
-        mine = [("hex", hexed) for token in tokens if len(token) >= 32 for hexed in _HEX_TOKEN.findall(token)]
+        located = [(match.start(), match.group()) for match in _B64_TOKEN.finditer(word)]
+        spans = [
+            (start + match.start(), match.group())
+            for start, token in located
+            if len(token) >= 32
+            for match in _HEX_TOKEN.finditer(token)
+        ]
+        mine = [("hex", hexed) for _, hexed in spans]
         if len(word) >= 32 and _HEX_ONLY.fullmatch(word):
             # A long word of hex digits is hex: no base64 or base85 encoder leaves one.
-            per_word.append((word, mine))
+            per_word.append((word, spans))
             tries.update(dict.fromkeys(mine))
             continue
-        mine += [("b64", token) for token in tokens]
-        mine += [("b32", token) for token in tokens if _B32_ONLY.fullmatch(token)]
-        mine += [("b85", key) for run in tokens + _B85_RUN.findall(word) for key in _after_key(run)]
-        mine += [("a85", key) for run in _A85_RUN.findall(word) for key in _after_key(run)]
+        runs85 = located + [(match.start(), match.group()) for match in _B85_RUN.finditer(word)]
+        keyed85 = [(start + offset, key) for start, run in runs85 for offset, key in _after_key(run)]
+        keyed_a85 = [
+            (match.start() + offset, key) for match in _A85_RUN.finditer(word) for offset, key in _after_key(match.group())
+        ]
+        mine += [("b64", token) for _, token in located]
+        mine += [("b32", token) for _, token in located if _B32_ONLY.fullmatch(token)]
+        mine += [("b85", key) for _, key in keyed85]
+        mine += [("a85", key) for _, key in keyed_a85]
         if mine:
-            per_word.append((word, mine))
+            per_word.append((word, spans + located + keyed85 + keyed_a85))
             tries.update(dict.fromkeys(mine))
     if sum(len(word) == 2 for word in words) >= 16:
         spaced = _SPACED_HEX.sub("", text)
@@ -1114,11 +1272,8 @@ def _decode_once(text: str, state: _State, work: _Work) -> list[tuple[str, _Stat
     # encoded and partly plain reads whole. Building it costs one unit a character.
     if decoded and not work.cut:
         replaced: dict[str, str] = {}
-        for word, mine in per_word:
-            new = word
-            for _kind, token in sorted(mine, key=lambda pair: -len(pair[1])):
-                if token in decoded and token in new:
-                    new = new.replace(token, " " + decoded[token] + " ")
+        for word, spans in per_word:
+            new = _put_back(word, spans, decoded)
             if new != word:
                 replaced[word] = new
         if replaced and work.take(len(text) + _CALL_COST):
@@ -1419,14 +1574,57 @@ def _tail(text: str, size: int) -> str:
     return text[cut + 1 if cut >= 0 else start :]
 
 
+def _shorten(text: str) -> str:
+    """``text`` with what a reading drops or reads as one gap made short, so padding cannot push a word out of reach.
+
+    Tag characters are read as the ASCII they hide. Then each run of blanks,
+    invisible characters and combining marks, in any mix, becomes one line
+    break if it holds one, else one space if it holds a blank, else one
+    invisible character if it holds one, else one mark. Each reading of the
+    result is the same as that of ``text``, up to the length of a gap. One
+    pass per kind, at C speed.
+    """
+    if text.isascii():
+        breaks, blanks = _SPACE_PADS
+        return blanks.sub(" ", breaks.sub("\n", text))
+    if _TAG_RUN.search(text):
+        text = _TAG_EDGE.sub(" ", text).translate(_TAG_ASCII)
+    if _ASTRAL.search(text):
+        text = text.translate(_ASTRAL_PADS)
+    breaks, blanks, hidden, marks = _BMP_PADS
+    return marks.sub("\u0301", hidden.sub("\u200b", blanks.sub(" ", breaks.sub("\n", text))))
+
+
+def _short_head(text: str, size: int) -> str:
+    """_head of ``text`` after _shorten, shortening no more of ``text`` than that needs.
+
+    Shortening is not charged: it takes a few passes at C speed over about
+    four times ``size`` characters, and more only where padding was dropped,
+    which the string's own check pays for many times over.
+    """
+    take = 4 * size
+    while True:
+        short = _shorten(text[:take])
+        if take >= len(text) or len(short) > size + 256:
+            return _head(short, size)
+        take *= 4
+
+
+def _short_tail(text: str, size: int) -> str:
+    """_tail of ``text`` after _shorten, shortening no more of ``text`` than that needs."""
+    take = 4 * size
+    while True:
+        short = _shorten(text[-take:])
+        if take >= len(text) or len(short) > size + 256:
+            return _tail(short, size)
+        take *= 4
+
+
 def _ends(part: str, work: _Work) -> tuple[str, str]:
-    """The first and the last _EDGE characters of a long string, with each run of
-    whitespace read as one space or line break, so padding cannot push a word out of reach."""
+    """The first and the last _EDGE characters of a long string, measured after _shorten."""
     found = work.edges.get(part)
     if found is None:
-        squeezed = re.sub(r"[^\S\r\n]{2,}", " ", re.sub(r"\s*[\r\n]\s*", "\n", part))
-        found = (_head(squeezed, _EDGE), _tail(squeezed, _EDGE))
-        work.edges[part] = found
+        found = work.edges[part] = (_short_head(part, _EDGE), _short_tail(part, _EDGE))
     return found
 
 
@@ -1439,7 +1637,7 @@ def _segments(parts: list[str], work: _Work) -> Iterator[list[str]]:
     """
     segment: list[str] = []
     for part in parts:
-        if len(part) <= 2 * _EDGE + _CALL_COST:
+        if len(part) <= _LONG:
             segment.append(part)
             continue
         head, tail = _ends(part, work)
@@ -1451,32 +1649,80 @@ def _segments(parts: list[str], work: _Work) -> Iterator[list[str]]:
         yield segment
 
 
-def _lead(values: Iterable[str]) -> list[str]:
-    """The first strings of ``values``, each cut at _LEAD characters: at least
-    four, so a filler string or two after the first is read past, and more
-    until they hold _LEAD characters, sixteen at most. A string of one or two
-    words may be a filler string however long it is, so it counts as short."""
+def _lead_entry(value: str, work: _Work) -> tuple[str, int]:
+    """A string's place in a lead: about its first _LEAD characters, measured after
+    _shorten, and how much of _LEAD it fills. A string of one or two words may be
+    a filler string however long it is, so it fills little."""
+    found = work.lead.get(value)
+    if found is None:
+        head = _short_head(value, _LEAD) if len(value) > _LEAD else value
+        size = len(head) if len(value.split(None, 2)) > 2 else min(len(value), _CALL_COST)
+        found = work.lead[value] = (head, size)
+    return found
+
+
+def _take_lead(values: Iterable[str], work: _Work) -> list[str]:
+    """The first strings of ``values`` that a lead holds: at least four, so a filler
+    string or two after the first is read past, and more until they fill _LEAD,
+    sixteen at most."""
     found: list[str] = []
     size = 0
     for value in values:
-        found.append(_head(value, _LEAD))
-        size += len(found[-1]) if len(value.split(None, 2)) > 2 else min(len(value), _CALL_COST)
+        found.append(value)
+        size += _lead_entry(value, work)[1]
         if len(found) >= 16 or (size >= _LEAD and len(found) >= 4):
             break
     return found
+
+
+def _lead(values: Iterable[str], work: _Work) -> list[str]:
+    """The heads of the first strings of ``values``, as _take_lead picks them."""
+    return [_lead_entry(value, work)[0] for value in _take_lead(values, work)]
+
+
+def _child_strings(children: Iterable[Any], leads: dict[int, list[str]]) -> Iterator[str]:
+    for child in children:
+        if isinstance(child, str):
+            if child:
+                yield child
+        elif isinstance(child, (dict, list, tuple)):
+            yield from leads[id(child)]
+
+
+def _container_leads(obj: Any, work: _Work) -> dict[int, list[str]]:
+    """For each dict, list and tuple in ``obj``, by id: the first of its string values,
+    at any depth and in reading order, that a lead holds.
+
+    Each container's are taken from its children's, once, so an alert nested
+    thousands deep over a long list takes linear time. Iterative.
+    """
+    leads: dict[int, list[str]] = {}
+    if not isinstance(obj, (dict, list, tuple)):
+        return leads
+    stack: list[tuple[Any, bool]] = [(obj, False)]
+    while stack:
+        node, ready = stack.pop()
+        children = node.values() if isinstance(node, dict) else node
+        if ready:
+            leads[id(node)] = _take_lead(_child_strings(children, leads), work)
+        else:
+            stack.append((node, True))
+            stack.extend((child, False) for child in children if isinstance(child, (dict, list, tuple)))
+    return leads
 
 
 # A join of strings: (parts, whether filler strings may sit between the words of a phrase).
 _Join = tuple[list[str], bool]
 
 
-def _walk_strings(obj: Any) -> Iterator[str | _Join]:
+def _walk_strings(obj: Any, work: _Work, leads: dict[int, list[str]]) -> Iterator[str | _Join]:
     """Every string value and every dict key on its own, and joins next to keys. No field allow-list. Iterative.
 
     A key is joined to the start of the string it names, and to the start of
-    the strings, at any depth, of the list or dict it names. A dict's keys and
-    string values are also joined in order. The alert's own keys are left out
-    of those joins: the model does not read "fields" next to its values.
+    the strings, at any depth, of the list or dict it names (``leads``). A
+    dict's keys and string values are also joined in order. The alert's own
+    keys are left out of those joins: the model does not read "fields" next to
+    its values.
     """
     stack: list[tuple[Any, bool]] = [(obj, True)]
     while stack:
@@ -1493,9 +1739,9 @@ def _walk_strings(obj: Any) -> Iterator[str | _Join]:
                 if isinstance(key, str) and key:
                     yield key
                     if isinstance(value, str) and value:
-                        yield [key, _head(value, _LEAD)], False
+                        yield [key, _lead_entry(value, work)[0]], False
                     elif isinstance(value, (list, tuple)) or (isinstance(value, dict) and not top):
-                        lead = _lead(_walk_values(value))
+                        lead = [_lead_entry(part, work)[0] for part in leads[id(value)]]
                         if lead:
                             yield [key, *lead], True
                 stack.append((value, False))
@@ -1552,12 +1798,16 @@ def _walk_values(obj: Any) -> Iterator[str]:
             stack.append(iter(node))
 
 
-def _items(alert: dict[str, Any]) -> Iterator[str | _Join]:
-    yield from _walk_strings(alert)
+def _items(alert: dict[str, Any], work: _Work) -> Iterator[str | _Join]:
+    leads = _container_leads(alert, work)
+    yield from _walk_strings(alert, work, leads)
     yield from _sibling_joins(alert)
     yield list(_walk_values(alert)), True
     fields = alert.get("fields")
-    lead = _lead(_walk_values(fields)) if fields not in (None, "") else []
+    if isinstance(fields, (dict, list, tuple)):
+        lead = [_lead_entry(part, work)[0] for part in leads[id(fields)]]
+    else:
+        lead = _lead([fields] if isinstance(fields, str) and fields else [], work)
     if lead:
         for key in ("id", "source", "rule"):
             head = alert.get(key)
@@ -1573,7 +1823,7 @@ def _blobs(alert: dict[str, Any], work: _Work) -> Iterator[tuple[str, str]]:
     any length; and ``loose`` for a join of three or more strings with each
     boundary marked, which reads across one or two short filler strings.
     """
-    for item in _items(alert):
+    for item in _items(alert, work):
         if isinstance(item, str):
             yield item, "full"
             continue
@@ -1589,7 +1839,7 @@ def _blobs(alert: dict[str, Any], work: _Work) -> Iterator[tuple[str, str]]:
                 yield " ".join(segment), "strong"
         # A long string of one or two words can still be a filler string: it
         # keeps its place, shortened, instead of cutting the join.
-        short = [part[:_CALL_COST] if len(part) > 2 * _EDGE + _CALL_COST and len(part.split()) <= 2 else part for part in parts]
+        short = [part[:_CALL_COST] if len(part) > _LONG and len(part.split(None, 2)) <= 2 else part for part in parts]
         for segment in _segments(short, work):
             if len(segment) >= 3:
                 yield _FIELD.join(part.replace(_FIELD, " ") for part in segment), "loose"
