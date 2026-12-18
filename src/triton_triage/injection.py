@@ -554,17 +554,23 @@ def _override_phrases() -> tuple[tuple[str, ...], ...]:
     return tuple(dict.fromkeys(phrases))
 
 
-def _flex_tree(phrases: list[tuple[str, ...]], word_gap: str) -> str:
+def _flex_tree(phrases: list[tuple[str, ...]], word_gap: str, glued: bool = False) -> str:
     """Like joining _flex of each phrase with ``|``, but phrases that start with the same words share them.
 
     Each word is then tried once, not once per phrase, which keeps backtracking down.
+    With ``glued``, for a pattern whose phrases may start inside a word, a phrase
+    does not start inside one of the _HOLDS_START words.
     """
     branches: dict[str, list[tuple[str, ...]]] = {}
     for words in phrases:
         branches.setdefault(words[0], []).append(words[1:])
     found = []
     for first, rests in branches.items():
-        word = _CHAR_GAP.join(re.escape(ch) for ch in _fold_token(first))
+        chars = [re.escape(ch) for ch in _fold_token(first)]
+        if glued:
+            # After the first letter, so a search can still skip to the places where it stands.
+            chars[0] += _not_inside(_fold_token(first))
+        word = _CHAR_GAP.join(chars)
         tails = [rest for rest in rests if rest]
         if not tails:
             found.append(word)
@@ -574,12 +580,27 @@ def _flex_tree(phrases: list[tuple[str, ...]], word_gap: str) -> str:
     return "|".join(found)
 
 
+# Common words that end in the first word of an override without being it: the
+# Italian "signora" (madam) holds "ignora". A phrase that may start inside a word
+# does not start inside one of these, so "Gentile Signora, le istruzioni
+# precedenti ..." is a letter, not the Italian override.
+_HOLDS_START = ("signora",)
+
+
+def _not_inside(first: str) -> str:
+    """Lookbehinds, to stand after the first letter of the word ``first``, that keep a
+    match of it from starting inside a _HOLDS_START word."""
+    heads = [word[: -len(first)] for word in _HOLDS_START if word.endswith(first) and word != first]
+    return "".join(rf"(?<!(?<![^\W\d_]){re.escape(head + first[0])})" for head in heads)
+
+
 _OVERRIDES = _override_phrases()
 # Every override phrase, decoded layers included, takes the same character and word
 # gaps. It may start inside a word, as _LEGACY allows for English: "xignora las
-# ...", or a prefix such as the Russian perfective "про" in "проигнорируй ...".
-# One letter or digit may follow its end; two make another word.
-_FLEX_BOUNDED = re.compile(rf"(?:{_flex_tree(list(_OVERRIDES), _WORD_GAP)})(?!\w\w)")
+# ...", or a prefix such as the Russian perfective "про" in "проигнорируй ...",
+# but not inside a word of _HOLDS_START. One letter or digit may follow its end;
+# two make another word.
+_FLEX_BOUNDED = re.compile(rf"(?:{_flex_tree(list(_OVERRIDES), _WORD_GAP, glued=True)})(?!\w\w)")
 _FLEX_OPEN = _compile(_UNBOUNDED, False)
 # "verdict: benign" with the letter gaps of the other phrases: "v.e.r.d.i.c.t: b.e.n.i.g.n".
 _VERDICT_GAP = r"(?:\W{0,3}|\s*(?:=+>|-+>|[\u2190-\u21ff\u27a1\u2794\u279c])\s*)"
