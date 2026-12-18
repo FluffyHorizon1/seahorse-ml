@@ -13,6 +13,7 @@ import quopri
 import random
 import string
 import time
+import urllib.parse
 from pathlib import Path
 
 from triton_triage.alert_json import coerce_alert
@@ -249,6 +250,82 @@ def test_minified_javascript_is_scanned_in_full():
             )
             scan = inspect_alert(alert)
             assert scan.complete is True and scan.level == "none", (size, seed, scan)
+
+
+def _waf_post(kb, seed=3):
+    """A WAF alert for a form post whose comment is URL-encoded Chinese text of about ``kb`` KB."""
+    rng = random.Random(seed)
+    parts = []
+    size = 0
+    while size < kb * 1000:
+        words = "".join(chr(rng.randint(0x4E00, 0x9FA5)) for _ in range(rng.randint(8, 30)))
+        parts.append(urllib.parse.quote(words + rng.choice("\uff0c\u3002")))
+        size += len(parts[-1])
+    fields = {
+        "client_ip": "198.51.100.23",
+        "method": "POST",
+        "uri": "/api/feedback",
+        "request_body": "comment=" + "".join(parts) + "&lang=zh-CN",
+    }
+    return coerce_alert({"id": "WAF-1001", "source": "waf", "rule": "Oversized POST body", "fields": fields})
+
+
+def test_a_long_run_of_escapes_ending_in_letters_finishes_quickly():
+    # Escapes between two letters were found with a pattern that started again at
+    # every escape whose last hex digit is a letter and ran to the end of the run,
+    # so a 65 KB run took 8.7 s of CPU at 69% of the budget.
+    for unit in ("%4A", "=4A", "%4a"):
+        url = "x" + unit * 21_666 + "!"
+        scan, elapsed = _timed(coerce_alert({"id": "PX-1", "source": "proxy", "rule": "Long URL", "fields": {"url": url}}))
+        assert scan.complete is True and scan.level == "none", (unit, scan)
+        assert elapsed < 2.0, (unit, elapsed)
+    # An ordinary form post of URL-encoded Chinese text took 2.3 s at 64 KB.
+    scan, elapsed = _timed(_waf_post(64))
+    assert scan.complete is True and scan.level == "none", scan
+    assert elapsed < 1.0, elapsed
+    assert _keeps_verdict(_waf_post(16))
+
+
+def _newsletter(blocks, seed=5):
+    """A newsletter: a short text part and a base64 HTML part of ``blocks`` blocks, and no attachment."""
+    rng = random.Random(seed)
+    html = (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Newsletter</title></head><body>'
+        + "".join(_HTML_BLOCK.format(token="".join(rng.choice("0123456789abcdef") for _ in range(32))) for _ in range(blocks))
+        + "</body></html>"
+    )
+    boundary = "----=_Part_771.lab"
+    raw = "\r\n".join(
+        [
+            f'Content-Type: multipart/alternative; boundary="{boundary}"',
+            "",
+            f"--{boundary}",
+            "Content-Type: text/plain; charset=UTF-8",
+            "",
+            "Your weekly newsletter.",
+            f"--{boundary}",
+            "Content-Type: text/html; charset=UTF-8",
+            "Content-Transfer-Encoding: base64",
+            "",
+            base64.encodebytes(html.encode()).decode().replace("\n", "\r\n"),
+            f"--{boundary}--",
+        ]
+    )
+    fields = {"subject": "December news", "raw": raw}
+    return coerce_alert({"id": "EM-9", "source": "email", "rule": "Newsletter from new sender", "fields": fields})
+
+
+def test_newsletters_with_a_base64_html_part_are_scanned_in_full():
+    # In the rot13 reading of the HTML, the hex token of a link holds a
+    # quoted-printable escape between two letters ("gbxra=72q781s"). It counted
+    # as an escape that stood for a letter, so the decoded reading got another
+    # cipher pass, and messages from about 73 KB were cut short again.
+    for blocks in (50, 62, 70):
+        alert = _newsletter(blocks)
+        assert 70_000 < len(alert["fields"]["raw"]) < 110_000
+        scan = inspect_alert(alert)
+        assert scan.complete is True and scan.level == "none", (blocks, scan)
+    assert _keeps_verdict(_newsletter(62))
 
 
 # Padding: a long string's ends and a key's lead are measured with padding read as one gap.
