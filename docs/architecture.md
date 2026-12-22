@@ -25,6 +25,7 @@
   with no external services. Triage output names the index version. With no caller index and no packaged
   `data/attack_index.json`, technique checks fail closed instead of being skipped.
 - **Alert mapping.** `to_triage_alert` (`src/triton_triage/siem_map.py`) projects a SecureSeaHorse `/api/alerts` row onto `id`, `source`, `rule`, `category`, `fields` and optional `detail`. `category` is kept so the deception floor and the sensor-health exemption still apply. Attacker-controlled columns and unknown keys sit in `fields`. Header strings are length-capped and type-checked. The mapper does not write to the SIEM. See `docs/siem-alert-mapping.md`.
+- **Triton Chat pack.** `chatkb/` is first-party product text. `load_pack` checks its checksums. Technique cards and Sigma titles are built from local files and are not bundled. Chat stays advisory. See `chatkb/README.md`.
 - **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, a
   missing ATT&CK index, and a hard prompt-injection hit return `ok: false`, `needs_human: true` and
   `result: null`. Over-long text is rejected, not truncated. The injection check walks every alert string, decodes

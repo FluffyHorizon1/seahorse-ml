@@ -107,6 +107,7 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `src/triton_triage/attack.py` | ATT&CK index, retrieval (BM25) and ID validation |
 | `src/triton_triage/client.py` | Generic local model client (local model runtime or compatible chat API) |
 | `eval/` | QA evaluation harness (CPU-only tests; LANL data stays out of git) |
+| `chatkb/` | Triton Chat knowledge pack: first-party product text, checksummed, advisory only |
 | `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `examples/alerts/` | Generic example alerts |
@@ -137,7 +138,13 @@ memorisation of the shared source host and its users. One source host originates
 events; many held-out events share a user with train. The no-leakage claim covers keys, windows,
 the held host and near-duplicates, not entities.
 
-The harness itself is documented in `eval/README.md`.
+The harness itself is documented in `eval/README.md`. Public CI scores `public-v1` with
+`python -m triton_eval score-public`. That command is an offline CPU prompt-rule scorer
+(hard injection or a decoy source is malicious; every other alert abstains to
+suspicious). It is not a live model baseline and it does not call one. A live model run
+is a separate local command with `TRITON_EVAL_ALLOW_LIVE=1` and is not required in
+GitHub Actions. Only aggregate rates are printed. Do not commit prediction files or
+per-row answers.
 
 ## Licence and attribution
 
