@@ -45,7 +45,7 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 
 | `customer-siem-telemetry` | unapproved | deny | not-collected | https://github.com/FluffyHorizon1/seahorse-ml/issues/4 | n/a: excluded pending a GDPR data-protection impact assessment |
 
-| `seahorse-product-docs` | Apache-2.0 | allow | product-docs | https://github.com/FluffyHorizon1/seahorse-ml | n/a: knowledge-base pack is not committed yet |
+| `seahorse-product-docs` | Apache-2.0 | allow | product-docs | https://github.com/FluffyHorizon1/seahorse-ml | `c87ebfc1b917…` |
 
 | `unsw-nb15` | copyright, commercial use only with written author permission | deny | unsw-nb15 | https://research.unsw.edu.au/projects/unsw-nb15-dataset | n/a: excluded pending licence review |
 
