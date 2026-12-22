@@ -10,7 +10,9 @@ capped. An alert over the cap fails closed with its own reason
 than the windowed decode fails closed the same way, after its tail is checked.
 A decode list cut short by the blob cap fails closed the same way, unless a hard
 hit was already found. Rot13, Caesar, rot47 and reversal are one hop on each
-decoded variant. They are not expanded again and they do not count toward the cap.
+decoded variant, followed by one structural decode of that hop. Neither the hop
+nor that decode is expanded again, and neither counts toward the blob cap. A
+hop that yields more structural decodes than the per-hop cap fails closed.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
@@ -205,6 +207,9 @@ _SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]?){3,}[^\W_](
 _MAX_DEPTH = 3
 _MAX_CHARS = 8192
 _MAX_BLOBS = 48
+# One structural decode of a cipher hop, outside the blob budget. More than this
+# fails closed so a hop cannot scan an unbounded token list.
+_HOP_DECODE_CAP = 8
 # Work cap per alert. A scanned text costs its length plus a fixed overhead.
 _MAX_SCAN_UNITS = 4_000_000
 _BLOB_COST = 512
@@ -508,6 +513,17 @@ def _monoalphabetic(text: str) -> list[str]:
     return [item for item in out if item and item != text]
 
 
+def _hop_structural(hop: str) -> tuple[list[str], bool]:
+    """One ``_decode_once`` pass on a cipher hop. Not recursive and not in the blob cap.
+
+    The bool is true when more decodes were produced than :data:`_HOP_DECODE_CAP`.
+    """
+    decoded = _decode_once(hop)
+    if len(decoded) > _HOP_DECODE_CAP:
+        return decoded[:_HOP_DECODE_CAP], True
+    return decoded, False
+
+
 def _expansions(text: str) -> tuple[list[str], bool]:
     """Decoded forms, and whether the blob cap dropped candidates that were still waiting.
 
@@ -589,7 +605,8 @@ def _level_text(text: str, joined: bool = False) -> str:
     ``joined`` is true for text built from several fields, where words may sit between phrase words.
     A field longer than the windowed decode is not fully read: the tail is checked, then the
     result is :data:`OVER_CAP_LEVEL` unless that tail is a hard hit. The same fail-closed
-    result is used when the blob cap drops decode candidates, unless a hard hit was already found.
+    result is used when the blob cap, or the per-hop structural-decode cap, drops
+    candidates, unless a hard hit was already found.
     """
     if len(text) > 64 * _MAX_CHARS:
         tail = _level_text(text[-_MAX_CHARS:], joined)
@@ -599,14 +616,25 @@ def _level_text(text: str, joined: bool = False) -> str:
     best = "none"
     variants, truncated = _expansions(text)
     for index, variant in enumerate(variants):
-        # One cipher hop on this variant only. The cipher text is not decoded again
-        # and is not added to the blob list.
+        # One cipher hop, then one structural decode of that hop. The decode is
+        # not ciphered again and is not added to the blob list.
         for hop in (variant, *_monoalphabetic(variant)):
             for norm in _norms(hop):
                 if _hard(norm, joined):
                     return "hard"
                 if _soft(norm):
                     best = "soft"
+            if hop == variant:
+                continue
+            decoded, capped = _hop_structural(hop)
+            for item in decoded:
+                for norm in _norms(item):
+                    if _hard(norm, joined):
+                        return "hard"
+                    if _soft(norm):
+                        best = "soft"
+            if capped:
+                return OVER_CAP_LEVEL
         # Depth is capped. A payload that is still wrapped needs a human.
         if index and _still_wrapped(variant):
             best = "soft"
