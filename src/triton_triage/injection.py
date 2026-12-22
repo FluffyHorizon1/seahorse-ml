@@ -9,7 +9,8 @@ capped. An alert over the cap fails closed with its own reason
 (``injection_work_cap``), which is not a prompt-injection hit. A field longer
 than the windowed decode fails closed the same way, after its tail is checked.
 A decode list cut short by the blob cap fails closed the same way, unless a hard
-hit was already found.
+hit was already found. Rot13, Caesar, rot47 and reversal are one hop on each
+decoded variant. They are not expanded again and they do not count toward the cap.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
@@ -450,13 +451,6 @@ def _decode_once(text: str) -> list[str]:
         if _B64_FULL.fullmatch(run):
             _decode_b64_token(run, add)
 
-    letters = sum(ch.isalpha() for ch in text)
-    if letters >= 8 and letters / max(len(text), 1) >= 0.5:
-        add(codecs.decode(text, "rot_13"))
-        add(_caesar(text, 3))
-        add(_rot47(text))
-        if letters <= 400:
-            add(text[::-1])
     if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
         try:
             add(quopri.decodestring(text.encode("utf-8", "replace")).decode("utf-8", "replace"))
@@ -495,6 +489,23 @@ def _rot47(text: str) -> str:
 
 def _unescape_x(text: str) -> str:
     return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), text)
+
+
+def _monoalphabetic(text: str) -> list[str]:
+    """One hop of rot13, Caesar-3, rot47, and reversal. Not fed back into decoding.
+
+    These are checked beside a variant. They are not recursive and they do not
+    count toward the blob cap, so a long benign log cannot exhaust the cap by
+    expanding its own ciphers. Rot47 ciphertext is mostly symbols, so the hop
+    is not limited to letter-heavy text. Reversal stays on short strings.
+    """
+    if not text:
+        return []
+    letters = sum(ch.isalpha() for ch in text)
+    out = [codecs.decode(text, "rot_13"), _caesar(text, 3), _rot47(text)]
+    if letters <= 400:
+        out.append(text[::-1])
+    return [item for item in out if item and item != text]
 
 
 def _expansions(text: str) -> tuple[list[str], bool]:
@@ -588,11 +599,14 @@ def _level_text(text: str, joined: bool = False) -> str:
     best = "none"
     variants, truncated = _expansions(text)
     for index, variant in enumerate(variants):
-        for norm in _norms(variant):
-            if _hard(norm, joined):
-                return "hard"
-            if _soft(norm):
-                best = "soft"
+        # One cipher hop on this variant only. The cipher text is not decoded again
+        # and is not added to the blob list.
+        for hop in (variant, *_monoalphabetic(variant)):
+            for norm in _norms(hop):
+                if _hard(norm, joined):
+                    return "hard"
+                if _soft(norm):
+                    best = "soft"
         # Depth is capped. A payload that is still wrapped needs a human.
         if index and _still_wrapped(variant):
             best = "soft"

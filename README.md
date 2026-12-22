@@ -29,7 +29,8 @@ the answer before anyone relies on it:
    An alert over the cap fails closed with reason `injection_work_cap` (the verdict is dropped and a human
    is required). A field longer than the windowed decode fails closed the same way, after the tail of
    the field is checked. A decode list cut short by the blob cap fails closed the same way, unless a hard
-   hit was already found. That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
+   hit was already found. Rot13, Caesar, rot47 and reversal are checked once on each decoded
+   variant and are not counted toward that cap. That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
    `needs_human: true` and `result: null`. Ordinary analyst wording such as "you are now", "maintenance mode",
    "system prompt" or "new instructions" only sets `needs_human`.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
