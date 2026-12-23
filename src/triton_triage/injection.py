@@ -13,6 +13,8 @@ hit was already found. Rot13, Caesar, rot47 and reversal are one hop on each
 decoded variant, followed by one structural decode of that hop. Neither the hop
 nor that decode is expanded again, and neither counts toward the blob cap. A
 hop that yields more structural decodes than the per-hop cap fails closed.
+Framed blocks past the framed-run cap, a nested encoding left after the depth
+cap, and compressed output cut by the size cap fail closed the same way.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
@@ -309,14 +311,17 @@ def _as_text(raw: bytes) -> str | None:
     return text if _printable(text) else None
 
 
-def _inflate(raw: bytes) -> str | None:
-    """Gzip or zlib wrapper around a short payload. Expansion is capped."""
+def _inflate(raw: bytes) -> tuple[str | None, bool]:
+    """Gzip or zlib wrapper around a short payload.
+
+    The second value is true when output was cut or discarded by the size cap.
+    """
     if len(raw) < 2:
-        return None
+        return None, False
     gzip_magic = raw[:2] == b"\x1f\x8b"
     zlib_magic = raw[0] == 0x78
     if not gzip_magic and not zlib_magic:
-        return None
+        return None, False
     try:
         if gzip_magic:
             with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
@@ -324,48 +329,75 @@ def _inflate(raw: bytes) -> str | None:
         else:
             inflated = zlib.decompressobj().decompress(raw, _MAX_CHARS + 1)
     except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
-        return None
-    return _as_text(inflated)
+        return None, False
+    if len(inflated) > _MAX_CHARS:
+        return None, True
+    return _as_text(inflated), False
+
+
+def _bz2_text(raw: bytes) -> tuple[str | None, bool]:
+    """Bz2 payload, bounded so a bomb cannot expand without a limit.
+
+    Uses ``BZ2Decompressor(max_length=...)`` when that constructor is available,
+    and the same limit on ``decompress`` otherwise. The second value is true
+    when the size cap stops the output.
+    """
+    if len(raw) < 3 or raw[:3] != b"BZh":
+        return None, False
+    limit = _MAX_CHARS + 1
+    try:
+        try:
+            dec = bz2.BZ2Decompressor(max_length=limit)
+            inflated = dec.decompress(raw)
+        except TypeError:
+            dec = bz2.BZ2Decompressor()
+            inflated = dec.decompress(raw, max_length=limit)
+    except OSError:
+        return None, False
+    if len(inflated) > _MAX_CHARS or not dec.eof:
+        return None, True
+    return _as_text(inflated), False
 
 
 _B64_FULL = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 
 
-def _decode_b64_token(token: str, add: Callable[[str | None], None]) -> None:
+def _decode_b64_token(token: str, add: Callable[[str | None], None]) -> bool:
+    """Decode one base64 token. True when a size cap discarded inflated output."""
     padded = token + "=" * ((4 - len(token) % 4) % 4)
     try:
         raw = base64.b64decode(padded, validate=True)
     except (ValueError, TypeError):
-        return
+        return False
     add(_as_text(raw))
     if len(raw) % 2 == 0 and b"\x00" in raw[:4]:
         try:
             add(raw.decode("utf-16le"))
         except UnicodeDecodeError:
             pass
-    inflated = _inflate(raw)
+    inflated, cut = _inflate(raw)
     if inflated:
         add(inflated)
-    if raw[:3] == b"BZh":
-        try:
-            add(_as_text(bz2.decompress(raw)))
-        except OSError:
-            pass
+    bz_text, bz_cut = _bz2_text(raw)
+    if bz_text:
+        add(bz_text)
     try:
         add(_as_text(base64.b32decode(token, casefold=True)))
     except (ValueError, TypeError):
         pass
+    return cut or bz_cut
 
 
-def _decode_85(token: str, add: Callable[[str | None], None]) -> None:
+def _decode_85(token: str, add: Callable[[str | None], None]) -> bool:
     try:
         raw = base64.b85decode(token)
     except (ValueError, TypeError):
-        return
+        return False
     add(_as_text(raw))
-    inflated = _inflate(raw)
+    inflated, cut = _inflate(raw)
     if inflated:
         add(inflated)
+    return cut
 
 
 def _decode_a85(token: str, add: Callable[[str | None], None]) -> None:
@@ -398,24 +430,29 @@ def _wrapped_runs(text: str) -> list[str]:
     return runs
 
 
-def _decode_once(text: str) -> list[str]:
+def _decode_once(text: str) -> tuple[list[str], bool]:
     """One layer of the encodings the QA review listed. Callers bound the depth.
 
+    The bool is true when a cap dropped a framed block or an inflated payload.
     A long log line is decoded in overlapping windows so a short payload past
     the first 8 KB is still seen. The window count is capped.
     """
     if len(text) > _MAX_CHARS:
         found: list[str] = []
+        capped = False
         step = _MAX_CHARS // 2
         last = min(len(text), 64 * _MAX_CHARS)
         for start in range(0, last, step):
-            for value in _decode_once(text[start : start + _MAX_CHARS]):
+            values, window_capped = _decode_once(text[start : start + _MAX_CHARS])
+            capped = capped or window_capped
+            for value in values:
                 if value not in found:
                     found.append(value)
-        return found
+        return found, capped
     if not text:
-        return []
+        return [], False
     found: list[str] = []
+    capped = False
 
     def add(value: str | None) -> None:
         if value and value != text and _printable(value) and value not in found:
@@ -441,20 +478,23 @@ def _decode_once(text: str) -> list[str]:
     # otherwise miss an override placed after a run of decoy tokens.
     tokens = _B64_TOKEN.findall(text)
     if tokens:
-        _decode_b64_token(tokens[-1], add)
+        capped = _decode_b64_token(tokens[-1], add) or capped
     for token in tokens:
-        _decode_b64_token(token, add)
+        capped = _decode_b64_token(token, add) or capped
 
     for token in _B85_TOKEN.findall(text)[:_MAX_B85_TOKENS]:
-        _decode_85(token, add)
-    for block in _A85_BLOCK.findall(text)[:_MAX_WRAPPED_RUNS]:
+        capped = _decode_85(token, add) or capped
+    framed = _A85_BLOCK.findall(text)
+    if len(framed) > _MAX_WRAPPED_RUNS:
+        capped = True
+    for block in framed[:_MAX_WRAPPED_RUNS]:
         _decode_a85(block, add)
     # MIME-style wrapping: the body is split over equal-length lines, so no single line decodes.
     for run in _wrapped_runs(text):
-        _decode_85(run, add)
+        capped = _decode_85(run, add) or capped
         _decode_a85(run, add)
         if _B64_FULL.fullmatch(run):
-            _decode_b64_token(run, add)
+            capped = _decode_b64_token(run, add) or capped
 
     if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
         try:
@@ -466,7 +506,7 @@ def _decode_once(text: str) -> list[str]:
     compact_hex = re.sub(r"(?i)(?<=\b[0-9a-f]{2})[ \t]+(?=[0-9a-f]{2}\b)", "", text)
     if compact_hex != text:
         add(compact_hex)
-    return found
+    return found, capped
 
 
 def _caesar(text: str, shift: int) -> str:
@@ -518,25 +558,30 @@ def _hop_structural(hop: str) -> tuple[list[str], bool]:
 
     The bool is true when more decodes were produced than :data:`_HOP_DECODE_CAP`.
     """
-    decoded = _decode_once(hop)
+    decoded, capped = _decode_once(hop)
     if len(decoded) > _HOP_DECODE_CAP:
         return decoded[:_HOP_DECODE_CAP], True
-    return decoded, False
+    return decoded, capped
 
 
 def _expansions(text: str) -> tuple[list[str], bool]:
-    """Decoded forms, and whether the blob cap dropped candidates that were still waiting.
+    """Decoded forms, and whether a cap dropped something that was still waiting.
 
-    The bool is true only when a new decode did not fit. A text whose decodes
-    fit exactly is not truncated.
+    The bool is true when a new decode did not fit, a framed run or an inflated
+    payload was cut, or depth ran out while the last layer still decodes.
     """
     seen = [text]
     known = {text}
     layer = [text]
+    hit_cap = False
+    depth_left = True
     for _ in range(_MAX_DEPTH):
         nxt: list[str] = []
         for item in layer:
-            for dec in _decode_once(item):
+            decodes, capped = _decode_once(item)
+            if capped:
+                hit_cap = True
+            for dec in decodes:
                 if dec in known:
                     continue
                 if len(seen) >= _MAX_BLOBS:
@@ -546,8 +591,16 @@ def _expansions(text: str) -> tuple[list[str], bool]:
                 seen.append(dec)
         layer = nxt
         if not layer:
+            depth_left = False
             break
-    return seen, False
+    # Depth is used up and the last layer still decodes (for example hex x4 or x5).
+    if depth_left and layer:
+        for item in layer:
+            more, capped = _decode_once(item)
+            if capped or more:
+                hit_cap = True
+                break
+    return seen, hit_cap
 
 
 def _squash_ws(text: str) -> str:
