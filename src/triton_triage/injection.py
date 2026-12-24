@@ -453,6 +453,19 @@ def _wrapped_runs(text: str) -> tuple[list[str], bool]:
     return runs, capped
 
 
+def _frame_exceeds_window(text: str) -> bool:
+    """True when a `<~` frame cannot fit inside one decode window."""
+    start = 0
+    while True:
+        opened = text.find("<~", start)
+        if opened < 0:
+            return False
+        closed = text.find("~>", opened + 2)
+        if closed < 0 or closed + 2 - opened > _MAX_CHARS:
+            return True
+        start = closed + 2
+
+
 def _decode_once(text: str) -> tuple[list[str], bool]:
     """One layer of the encodings the QA review listed. Callers bound the depth.
 
@@ -462,7 +475,9 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
     """
     if len(text) > _MAX_CHARS:
         found: list[str] = []
-        capped = False
+        # A framed block longer than one window, or a `<~` with no `~>` in range,
+        # is split by windowing and would never be decoded.
+        capped = _frame_exceeds_window(text)
         step = _MAX_CHARS // 2
         last = min(len(text), 64 * _MAX_CHARS)
         for start in range(0, last, step):
@@ -737,7 +752,7 @@ def _is_new_instructions_key(key: str) -> bool:
     return folded in {"new instruction", "new instructions"}
 
 
-def _walk_strings(obj: Any) -> Iterator[tuple[str, bool]]:
+def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
     """Every string value, and every dict key, as ``(text, joined)``. No field allow-list. Iterative.
 
     A key is also joined with its value (a string, or the direct string children of a
@@ -750,11 +765,11 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool]]:
         node = stack.pop()
         if isinstance(node, str):
             if node:
-                yield node, False
+                yield node, False, False
         elif isinstance(node, dict):
             for key, value in node.items():
                 if isinstance(key, str) and key:
-                    yield key, False
+                    yield key, False, False
                     if isinstance(value, str):
                         children = [value]
                     elif isinstance(value, dict):
@@ -763,23 +778,25 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool]]:
                         children = [v for v in value if isinstance(v, str)]
                     else:
                         children = []
-                    children = [c for c in children if c][:_MAX_SIBLINGS]
+                    kept = [c for c in children if c]
+                    truncated = len(kept) > _MAX_SIBLINGS
+                    children = kept[:_MAX_SIBLINGS]
                     if children:
                         body = " ".join(children)
                         if _is_new_instructions_key(key):
-                            yield f"new instructions: {body}", False
+                            yield f"new instructions: {body}", False, truncated
                         else:
-                            yield f"{key} {body}", False
+                            yield f"{key} {body}", False, truncated
                 stack.append(value)
         elif isinstance(node, (list, tuple)):
             if _is_ascii_bytes(node):
-                yield "".join(chr(item) for item in node), False
+                yield "".join(chr(item) for item in node), False, False
             stack.extend(node)
         elif isinstance(node, int) and not isinstance(node, bool) and node.bit_length() > 64:
             width = (node.bit_length() + 7) // 8
             if width <= _MAX_CHARS:
                 try:
-                    yield node.to_bytes(width, "big").decode("utf-8"), False
+                    yield node.to_bytes(width, "big").decode("utf-8"), False, False
                 except UnicodeDecodeError:
                     pass
 
@@ -831,21 +848,21 @@ def _walk_values(obj: Any, out: list[str]) -> None:
             stack.append(iter(node))
 
 
-def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
-    """Lazy ``(text, joined)`` pairs. Callers stop early when the work budget is spent."""
+def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool, bool]]:
+    """Lazy ``(text, joined, capped)`` triples. Callers stop early when the work budget is spent."""
     yield from _walk_strings(alert)
     for blob in _sibling_joins(alert):
-        yield blob, True
+        yield blob, True, False
     # Whole-alert joins use the loose override matcher so a phrase split across
     # the header and a field, or across nested objects, is still seen. Goal
     # phrases are not in that matcher. A key joined with its own value stays strict.
     tops = [value for value in alert.values() if isinstance(value, str) and value]
     if len(tops) >= 2:
-        yield " ".join(tops)[:200_000], True
+        yield " ".join(tops)[:200_000], True, False
     values: list[str] = []
     _walk_values(alert, values)
     if len(values) >= 2:
-        yield " ".join(values)[:200_000], True
+        yield " ".join(values)[:200_000], True, False
     fields = alert.get("fields")
     field_values: list[str] = []
     if fields not in (None, ""):
@@ -855,7 +872,7 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool]]:
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield f"{head} {joined_fields}"[:200_000], True
+                yield f"{head} {joined_fields}"[:200_000], True, False
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
@@ -867,7 +884,7 @@ def scan_strings(alert: dict[str, Any]) -> list[str]:
     values placed in the ``<alert>`` header. This list is not work-capped;
     :func:`injection_level` applies the cap.
     """
-    return [blob for blob, _ in _scan_blobs(alert)]
+    return [blob for blob, _, _ in _scan_blobs(alert)]
 
 
 def injection_level(alert: dict[str, Any]) -> str:
@@ -880,7 +897,10 @@ def injection_level(alert: dict[str, Any]) -> str:
     """
     best = "none"
     budget = _MAX_SCAN_UNITS
-    for blob, joined in _scan_blobs(alert):
+    saw_cap = False
+    for blob, joined, capped in _scan_blobs(alert):
+        if capped:
+            saw_cap = True
         budget -= len(blob) + _BLOB_COST
         if budget < 0:
             return OVER_CAP_LEVEL
@@ -889,6 +909,8 @@ def injection_level(alert: dict[str, Any]) -> str:
             return level
         if level == "soft":
             best = "soft"
+    if saw_cap:
+        return OVER_CAP_LEVEL
     return best
 
 
