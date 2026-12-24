@@ -324,13 +324,18 @@ def _inflate(raw: bytes) -> tuple[str | None, bool]:
         return None, False
     try:
         if gzip_magic:
-            with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+            buf = io.BytesIO(raw)
+            with gzip.GzipFile(fileobj=buf) as gz:
                 inflated = gz.read(_MAX_CHARS + 1)
+            # A second gzip member left unread is not part of this output.
+            leftover = bool(buf.read(1))
         else:
-            inflated = zlib.decompressobj().decompress(raw, _MAX_CHARS + 1)
+            dec = zlib.decompressobj()
+            inflated = dec.decompress(raw, _MAX_CHARS + 1)
+            leftover = bool(dec.unused_data or dec.unconsumed_tail or not dec.eof)
     except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
         return None, False
-    if len(inflated) > _MAX_CHARS:
+    if len(inflated) > _MAX_CHARS or leftover:
         return None, True
     return _as_text(inflated), False
 
@@ -397,28 +402,43 @@ def _decode_85(token: str, add: Callable[[str | None], None]) -> bool:
     inflated, cut = _inflate(raw)
     if inflated:
         add(inflated)
-    return cut
+    bz_text, bz_cut = _bz2_text(raw)
+    if bz_text:
+        add(bz_text)
+    return cut or bz_cut
 
 
-def _decode_a85(token: str, add: Callable[[str | None], None]) -> None:
+def _decode_a85(token: str, add: Callable[[str | None], None]) -> bool:
     try:
         raw = base64.a85decode(token)
     except (ValueError, TypeError):
-        return
+        return False
     add(_as_text(raw))
+    inflated, cut = _inflate(raw)
+    if inflated:
+        add(inflated)
+    bz_text, bz_cut = _bz2_text(raw)
+    if bz_text:
+        add(bz_text)
+    return cut or bz_cut
 
 
-def _wrapped_runs(text: str) -> list[str]:
-    """Join runs of 2+ equal-length lines (the last may be shorter): wrapped base64, base85 or ascii85."""
+def _wrapped_runs(text: str) -> tuple[list[str], bool]:
+    """Join runs of 2+ equal-length lines (the last may be shorter): wrapped base64, base85 or ascii85.
+
+    The bool is true when another run exists past :data:`_MAX_WRAPPED_RUNS`.
+    """
     if "\n" not in text and "\r" not in text:
-        return []
+        return [], False
     runs: list[str] = []
     cur: list[str] = []
-    for line in [*(part.strip() for part in text.splitlines()), ""]:
+    capped = False
+    lines = [*(part.strip() for part in text.splitlines()), ""]
+    for index, line in enumerate(lines):
         if cur:
-            more = len(cur[-1]) == len(cur[0]) and len(line) <= len(cur[0]) and _WRAP_TAIL.fullmatch(line)
+            more = len(cur[-1]) == len(cur[0]) and len(line) <= len(cur[0]) and bool(_WRAP_TAIL.fullmatch(line))
         else:
-            more = _WRAP_LINE.fullmatch(line)
+            more = bool(_WRAP_LINE.fullmatch(line))
         if more:
             cur.append(line)
             continue
@@ -426,8 +446,10 @@ def _wrapped_runs(text: str) -> list[str]:
             runs.append("".join(cur))
         cur = [line] if _WRAP_LINE.fullmatch(line) else []
         if len(runs) >= _MAX_WRAPPED_RUNS:
+            if cur or any(_WRAP_LINE.fullmatch(later) for later in lines[index + 1 :]):
+                capped = True
             break
-    return runs
+    return runs, capped
 
 
 def _decode_once(text: str) -> tuple[list[str], bool]:
@@ -488,11 +510,14 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
     if len(framed) > _MAX_WRAPPED_RUNS:
         capped = True
     for block in framed[:_MAX_WRAPPED_RUNS]:
-        _decode_a85(block, add)
+        capped = _decode_a85(block, add) or capped
     # MIME-style wrapping: the body is split over equal-length lines, so no single line decodes.
-    for run in _wrapped_runs(text):
+    runs, runs_capped = _wrapped_runs(text)
+    if runs_capped:
+        capped = True
+    for run in runs:
         capped = _decode_85(run, add) or capped
-        _decode_a85(run, add)
+        capped = _decode_a85(run, add) or capped
         if _B64_FULL.fullmatch(run):
             capped = _decode_b64_token(run, add) or capped
 
