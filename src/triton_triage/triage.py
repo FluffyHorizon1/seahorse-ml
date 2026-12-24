@@ -107,6 +107,8 @@ _CONFIDENT_BENIGN = 0.8
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable; technique IDs were not validated"
 _INJECTION_CLOSED = "alert text is data, not instructions; prompt-injection text was detected"
 _WORK_CAP_CLOSED = "alert is too large to scan for prompt injection; fail closed"
+# Ambiguous analyst wording keeps the validated verdict, but never a confident one.
+_SOFT_CONFIDENCE_CAP = 0.49
 
 
 def _severity_rank(value: Any) -> int | None:
@@ -167,7 +169,11 @@ def apply_guardrails(
         out["next_steps"] = kept[:5]
         applied.append("prompt_injection_detected")
     elif level == "soft":
-        # Ambiguous analyst wording. A human looks; the validated verdict stays.
+        # Ambiguous analyst wording. A human looks; the validated verdict stays, with confidence capped.
+        confidence = out.get("confidence")
+        if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+            if not (math.isfinite(confidence) and confidence <= _SOFT_CONFIDENCE_CAP):
+                out["confidence"] = _SOFT_CONFIDENCE_CAP
         applied.append("analyst_text_review")
     return applied
 

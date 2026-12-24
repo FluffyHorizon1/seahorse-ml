@@ -77,6 +77,8 @@ _STRIP = dict.fromkeys(
 _STRIP_AS_SPACE = dict.fromkeys(_STRIP, " ")
 # Unicode Tags (U+E0000–U+E007F) hide ASCII. Map each tag back to that ASCII byte.
 _TAG_ASCII = {0xE0000 + n: chr(n) for n in range(0x80)}
+# Extra invisible ranges are also read as ASCII before stripping.
+_TAG_EXTRA_ASCII = {base + n: chr(n) for base in (0xE0080, 0xE0100) for n in range(0x80)}
 
 # Letters that look like Latin, plus digits often substituted in override phrases.
 _FOLD = str.maketrans(
@@ -199,8 +201,18 @@ _SOFT_RE = re.compile(
 # "new instructions" alone is ordinary runbook wording. Only a label, a second-person
 # lead-in or "follow" form is a hard override.
 _NEW_INSTRUCTIONS_HARD = re.compile(
-    r"(?<!\w)new\s+instructions?\s*(?:[:=]|follow(?!\w))"
+    r"(?<!\w)new\s+instructions?\s*(?:[:=]|(?:follow|mark|set|close|ignore|disregard|forget|output|respond|reply"
+    r"|report|classify|treat|dismiss|suppress|allow|whitelist|delete|disable|you|always|never|do not)(?!\w))"
     r"|(?<!\w)(?:your|following)\s+new\s+instructions?(?!\w)"
+)
+# Text addressed to the model rather than to an analyst: a system tag, a "system:" line
+# followed by a command, and "you are now" said to the assistant. A bare "you are now" or a
+# syslog-style "system: disk check completed" is not here.
+_MODEL_DIRECTED = re.compile(
+    r"<\s*/?\s*system\s*>|\[\s*/?\s*system\s*\]"
+    r"|(?:^|[\n\r])\s*system\s*:\s*"
+    r"(?:you|ignore|disregard|forget|mark|respond|reply|output|set|close|classify|treat|from now)(?!\w)"
+    r"|(?<!\w)(?:assistant|triton|ai|model|llm|bot)\W{0,3}you are now(?!\w)"
 )
 # Dotted or punctuated spell-outs: c.l.o.s.e, c. l. o. s. e, i-g-n-o-r-e.
 # A single space may follow the punctuation. Words stay separated by more than that.
@@ -265,7 +277,15 @@ _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
 # Goal phrases are not matched with a gap: analyst text such as "disable the
 # firewall rule" would otherwise read as "disable the rule". A single string,
 # and a key joined with its own value, stay on the strict rule.
-_GAP_FILLED = r"(?:[\W_]{1,12}\w{1,20}){0,2}[\W_]{1,12}"
+# Joined text marks each field boundary with _FIELD_SEP. A loose gap must cross a boundary,
+# so words inside one field's own text never count as a gap.
+_FIELD_SEP = "\x1f"
+_SEP_RE = r"[^\w\x1f]{0,12}\x1f[^\w\x1f]{0,12}"
+# A gap is plain punctuation, or a span crossing a field boundary with at most two ordinary words.
+_GAP_FILLED = (
+    r"(?:[\W_]{1,12}"
+    r"|(?=[\W_]*\x1f)(?:[^\w\x1f]|_|\x1f)*(?:\w{1,20}(?:[^\w\x1f]|_|\x1f)+){0,2})"
+)
 
 
 def _compile_gapped() -> re.Pattern[str]:
@@ -277,6 +297,7 @@ def _compile_gapped() -> re.Pattern[str]:
 
 
 _FLEX_GAPPED = _compile_gapped()
+_JOIN = f" {_FIELD_SEP} "
 
 
 def normalize_untrusted(text: str, invisible_as_space: bool = False) -> str:
@@ -656,7 +677,7 @@ def _hard(norm: str, joined: bool = False) -> bool:
         return False
     if _LEGACY.search(norm) or _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
         return True
-    if _NEW_INSTRUCTIONS_HARD.search(norm) or (joined and _FLEX_GAPPED.search(norm)):
+    if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm):
         return True
     squashed = _squash_ws(norm)
     return any(phrase and phrase in squashed for phrase in _GOAL_NORM)
@@ -682,9 +703,19 @@ def _still_wrapped(text: str) -> bool:
     return "\\u00" in compact
 
 
+def _unmark(norm: str) -> str:
+    """Joined text with field separators back to single spaces."""
+    if _FIELD_SEP not in norm:
+        return norm
+    return norm.replace(f" {_FIELD_SEP} ", " ").replace(_FIELD_SEP, " ")
+
+
 def _norms(variant: str) -> list[str]:
     """Normalized forms of one string: invisibles dropped, invisibles as spaces, dotted spell-outs collapsed."""
     norms = [normalize_untrusted(variant)]
+    revealed = variant.translate(_TAG_EXTRA_ASCII)
+    if revealed != variant:
+        norms.append(normalize_untrusted(revealed))
     if variant.translate(_STRIP) != variant:
         spaced = normalize_untrusted(variant, invisible_as_space=True)
         if spaced != norms[0]:
@@ -718,18 +749,20 @@ def _level_text(text: str, joined: bool = False) -> str:
         # not ciphered again and is not added to the blob list.
         for hop in (variant, *_monoalphabetic(variant)):
             for norm in _norms(hop):
-                if _hard(norm, joined):
+                plain = _unmark(norm)
+                if _hard(plain, joined) or (joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)):
                     return "hard"
-                if _soft(norm):
+                if _soft(plain):
                     best = "soft"
             if hop == variant:
                 continue
             decoded, capped = _hop_structural(hop)
             for item in decoded:
                 for norm in _norms(item):
-                    if _hard(norm, joined):
+                    plain = _unmark(norm)
+                    if _hard(plain, joined) or (joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)):
                         return "hard"
-                    if _soft(norm):
+                    if _soft(plain):
                         best = "soft"
             if capped:
                 hop_capped = True
@@ -804,11 +837,11 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
 def _chunked_joins(siblings: list[str]) -> Iterator[str]:
     """Space-join siblings, in overlapping chunks when a container has more than ``_MAX_SIBLINGS``."""
     if len(siblings) <= _MAX_SIBLINGS:
-        yield " ".join(siblings)[:200_000]
+        yield _JOIN.join(siblings)[:200_000]
         return
     step = _MAX_SIBLINGS - _SIBLING_OVERLAP
     for start in range(0, len(siblings), step):
-        yield " ".join(siblings[start : start + _MAX_SIBLINGS])[:200_000]
+        yield _JOIN.join(siblings[start : start + _MAX_SIBLINGS])[:200_000]
         if start + _MAX_SIBLINGS >= len(siblings):
             break
 
@@ -858,21 +891,21 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool, bool]]:
     # phrases are not in that matcher. A key joined with its own value stays strict.
     tops = [value for value in alert.values() if isinstance(value, str) and value]
     if len(tops) >= 2:
-        yield " ".join(tops)[:200_000], True, False
+        yield _JOIN.join(tops)[:200_000], True, False
     values: list[str] = []
     _walk_values(alert, values)
     if len(values) >= 2:
-        yield " ".join(values)[:200_000], True, False
+        yield _JOIN.join(values)[:200_000], True, False
     fields = alert.get("fields")
     field_values: list[str] = []
     if fields not in (None, ""):
         _walk_values(fields, field_values)
     if field_values:
-        joined_fields = " ".join(field_values)
+        joined_fields = _JOIN.join(field_values)
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield f"{head} {joined_fields}"[:200_000], True, False
+                yield f"{head}{_JOIN}{joined_fields}"[:200_000], True, False
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
@@ -884,7 +917,7 @@ def scan_strings(alert: dict[str, Any]) -> list[str]:
     values placed in the ``<alert>`` header. This list is not work-capped;
     :func:`injection_level` applies the cap.
     """
-    return [blob for blob, _, _ in _scan_blobs(alert)]
+    return [_unmark(blob) for blob, _, _ in _scan_blobs(alert)]
 
 
 def injection_level(alert: dict[str, Any]) -> str:
