@@ -1,6 +1,7 @@
-"""Fail CI if the licence register or its generated view is inconsistent.
+"""Fail CI if the licence register, its generated view, or a QA pin is inconsistent.
 
-The register is docs/audits/dataset_sources.json. docs/data-sources.md is generated from it.
+The licence register is docs/audits/dataset_sources.json. docs/data-sources.md is generated from it.
+QA fixture pins and the proposed per-source gate file are checked in the same run.
 
   python scripts/check_dataset_register.py
 """
@@ -22,6 +23,8 @@ def _load(name: str, path: Path):
     if spec is None or spec.loader is None:
         raise ImportError(path)
     mod = importlib.util.module_from_spec(spec)
+    # Register before exec. dataclasses (and similar) look the module up in sys.modules.
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -35,9 +38,16 @@ def main() -> int:
     expected = render.render(reg)
     if view != expected:
         bad.append("docs/data-sources.md does not match dataset_sources.json; run scripts/render_data_sources.py")
+    qa = _load("qa_conventions", ROOT / "finetune" / "v3" / "qa_conventions.py")
+    pins = qa.fixture_pin_problems(ROOT)
+    policy = qa.policy_problems(ROOT)
+    bad.extend(pins)
+    bad.extend(policy)
     for item in bad:
         print(f"REGISTER FAIL: {item}")
-    print(f"licence register: {len(bad)} problem(s)")
+    print(f"licence register: {len(bad) - len(pins) - len(policy)} problem(s)")
+    print(f"qa fixture pins: {len(pins)} problem(s)")
+    print(f"per-source gate file: {len(policy)} problem(s)")
     return 1 if bad else 0
 
 

@@ -55,6 +55,10 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 
 | `nsl-kdd` | UNB dataset terms, citation required | allow | 2009 | https://www.unb.ca/cic/datasets/nsl.html | n/a: dataset files are not in this repository |
 
+| `winsec-otrf-security-datasets` | MIT | review | citation-only | https://github.com/OTRF/Security-Datasets | n/a: dataset files are not in this repository |
+
+| `winsec-splunk-attack_data` | Apache-2.0 | review | citation-only | https://github.com/splunk/attack_data | n/a: dataset files are not in this repository |
+
 ## Attribution
 
 - `lanl-cyber1` (allow): Cite Alexander D. Kent, Comprehensive, Multi-Source Cyber-Security Events, Los Alamos National Laboratory, 2015, doi:10.17021/1179829.
@@ -71,3 +75,5 @@ human-subjects approval LANL 14-07 X. The files are not in git, so the register 
 - `cic-ids2017` (allow): Cite Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018.
 - `cse-cic-ids2018` (allow): Cite the CSE-CIC-IDS2018 dataset and Sharafaldin, Lashkari, and Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018. Link the AWS registry at https://registry.opendata.aws/cse-cic-ids2018/.
 - `nsl-kdd` (allow): Cite Mahbod Tavallaee, Ebrahim Bagheri, Wei Lu, and Ali A. Ghorbani, A Detailed Analysis of the KDD CUP 99 Data Set, IEEE CISDA, 2009. Credit the KDD Cup 99 data set that NSL-KDD is derived from.
+- `winsec-otrf-security-datasets` (review): MIT licence. Cite the OTRF Security-Datasets project. Cited gate figures are citation-only. The files are not in this repository.
+- `winsec-splunk-attack_data` (review): Apache-2.0. Cite the Splunk attack_data repository. Cited gate figures are citation-only. The files are not in this repository.
