@@ -345,7 +345,7 @@ def _bz2_text(raw: bytes) -> tuple[str | None, bool]:
 
     Uses ``BZ2Decompressor(max_length=...)`` when that constructor is available,
     and the same limit on ``decompress`` otherwise. The second value is true
-    when the size cap stops the output.
+    when the size cap stops the output, or another bz2 stream is left in ``unused_data``.
     """
     if len(raw) < 3 or raw[:3] != b"BZh":
         return None, False
@@ -359,7 +359,8 @@ def _bz2_text(raw: bytes) -> tuple[str | None, bool]:
             inflated = dec.decompress(raw, max_length=limit)
     except OSError:
         return None, False
-    if len(inflated) > _MAX_CHARS or not dec.eof:
+    # eof with unused_data is a second bz2 stream. not eof is a cut stream.
+    if len(inflated) > _MAX_CHARS or not dec.eof or dec.unused_data:
         return None, True
     return _as_text(inflated), False
 
@@ -504,7 +505,10 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
     for token in tokens:
         capped = _decode_b64_token(token, add) or capped
 
-    for token in _B85_TOKEN.findall(text)[:_MAX_B85_TOKENS]:
+    b85_tokens = _B85_TOKEN.findall(text)
+    if len(b85_tokens) > _MAX_B85_TOKENS:
+        capped = True
+    for token in b85_tokens[:_MAX_B85_TOKENS]:
         capped = _decode_85(token, add) or capped
     framed = _A85_BLOCK.findall(text)
     if len(framed) > _MAX_WRAPPED_RUNS:
@@ -693,6 +697,7 @@ def _level_text(text: str, joined: bool = False) -> str:
         return OVER_CAP_LEVEL
     best = "none"
     variants, truncated = _expansions(text)
+    hop_capped = False
     for index, variant in enumerate(variants):
         # One cipher hop, then one structural decode of that hop. The decode is
         # not ciphered again and is not added to the blob list.
@@ -712,11 +717,11 @@ def _level_text(text: str, joined: bool = False) -> str:
                     if _soft(norm):
                         best = "soft"
             if capped:
-                return OVER_CAP_LEVEL
+                hop_capped = True
         # Depth is capped. A payload that is still wrapped needs a human.
         if index and _still_wrapped(variant):
             best = "soft"
-    if truncated:
+    if truncated or hop_capped:
         return OVER_CAP_LEVEL
     return best
 
