@@ -92,3 +92,83 @@ def test_missing_model_and_index_fail_closed():
     assert found["kept"] == ["T1059"]
     assert found["attack_index_version"] == "test-1"
     assert all(row.alert_id in {str(BENIGN["id"]), None} for row in log.records)
+
+
+def test_triage_tool_audits_uncaught_exception_without_alert_text(tmp_path: Path):
+    def boom_opener(req, timeout):
+        raise RuntimeError(f"upstream failed on {BENIGN['rule']} {PHRASE}")
+
+    client = LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=boom_opener)
+    log = AuditLog(tmp_path / "audit.jsonl")
+    out = triage_alert(BENIGN, client, INDEX, log)
+    assert out["ok"] is False
+    assert out["result"] is None
+    assert out["needs_human"] is True
+    assert out["advisory"] is True
+    assert out["errors"] == ["triage failed"]
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["tool"] == "triage_alert"
+    assert record["outcome"] == "error"
+    assert record["alert_id"] == str(BENIGN["id"])
+    assert BENIGN["rule"] not in lines[0]
+    assert PHRASE not in lines[0]
+    assert "upstream failed" not in lines[0]
+
+
+def test_triage_tool_audits_non_json_reply_without_alert_text(tmp_path: Path):
+    def bad_json_opener(req, timeout):
+        return _Resp(b"not-json-body-secret-token")
+
+    client = LocalModelClient(ModelConfig(base_url="http://model.invalid"), opener=bad_json_opener)
+    log = AuditLog(tmp_path / "audit.jsonl")
+    out = triage_alert(BENIGN, client, INDEX, log)
+    assert out["ok"] is False
+    assert out["result"] is None
+    assert out["needs_human"] is True
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["outcome"] in {"error", "rejected"}
+    assert "not-json-body-secret-token" not in lines[0]
+    assert BENIGN["rule"] not in lines[0]
+
+
+def test_alert_id_sanitised_for_injection_controls_and_bidi(tmp_path: Path, monkeypatch):
+    import pytest
+
+    from triton_triage import chat_tools
+
+    bad_ids = [
+        PHRASE,
+        "lab-1\n",
+        "lab-1\nevil",
+        "\x1b[31mlab-1\x1b[0m",
+        "lab-\u202e1",
+    ]
+    log = AuditLog(tmp_path / "audit.jsonl")
+    for bad in bad_ids:
+        alert = {"id": bad, "source": "sigma", "rule": "r", "fields": {}}
+        triage_alert(alert, None, INDEX, log)
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == len(bad_ids)
+    for bad, raw_line in zip(bad_ids, lines, strict=True):
+        record = json.loads(raw_line)
+        assert record["alert_id"].startswith("sha256:")
+        assert len(record["alert_id"]) == len("sha256:") + 12
+        assert bad not in raw_line
+        assert "\\n" not in raw_line
+        assert "\\u001b" not in raw_line
+        assert "\\u202e" not in raw_line
+
+    # Even if an id matches the safe character pattern, injection_detected drops it.
+    monkeypatch.setattr(chat_tools, "injection_detected", lambda s: s == "lab-safe-looking")
+    triage_alert({"id": "lab-safe-looking", "source": "sigma", "rule": "r", "fields": {}}, None, INDEX, log)
+    assert log.records[-1].alert_id.startswith("sha256:")
+
+    triage_alert({"id": "x" * 65, "source": "sigma", "rule": "r", "fields": {}}, None, INDEX, log)
+    assert log.records[-1].alert_id is None
+
+    with pytest.raises(ValueError, match="unknown outcome"):
+        log.add("triage_alert", "invalid", None)

@@ -4,12 +4,15 @@ The only tools are triage, ATT&CK ID validation, and technique lookup.
 They call the triage library and return a checked result. They do not
 change a SIEM record, change infrastructure, or call a model-server
 control API. Every call is written to a local audit record: tool name,
-time, outcome, and the alert id when there is one. Alert text is not written.
+time, outcome, and a sanitised alert id when there is one. Alert text
+and exception text are not written.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,8 +24,11 @@ from .injection import injection_detected
 from .triage import triage
 
 TOOLS = ("lookup_techniques", "triage_alert", "validate_attack_ids")
+OUTCOMES = ("error", "needs_human", "ok", "rejected")
+_SAFE_ALERT_ID = re.compile(r"\A[A-Za-z0-9._:-]{1,64}\Z")
 _INDEX_UNAVAILABLE = "ATT&CK index unavailable"
 _NO_MODEL = "local model is not configured"
+_TRIAGE_ERROR = "triage failed"
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,8 @@ class AuditLog:
     def add(self, tool: str, outcome: str, alert_id: str | None = None) -> AuditRecord:
         if tool not in TOOLS:
             raise ValueError("unknown tool")
+        if outcome not in OUTCOMES:
+            raise ValueError("unknown outcome")
         record = AuditRecord(
             tool,
             datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -69,6 +77,9 @@ def _alert_id(alert: Any) -> str | None:
     text = str(value)
     if not text or len(text) > 64:
         return None
+    if _SAFE_ALERT_ID.fullmatch(text) is None or injection_detected(text):
+        digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:12]
+        return f"sha256:{digest}"
     return text
 
 
@@ -94,8 +105,12 @@ def triage_alert(
     if client is None:
         audit.add("triage_alert", "rejected", alert_id)
         return _rejected([_NO_MODEL])
-    result = triage(alert, client, index)
-    body = result.to_dict()
+    try:
+        result = triage(alert, client, index)
+        body = result.to_dict()
+    except Exception:
+        audit.add("triage_alert", "error", alert_id)
+        return _rejected([_TRIAGE_ERROR])
     body["advisory"] = True
     audit.add("triage_alert", "ok" if result.ok else "rejected", alert_id)
     return body
