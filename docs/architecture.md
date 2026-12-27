@@ -36,7 +36,4 @@
 
 ## Roadmap
 
-- Service mode: poll the SIEM's alert store and write triage results back.
-- Retrieval of similar past alerts and analyst decisions.
-- Evaluation harness with public example alerts.
-- Fine-tuning a local model on labelled, licence-clean data.
+See [`ROADMAP.md`](../ROADMAP.md). Write-back to the SIEM stays blocked on owner approval (`#18`).
