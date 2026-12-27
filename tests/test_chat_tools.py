@@ -4,6 +4,9 @@ import io
 import json
 from pathlib import Path
 
+import pytest
+
+from triton_triage import chat_tools
 from triton_triage.attack import AttackIndex
 from triton_triage.chat_tools import TOOLS, AuditLog, lookup_techniques, triage_alert, validate_attack_ids
 from triton_triage.client import LocalModelClient, ModelConfig
@@ -130,16 +133,33 @@ def test_triage_tool_audits_non_json_reply_without_alert_text(tmp_path: Path):
     lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     record = json.loads(lines[0])
-    assert record["outcome"] in {"error", "rejected"}
+    assert record["outcome"] == "error"
+    assert out["errors"] == ["triage failed"]
     assert "not-json-body-secret-token" not in lines[0]
     assert BENIGN["rule"] not in lines[0]
 
 
+def test_lookup_and_validate_audit_uncaught_errors(tmp_path: Path, monkeypatch):
+    log = AuditLog(tmp_path / "audit.jsonl")
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError(f"index exploded {PHRASE}")
+
+    monkeypatch.setattr(INDEX, "search", boom)
+    looked = lookup_techniques("powershell", INDEX, log)
+    assert looked["ok"] is False
+    assert looked["errors"] == ["lookup failed"]
+    monkeypatch.setattr(INDEX, "validate", boom)
+    checked = validate_attack_ids(["T1059"], INDEX, log)
+    assert checked["ok"] is False
+    assert checked["errors"] == ["validation failed"]
+    text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert [row.outcome for row in log.records] == ["error", "error"]
+    assert PHRASE not in text
+    assert "index exploded" not in text
+
+
 def test_alert_id_sanitised_for_injection_controls_and_bidi(tmp_path: Path, monkeypatch):
-    import pytest
-
-    from triton_triage import chat_tools
-
     bad_ids = [
         PHRASE,
         "lab-1\n",
