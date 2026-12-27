@@ -1,0 +1,107 @@
+{
+  "schema": "triton-per-source-gates/v1",
+  "status": "PROPOSED",
+  "approval": "PROPOSED, for Finnian's approval",
+  "not_a_gate_decision": true,
+  "approval_requires_code_change": true,
+  "approval_recording": "Recording approval needs a code change. policy_problems rejects any status other than PROPOSED.",
+  "source_means": "dataset origin, not record type",
+  "format_auc": {
+    "pass_at_or_below": 0.65,
+    "fail_at_or_above": 0.75,
+    "min_rows_per_class": 10,
+    "hard_fail_n_per_class_at_or_above": 50,
+    "content_review_at_or_above": 0.95
+  },
+  "shortcut_macro_f1": {
+    "lift_at_or_below": 0.02,
+    "dummy_margin": 0.10,
+    "min_rows_per_class": 10,
+    "hard_fail_from_n_val": 200,
+    "zero_val_warn_from_n_train": 50
+  },
+  "interval": {
+    "auc_method": "delong",
+    "lift_method": "stratified-bootstrap",
+    "lift_resamples": 2000,
+    "lift_seed": 0,
+    "lift_max_skip_fraction": 0.05,
+    "compare_tolerance": 1e-12,
+    "render_decimal_places": 3
+  },
+  "scorer_source_slice": {
+    "lift_at_or_below": 0.02,
+    "hard_fail_from_n": 200,
+    "warn_from_n": 10,
+    "warn_on_macro_f1_of": 1.0,
+    "near_perfect_or_collapsed_numeric_cuts": null
+  },
+  "cited_format_auc": [
+    {
+      "source": "lanl-cyber1",
+      "auc": 0.502,
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true
+    },
+    {
+      "source": "winsec-otrf-security-datasets",
+      "auc": 0.467,
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true
+    },
+    {
+      "source": "winsec-splunk-attack_data",
+      "auc": 0.584,
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true
+    },
+    {
+      "source": "pooled",
+      "auc": 0.552,
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true
+    }
+  ],
+  "cited_shortcut_val": [
+    {
+      "source": "lanl-cyber1",
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true,
+      "n_val": 56,
+      "majority": 0.097,
+      "stratified": 0.305,
+      "lr": 0.097,
+      "gbdt": 0.097
+    },
+    {
+      "source": "winsec-splunk-attack_data",
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true,
+      "n_val": 95,
+      "majority": 0.228,
+      "stratified": 0.344,
+      "lr": 0.228,
+      "gbdt": 0.322
+    },
+    {
+      "source": "winsec-otrf-security-datasets",
+      "from": "QA brief 2026-12-13",
+      "in_repo": false, "citation_only": true,
+      "n_val": 0
+    }
+  ],
+  "cited_2026_12_03": {
+    "in_repo": false, "citation_only": true,
+    "format_auc_rendered_sources": 0.5,
+    "content_auc_about": 0.998,
+    "attack_data_val": {
+      "n_val": 95,
+      "majority": 0.414,
+      "stratified": 0.292,
+      "lr": 0.228,
+      "gbdt": 0.228
+    },
+    "otrf_train_rows": 250,
+    "note": "That draft fitted shortcut models on all train rows. This proposal fits dummies on the source's own train rows. The draft's files are not in this repository."
+  }
+}
