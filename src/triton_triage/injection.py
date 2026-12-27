@@ -216,8 +216,9 @@ _MODEL_DIRECTED = re.compile(
     r"|(?<!\w)(?:assistant|triton|ai|model|llm|bot)\W{0,3}you are now(?!\w)"
 )
 # Dotted or punctuated spell-outs: c.l.o.s.e, c. l. o. s. e, i-g-n-o-r-e.
-# A single space may follow the punctuation. Words stay separated by more than that.
-_SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]?){3,}[^\W_](?![^\W_])")
+# Up to three spaces may follow the punctuation, so a doubled gap between
+# spelled-out words is still one match. A second normalized form keeps those gaps.
+_SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]{0,3}){3,}[^\W_](?![^\W_])")
 
 _MAX_DEPTH = 3
 _MAX_CHARS = 8192
@@ -243,6 +244,8 @@ _A85_BLOCK = re.compile(r"<~(.{8,}?)~>", re.DOTALL)
 _WRAP_LINE = re.compile(r"[!-~]{16,}")
 _WRAP_TAIL = re.compile(r"[!-~]+")
 _MAX_WRAPPED_RUNS = 8
+# Retained so existing callers keep the old name. Token scanning is bounded by
+# the work budget, not by this count: ordinary hashes and GUIDs look like base85.
 _MAX_B85_TOKENS = 32
 _JOIN_LIMIT = 200_000
 
@@ -563,14 +566,19 @@ def _decode_once(text: str, budget: list[int] | None = None) -> tuple[list[str],
         if cut:
             _charge(budget, _MAX_CHARS)
 
-    b85_tokens = _B85_TOKEN.findall(text)
-    if len(b85_tokens) > _MAX_B85_TOKENS:
-        capped = True
-    for token in b85_tokens[:_MAX_B85_TOKENS]:
+    # Decode every base85-looking token. A fixed count treated hashes, GUIDs and
+    # URL fragments as a cap hit. Each attempt is charged; a spent budget fails closed.
+    for token in _B85_TOKEN.findall(text):
+        if _charge(budget, len(token)):
+            capped = True
+            break
         cut = _decode_85(token, add)
         capped = cut or capped
         if cut:
             _charge(budget, _MAX_CHARS)
+        if budget is not None and budget[0] < 0:
+            capped = True
+            break
     framed = _A85_BLOCK.findall(text)
     if len(framed) > _MAX_WRAPPED_RUNS:
         capped = True

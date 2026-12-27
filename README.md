@@ -23,6 +23,8 @@ the answer before anyone relies on it:
    the injection check walks every string in the alert (keys included), normalizes to Unicode NFKC, maps Unicode
    tag characters back to ASCII, strips zero-width, bidi and filler controls, collapses dotted spell-outs, and
    decodes a few bounded encodings (including wrapped base64 and base85) before matching override phrases.
+   Base85-looking tokens are decoded under the work budget, so a log of hashes or GUIDs is not rejected
+   just because it has many such tokens.
    Fields that share an object or list are also read as one sentence. A key is read with its own value
    under the strict phrase rule. The looser gap match applies only to instruction-override phrases split
    across fields, not to ordinary analyst goals such as disabling a rule. Total work per alert is capped,
