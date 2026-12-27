@@ -1,0 +1,2 @@
+{"id": 42, "device_id": 1001, "timestamp_ms": 1732960000123, "machine_ip": null, "source": "fim", "category": null, "severity": "high", "mitre_id": "", "description": "Lab file integrity change", "disposition": "unset", "analyst_id": null}
+{"id": "bad id with spaces", "source": "fim", "description": "Lab row that must fail closed"}

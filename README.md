@@ -82,6 +82,30 @@ triton-triage build-index --stix enterprise-attack.json [--sigma-rules path/to/s
 `--sigma-rules` (needs `pip install -e '.[sigma]'`) folds the titles of Sigma rules tagged with each technique into
 retrieval, which helps when your alerts come from Sigma rules.
 
+## Shadow mode (read-only)
+
+`triton-triage shadow` reads alerts, maps them with `to_triage_alert`, runs the existing triage pipeline, and appends one JSON object per alert to a local JSONL file. It does not write to the SIEM, close an alert, or take any response action. Failures are recorded with `ok: false` and `needs_human: true`.
+
+Read a local export (no SIEM call):
+
+```bash
+triton-triage shadow --alerts-file tests/fixtures/siem_alerts_typed.json \
+  --out shadow-results/run.shadow.jsonl \
+  --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
+```
+
+Read from a SIEM with HTTP GET. The endpoint and token stay out of the tree:
+
+```bash
+export TRITON_SIEM_BASE_URL=https://siem.example.invalid
+export TRITON_SIEM_TOKEN=...          # optional; never logged
+# optional: TRITON_SIEM_ALERTS_PATH=/api/alerts  TRITON_SIEM_LIMIT=100
+triton-triage shadow --out shadow-results/run.shadow.jsonl \
+  --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
+```
+
+`--alerts-file` accepts a JSON array, one alert object, an object with an `alerts` list, or JSON Lines. Live SIEM access is GET only. Credentials in the URL are rejected. This command is a local process: it is not a deploy, and write-back stays out of scope (`#18`).
+
 ## Output
 
 ```json
@@ -116,6 +140,7 @@ retrieval, which helps when your alerts come from Sigma rules.
 | `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `src/triton_triage/chat_tools.py` | Advisory Chat tools: triage, ATT&CK validation, technique lookup |
+| `src/triton_triage/shadow.py` | Read-only shadow-mode SIEM reader; results go to a local JSONL file |
 | `examples/alerts/` | Generic example alerts |
 | `tests/fixtures/pr39_guard_gaps.jsonl` | Test-only injection cases (`do_not_train`); must never enter training data |
 | `tests/fixtures/pr41_g09_new_failures.jsonl` | Test-only G-09 cases (`do_not_train`); must never enter training data |

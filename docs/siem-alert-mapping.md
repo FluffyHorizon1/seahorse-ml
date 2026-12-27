@@ -36,3 +36,5 @@ The function does not open a connection and does not write a triage result, a di
 - A row-supplied `rule` that differs from the derived rule is rejected. A row-supplied `fields` object that differs from the derived fields is rejected. `fields.tenant_id` is ignored and is not copied.
 
 The injection guard still walks every string that remains, including the header.
+
+Shadow-mode reading (`triton-triage shadow`) calls this mapper and writes results only to a local JSONL file. See the README section "Shadow mode (read-only)".
