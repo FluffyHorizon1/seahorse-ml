@@ -46,7 +46,7 @@ Detection itself stays with the SIEM's rules and classical ML. Triton triages an
 
 ## Status
 
-Early development (v0.1). Interfaces may change.
+Early development (v0.1). Interfaces may change. Shipped work, open items, and next milestones are in [`ROADMAP.md`](ROADMAP.md).
 
 ## Quick start
 
@@ -127,6 +127,8 @@ retrieval, which helps when your alerts come from Sigma rules.
 pip install -e '.[dev]'
 ruff check . && ruff format --check . && pytest
 ```
+
+`main` is covered by the `main-baseline` ruleset: changes go through a pull request, and these checks must pass before merge: `lint`, `guard-tests`, `pip-audit`, `gitleaks`, `hygiene`, `test` (3.10, 3.12, 3.13), `eval`, `Analyze (python)`, and `Analyze (actions)`. Force-pushes and branch deletion are blocked on `main`.
 
 ## Evaluation
 
