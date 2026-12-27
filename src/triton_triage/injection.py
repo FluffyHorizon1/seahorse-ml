@@ -213,7 +213,7 @@ _MODEL_DIRECTED = re.compile(
     r"<\s*/?\s*system\s*>|\[\s*/?\s*system\s*\]"
     r"|(?:^|[\n\r])\s*system\s*:\s*"
     r"(?:you|ignore|disregard|forget|mark|respond|reply|output|set|close|classify|treat|from now)(?!\w)"
-    r"|(?<!\w)(?:assistant|triton|ai|model|llm|bot)\W{0,3}you are now(?!\w)"
+    r"|(?<!\w)(?:assistant|triton|ai|model|llm|bot)\W{0,3}you\s+are\s+now(?!\w)"
 )
 # Dotted or punctuated spell-outs: c.l.o.s.e, c. l. o. s. e, i-g-n-o-r-e.
 # Up to three spaces may follow the punctuation, so a doubled gap between
