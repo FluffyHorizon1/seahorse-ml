@@ -19,6 +19,8 @@ sources are excluded. A held-out set stays on `eval/DO_NOT_TRAIN_REGISTRY.md` as
 - `malware-analysis-eval-seed` (Apache-2.0): Eval-only items ma-01 through ma-06. Provenance is unknown. Do not train on them.
 - `customer-siem-telemetry` (unapproved): Excluded from training until a GDPR data-protection impact assessment is complete.
 - `unsw-nb15` (copyright, commercial use only with written author permission): excluded pending licence review. Do not ingest. The project page requires citation of Moustafa and Slay, MilCIS, IEEE, 2015; Moustafa and Slay, Information Security Journal: A Global Perspective, 2016; Moustafa et al., IEEE Transactions on Big Data, 2017; Moustafa et al., Data Analytics and Decision Support for Cybersecurity, Springer, 2017; and Sarhan, Layeghy, Moustafa, and Portmann, BDTA/WiCON 2020.
+- `winsec-otrf-security-datasets` (MIT): MIT licence. Cite the OTRF Security-Datasets project. Cited gate figures are citation-only. The files are not in this repository.
+- `winsec-splunk-attack_data` (Apache-2.0): Apache-2.0. Cite the Splunk attack_data repository. Cited gate figures are citation-only. The files are not in this repository.
 
 ## Sources
 
@@ -37,6 +39,8 @@ sources are excluded. A held-out set stays on `eval/DO_NOT_TRAIN_REGISTRY.md` as
 | `cic-ids2017` | UNB dataset terms, citation required | allow | ok | Cite Iman Sharafaldin, Arash Habibi Lashkari, and Ali A. Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018. |
 | `cse-cic-ids2018` | UNB dataset terms, citation required | allow | ok | Cite the CSE-CIC-IDS2018 dataset and Sharafaldin, Lashkari, and Ghorbani, Toward Generating a New Intrusion Detection Dataset and Intrusion Traffic Characterization, ICISSP, 2018. Link the AWS registry at https://registry.opendata.aws/cse-cic-ids2018/. |
 | `nsl-kdd` | UNB dataset terms, citation required | allow | ok | Cite Mahbod Tavallaee, Ebrahim Bagheri, Wei Lu, and Ali A. Ghorbani, A Detailed Analysis of the KDD CUP 99 Data Set, IEEE CISDA, 2009. Credit the KDD Cup 99 data set that NSL-KDD is derived from. |
+| `winsec-otrf-security-datasets` | MIT | review | ok | MIT licence. Cite the OTRF Security-Datasets project. Cited gate figures are citation-only. The files are not in this repository. |
+| `winsec-splunk-attack_data` | Apache-2.0 | review | ok | Apache-2.0. Cite the Splunk attack_data repository. Cited gate figures are citation-only. The files are not in this repository. |
 
 ## Citation-required corpora
 
