@@ -25,7 +25,8 @@ the answer before anyone relies on it:
    decodes a few bounded encodings (including wrapped base64 and base85) before matching override phrases.
    Fields that share an object or list are also read as one sentence. A key is read with its own value
    under the strict phrase rule. The looser gap match applies only to instruction-override phrases split
-   across fields, not to ordinary analyst goals such as disabling a rule. Total work per alert is capped.
+   across fields, not to ordinary analyst goals such as disabling a rule. Total work per alert is capped,
+   including decoded and decompressed output. A join cut at 200,000 characters fails closed the same way.
    An alert over the cap fails closed with reason `injection_work_cap` (the verdict is dropped and a human
    is required). A field longer than the windowed decode fails closed the same way, after the tail of
    the field is checked. A decode list cut short by the blob cap fails closed the same way, unless a hard

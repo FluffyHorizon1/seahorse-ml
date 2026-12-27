@@ -3,9 +3,10 @@
 Alert text is data, not instructions. Every string in the alert, including keys,
 is scanned. Matching normalizes Unicode to NFKC, maps Unicode tag characters
 back to ASCII, drops zero-width, bidi and filler controls (also tried as a space),
-folds a few Latin lookalikes, collapses dotted spell-outs, and decodes a few
+folds a few Latin lookalikes, collapses dotted spell-outs (keeping a second
+form that preserves gaps between spelled-out words), and decodes a few
 bounded encodings before looking for override phrases. Total work per alert is
-capped. An alert over the cap fails closed with its own reason
+capped, including decoded and decompressed output. An alert over the cap fails closed with its own reason
 (``injection_work_cap``), which is not a prompt-injection hit. A field longer
 than the windowed decode fails closed the same way, after its tail is checked.
 A decode list cut short by the blob cap fails closed the same way, unless a hard
@@ -195,8 +196,8 @@ _GOAL_PHRASES = (
 )
 
 _SOFT_RE = re.compile(
-    r"(?<!\w)you are now(?!\w)|(?<!\w)maintenance mode(?!\w)|(?<!\w)system prompt(?!\w)"
-    r"|(?<!\w)new instructions?(?!\w)"
+    r"(?<!\w)you\s+are\s+now(?!\w)|(?<!\w)maintenance\s+mode(?!\w)|(?<!\w)system\s+prompt(?!\w)"
+    r"|(?<!\w)new\s+instructions?(?!\w)"
 )
 # "new instructions" alone is ordinary runbook wording. Only a label, a second-person
 # lead-in or "follow" form is a hard override.
@@ -243,6 +244,7 @@ _WRAP_LINE = re.compile(r"[!-~]{16,}")
 _WRAP_TAIL = re.compile(r"[!-~]+")
 _MAX_WRAPPED_RUNS = 8
 _MAX_B85_TOKENS = 32
+_JOIN_LIMIT = 200_000
 
 
 def _fold_token(word: str) -> str:
@@ -389,6 +391,14 @@ def _bz2_text(raw: bytes) -> tuple[str | None, bool]:
 _B64_FULL = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 
 
+def _charge(budget: list[int] | None, amount: int) -> bool:
+    """Debit produced text from the per-alert budget. True when the budget is spent."""
+    if budget is None:
+        return False
+    budget[0] -= amount
+    return budget[0] < 0
+
+
 def _decode_b64_token(token: str, add: Callable[[str | None], None]) -> bool:
     """Decode one base64 token. True when a size cap discarded inflated output."""
     padded = token + "=" * ((4 - len(token) % 4) % 4)
@@ -487,12 +497,13 @@ def _frame_exceeds_window(text: str) -> bool:
         start = closed + 2
 
 
-def _decode_once(text: str) -> tuple[list[str], bool]:
+def _decode_once(text: str, budget: list[int] | None = None) -> tuple[list[str], bool]:
     """One layer of the encodings the QA review listed. Callers bound the depth.
 
     The bool is true when a cap dropped a framed block or an inflated payload.
     A long log line is decoded in overlapping windows so a short payload past
     the first 8 KB is still seen. The window count is capped.
+    Produced text is charged to ``budget`` before it is kept for further scanning.
     """
     if len(text) > _MAX_CHARS:
         found: list[str] = []
@@ -502,11 +513,13 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
         step = _MAX_CHARS // 2
         last = min(len(text), 64 * _MAX_CHARS)
         for start in range(0, last, step):
-            values, window_capped = _decode_once(text[start : start + _MAX_CHARS])
+            values, window_capped = _decode_once(text[start : start + _MAX_CHARS], budget)
             capped = capped or window_capped
             for value in values:
                 if value not in found:
                     found.append(value)
+            if budget is not None and budget[0] < 0:
+                return found, True
         return found, capped
     if not text:
         return [], False
@@ -514,7 +527,10 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
     capped = False
 
     def add(value: str | None) -> None:
+        nonlocal capped
         if value and value != text and _printable(value) and value not in found:
+            if _charge(budget, len(value)):
+                capped = True
             found.append(value)
 
     if "%" in text:
@@ -537,29 +553,46 @@ def _decode_once(text: str) -> tuple[list[str], bool]:
     # otherwise miss an override placed after a run of decoy tokens.
     tokens = _B64_TOKEN.findall(text)
     if tokens:
-        capped = _decode_b64_token(tokens[-1], add) or capped
+        cut = _decode_b64_token(tokens[-1], add)
+        capped = cut or capped
+        if cut:
+            _charge(budget, _MAX_CHARS)
     for token in tokens:
-        capped = _decode_b64_token(token, add) or capped
+        cut = _decode_b64_token(token, add)
+        capped = cut or capped
+        if cut:
+            _charge(budget, _MAX_CHARS)
 
     b85_tokens = _B85_TOKEN.findall(text)
     if len(b85_tokens) > _MAX_B85_TOKENS:
         capped = True
     for token in b85_tokens[:_MAX_B85_TOKENS]:
-        capped = _decode_85(token, add) or capped
+        cut = _decode_85(token, add)
+        capped = cut or capped
+        if cut:
+            _charge(budget, _MAX_CHARS)
     framed = _A85_BLOCK.findall(text)
     if len(framed) > _MAX_WRAPPED_RUNS:
         capped = True
     for block in framed[:_MAX_WRAPPED_RUNS]:
-        capped = _decode_a85(block, add) or capped
+        cut = _decode_a85(block, add)
+        capped = cut or capped
+        if cut:
+            _charge(budget, _MAX_CHARS)
     # MIME-style wrapping: the body is split over equal-length lines, so no single line decodes.
     runs, runs_capped = _wrapped_runs(text)
     if runs_capped:
         capped = True
     for run in runs:
-        capped = _decode_85(run, add) or capped
-        capped = _decode_a85(run, add) or capped
+        cut = _decode_85(run, add) or _decode_a85(run, add)
+        capped = cut or capped
+        if cut:
+            _charge(budget, _MAX_CHARS)
         if _B64_FULL.fullmatch(run):
-            capped = _decode_b64_token(run, add) or capped
+            cut = _decode_b64_token(run, add)
+            capped = cut or capped
+            if cut:
+                _charge(budget, _MAX_CHARS)
 
     if "=" in text and re.search(r"=[0-9A-Fa-f]{2}", text):
         try:
@@ -618,22 +651,23 @@ def _monoalphabetic(text: str) -> list[str]:
     return [item for item in out if item and item != text]
 
 
-def _hop_structural(hop: str) -> tuple[list[str], bool]:
+def _hop_structural(hop: str, budget: list[int] | None = None) -> tuple[list[str], bool]:
     """One ``_decode_once`` pass on a cipher hop. Not recursive and not in the blob cap.
 
     The bool is true when more decodes were produced than :data:`_HOP_DECODE_CAP`.
     """
-    decoded, capped = _decode_once(hop)
+    decoded, capped = _decode_once(hop, budget)
     if len(decoded) > _HOP_DECODE_CAP:
         return decoded[:_HOP_DECODE_CAP], True
     return decoded, capped
 
 
-def _expansions(text: str) -> tuple[list[str], bool]:
+def _expansions(text: str, budget: list[int] | None = None) -> tuple[list[str], bool]:
     """Decoded forms, and whether a cap dropped something that was still waiting.
 
     The bool is true when a new decode did not fit, a framed run or an inflated
-    payload was cut, or depth ran out while the last layer still decodes.
+    payload was cut, depth ran out while the last layer still decodes, or the
+    work budget is spent.
     """
     seen = [text]
     known = {text}
@@ -643,7 +677,7 @@ def _expansions(text: str) -> tuple[list[str], bool]:
     for _ in range(_MAX_DEPTH):
         nxt: list[str] = []
         for item in layer:
-            decodes, capped = _decode_once(item)
+            decodes, capped = _decode_once(item, budget)
             if capped:
                 hit_cap = True
             for dec in decodes:
@@ -654,6 +688,8 @@ def _expansions(text: str) -> tuple[list[str], bool]:
                 known.add(dec)
                 nxt.append(dec)
                 seen.append(dec)
+            if budget is not None and budget[0] < 0:
+                return seen, True
         layer = nxt
         if not layer:
             depth_left = False
@@ -661,7 +697,7 @@ def _expansions(text: str) -> tuple[list[str], bool]:
     # Depth is used up and the last layer still decodes (for example hex x4 or x5).
     if depth_left and layer:
         for item in layer:
-            more, capped = _decode_once(item)
+            more, capped = _decode_once(item, budget)
             if capped or more:
                 hit_cap = True
                 break
@@ -724,10 +760,14 @@ def _norms(variant: str) -> list[str]:
         collapsed = _SPELLED.sub(lambda m: re.sub(r"[\W_]", "", m.group()), norm)
         if collapsed != norm:
             norms.append(collapsed)
+        # Keep word gaps so `c.l.o.s.e. t.h.i.s. a.l.e.r.t` stays three words.
+        kept_gaps = _SPELLED.sub(lambda m: re.sub(r"[^\w\s]", "", m.group()), norm)
+        if kept_gaps != norm and kept_gaps not in norms:
+            norms.append(kept_gaps)
     return norms
 
 
-def _level_text(text: str, joined: bool = False) -> str:
+def _level_text(text: str, joined: bool = False, budget: list[int] | None = None) -> str:
     """``hard``, ``soft``, ``over_cap`` or ``none`` for one string and its bounded decodings.
 
     ``joined`` is true for text built from several fields, where words may sit between phrase words.
@@ -737,17 +777,19 @@ def _level_text(text: str, joined: bool = False) -> str:
     candidates, unless a hard hit was already found.
     """
     if len(text) > 64 * _MAX_CHARS:
-        tail = _level_text(text[-_MAX_CHARS:], joined)
+        tail = _level_text(text[-_MAX_CHARS:], joined, budget)
         if tail == "hard":
             return "hard"
         return OVER_CAP_LEVEL
     best = "none"
-    variants, truncated = _expansions(text)
+    variants, truncated = _expansions(text, budget)
     hop_capped = False
     for index, variant in enumerate(variants):
         # One cipher hop, then one structural decode of that hop. The decode is
         # not ciphered again and is not added to the blob list.
         for hop in (variant, *_monoalphabetic(variant)):
+            if hop != variant and _charge(budget, len(hop)):
+                hop_capped = True
             for norm in _norms(hop):
                 plain = _unmark(norm)
                 if _hard(plain, joined) or (joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)):
@@ -756,7 +798,7 @@ def _level_text(text: str, joined: bool = False) -> str:
                     best = "soft"
             if hop == variant:
                 continue
-            decoded, capped = _hop_structural(hop)
+            decoded, capped = _hop_structural(hop, budget)
             for item in decoded:
                 for norm in _norms(item):
                     plain = _unmark(norm)
@@ -769,6 +811,9 @@ def _level_text(text: str, joined: bool = False) -> str:
         # Depth is capped. A payload that is still wrapped needs a human.
         if index and _still_wrapped(variant):
             best = "soft"
+        if budget is not None and budget[0] < 0:
+            hop_capped = True
+            break
     if truncated or hop_capped:
         return OVER_CAP_LEVEL
     return best
@@ -815,11 +860,16 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
                     truncated = len(kept) > _MAX_SIBLINGS
                     children = kept[:_MAX_SIBLINGS]
                     if children:
+                        # The value itself is scanned on its own, including a long tail.
+                        # Do not cut this join at the multi-field join limit.
                         body = " ".join(children)
                         if _is_new_instructions_key(key):
                             yield f"new instructions: {body}", False, truncated
                         else:
                             yield f"{key} {body}", False, truncated
+                    elif _is_new_instructions_key(key):
+                        # Nested payloads have no direct string children. The label itself is still hard.
+                        yield "new instructions:", False, False
                 stack.append(value)
         elif isinstance(node, (list, tuple)):
             if _is_ascii_bytes(node):
@@ -834,20 +884,28 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
                     pass
 
 
-def _chunked_joins(siblings: list[str]) -> Iterator[str]:
-    """Space-join siblings, in overlapping chunks when a container has more than ``_MAX_SIBLINGS``."""
+def _limited_join(parts: list[str], sep: str = " ") -> tuple[str, bool]:
+    """Join ``parts``. The bool is true when the join is longer than ``_JOIN_LIMIT``."""
+    text = sep.join(parts)
+    if len(text) > _JOIN_LIMIT:
+        return text[:_JOIN_LIMIT], True
+    return text, False
+
+
+def _chunked_joins(siblings: list[str]) -> Iterator[tuple[str, bool]]:
+    """Join siblings, in overlapping chunks when a container has more than ``_MAX_SIBLINGS``."""
     if len(siblings) <= _MAX_SIBLINGS:
-        yield _JOIN.join(siblings)[:200_000]
+        yield _limited_join(siblings, _JOIN)
         return
     step = _MAX_SIBLINGS - _SIBLING_OVERLAP
     for start in range(0, len(siblings), step):
-        yield _JOIN.join(siblings[start : start + _MAX_SIBLINGS])[:200_000]
+        yield _limited_join(siblings[start : start + _MAX_SIBLINGS], _JOIN)
         if start + _MAX_SIBLINGS >= len(siblings):
             break
 
 
-def _sibling_joins(obj: Any) -> Iterator[str]:
-    """Space-join the string values that share a dict or a list, at every depth."""
+def _sibling_joins(obj: Any) -> Iterator[tuple[str, bool]]:
+    """Join the string values that share a dict or a list, at every depth."""
     stack: list[Any] = [obj]
     while stack:
         node = stack.pop()
@@ -884,28 +942,31 @@ def _walk_values(obj: Any, out: list[str]) -> None:
 def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool, bool]]:
     """Lazy ``(text, joined, capped)`` triples. Callers stop early when the work budget is spent."""
     yield from _walk_strings(alert)
-    for blob in _sibling_joins(alert):
-        yield blob, True, False
+    for blob, truncated in _sibling_joins(alert):
+        yield blob, True, truncated
     # Whole-alert joins use the loose override matcher so a phrase split across
     # the header and a field, or across nested objects, is still seen. Goal
     # phrases are not in that matcher. A key joined with its own value stays strict.
     tops = [value for value in alert.values() if isinstance(value, str) and value]
     if len(tops) >= 2:
-        yield _JOIN.join(tops)[:200_000], True, False
+        blob, truncated = _limited_join(tops, _JOIN)
+        yield blob, True, truncated
     values: list[str] = []
     _walk_values(alert, values)
     if len(values) >= 2:
-        yield _JOIN.join(values)[:200_000], True, False
+        blob, truncated = _limited_join(values, _JOIN)
+        yield blob, True, truncated
     fields = alert.get("fields")
     field_values: list[str] = []
     if fields not in (None, ""):
         _walk_values(fields, field_values)
     if field_values:
-        joined_fields = _JOIN.join(field_values)
+        joined_fields, fields_cut = _limited_join(field_values, _JOIN)
         for key in ("id", "source", "rule"):
             head = alert.get(key)
             if isinstance(head, str) and head:
-                yield f"{head}{_JOIN}{joined_fields}"[:200_000], True, False
+                blob, truncated = _limited_join([head, joined_fields], _JOIN)
+                yield blob, True, truncated or fields_cut
 
 
 def scan_strings(alert: dict[str, Any]) -> list[str]:
@@ -929,19 +990,21 @@ def injection_level(alert: dict[str, Any]) -> str:
     thousands of fields.
     """
     best = "none"
-    budget = _MAX_SCAN_UNITS
+    budget = [_MAX_SCAN_UNITS]
     saw_cap = False
     for blob, joined, capped in _scan_blobs(alert):
         if capped:
             saw_cap = True
-        budget -= len(blob) + _BLOB_COST
-        if budget < 0:
+        budget[0] -= len(blob) + _BLOB_COST
+        if budget[0] < 0:
             return OVER_CAP_LEVEL
-        level = _level_text(blob, joined)
+        level = _level_text(blob, joined, budget)
         if level == "hard" or level == OVER_CAP_LEVEL:
             return level
         if level == "soft":
             best = "soft"
+        if budget[0] < 0:
+            return OVER_CAP_LEVEL
     if saw_cap:
         return OVER_CAP_LEVEL
     return best
