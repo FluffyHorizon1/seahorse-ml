@@ -30,7 +30,9 @@
 - **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, a
   missing ATT&CK index, and a hard prompt-injection hit return `ok: false`, `needs_human: true` and
   `result: null`. Over-long text is rejected, not truncated. The injection check walks every alert string, decodes
-  a few bounded encodings, and folds Unicode tag characters. Ambiguous analyst phrases only set `needs_human`.
+  a few bounded encodings, and folds Unicode tag characters. Its total work per alert is capped. An alert over the
+  cap fails closed with reason `injection_work_cap`, which is not a prompt-injection hit. Ambiguous analyst phrases
+  only set `needs_human`.
 
 ## Roadmap
 
