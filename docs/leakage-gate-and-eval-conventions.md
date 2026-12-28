@@ -251,7 +251,11 @@ id is `lanl-cyber1` (CC0-1.0, already on the licence register). OTRF
 Security-Datasets is MIT (`winsec-otrf-security-datasets`) and Splunk
 attack_data is Apache-2.0 (`winsec-splunk-attack_data`). Those two licence
 rows are citation-only: the files are not in this repository, and `fine_tune`
-stays `review`. The draft's audit files are not in this repository either.
+stays `review`. Each row pins the upstream commit SHA
+(`d9d40ef123d2c87d5d3df28c96bcab4f0faccc87` for OTRF Security-Datasets,
+`5950536c6392deaf5332da997ce41c48f4ac4e05` for Splunk attack_data) and the
+sha256 of that commit's LICENSE file. The draft's audit files are not in
+this repository either.
 The bands are not rewritten around either citation. A format-only PASS is
 not a clean bill of health for source prior or content; that is what the
 content-view review trigger and the shortcut rule are for.
@@ -298,12 +302,13 @@ For each rendered source with a computable val slice:
   train rows in total, because there is then no per-class val gate. Below
   50 train rows the absence stays INFO.
 
-**Lift interval.** Stratified bootstrap by gold class. Each class is redrawn
-with replacement to its own count. `random.Random(0)` and **2000** resamples.
-The lift on a resample is entity macro-F1 minus majority macro-F1 on that
-same index set (paired). The 95% bounds are the type-7 percentiles at 0.025
-and 0.975. The minority class is the smallest gold class, ties broken by
-the label. A resample with no minority-class rows is skipped and counted.
+**Lift interval.** The lift CI is a percentile bootstrap. It is a stratified
+bootstrap by gold class. Each class is redrawn with replacement to its own
+count. `random.Random(0)` and **2000** resamples. The lift on a resample is
+entity macro-F1 minus majority macro-F1 on that same index set (paired).
+The 95% bounds are the type-7 percentiles at 0.025 and 0.975 of those
+resampled lifts. The minority class is the smallest gold class, ties broken
+by the label. A resample with no minority-class rows is skipped and counted.
 If the skipped share is above **0.05**, or fewer than two resamples remain,
 the result is **NOT EVALUABLE**. One gold class skips every resample.
 
