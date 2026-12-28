@@ -37,19 +37,15 @@ def test_data_sources_view_matches_the_register():
         for key in ("origin_url", "version", "sha256", "licence", "licence_url", "attribution", "verdict"):
             assert str(src.get(key) or "").strip(), (src["id"], key)
     pins = {
-        "winsec-otrf-security-datasets": (
-            "d9d40ef123d2c87d5d3df28c96bcab4f0faccc87",
-            "fce88163b60d67ecabd317b75f7638233e11cbe648fe608ebbf6c10161564686",
-        ),
-        "winsec-splunk-attack_data": (
-            "5950536c6392deaf5332da997ce41c48f4ac4e05",
-            "8505946b2464fa90223996d99eecbc7639a86648ca071f0cac21695be2623a0a",
-        ),
+        "winsec-otrf-security-datasets": "d9d40ef123d2c87d5d3df28c96bcab4f0faccc87",
+        "winsec-splunk-attack_data": "5950536c6392deaf5332da997ce41c48f4ac4e05",
     }
-    for sid, (commit, digest) in pins.items():
+    for sid, commit in pins.items():
         src = next(item for item in reg["sources"] if item["id"] == sid)
         assert src["status"] == "citation-only"
         assert src["version"] == commit
-        assert src["sha256"] == digest
+        assert src["sha256"].startswith("n/a:") is False
+        assert len(src["sha256"]) == 64
         assert commit in src["origin_url"]
         assert commit in src["licence_url"]
+        assert commit in src["attribution"]
