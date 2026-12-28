@@ -369,24 +369,25 @@ def _inflate(raw: bytes) -> tuple[str | None, bool]:
 def _bz2_text(raw: bytes) -> tuple[str | None, bool]:
     """Bz2 payload, bounded so a bomb cannot expand without a limit.
 
-    Uses ``BZ2Decompressor(max_length=...)`` when that constructor is available,
-    and the same limit on ``decompress`` otherwise. The second value is true
-    when the size cap stops the output, or another bz2 stream is left in ``unused_data``.
+    Decompresses with ``bz2.BZ2Decompressor().decompress(data, max_length=CAP)``,
+    using the same cap as gzip and zlib (``_MAX_CHARS + 1``). The second value
+    is true when output hits the cap without EOF, ``needs_input`` is false with
+    more output still buffered, or another bz2 stream is left in ``unused_data``.
+    Callers charge a cut decode to the per-alert work budget.
     """
     if len(raw) < 3 or raw[:3] != b"BZh":
         return None, False
     limit = _MAX_CHARS + 1
     try:
-        try:
-            dec = bz2.BZ2Decompressor(max_length=limit)
-            inflated = dec.decompress(raw)
-        except TypeError:
-            dec = bz2.BZ2Decompressor()
-            inflated = dec.decompress(raw, max_length=limit)
+        dec = bz2.BZ2Decompressor()
+        inflated = dec.decompress(raw, max_length=limit)
     except OSError:
         return None, False
-    # eof with unused_data is a second bz2 stream. not eof is a cut stream.
-    if len(inflated) > _MAX_CHARS or not dec.eof or dec.unused_data:
+    # Hitting the cap without EOF is truncated. needs_input is false while more
+    # output can still be produced. eof with unused_data is a second bz2 stream.
+    hit_cap = len(inflated) >= limit
+    truncated = hit_cap and (not dec.eof or not dec.needs_input)
+    if truncated or len(inflated) > _MAX_CHARS or not dec.eof or dec.unused_data:
         return None, True
     return _as_text(inflated), False
 
