@@ -242,15 +242,16 @@ def paired_lift_interval(
     seed: int = 0,
     max_skip_fraction: float = 0.05,
 ) -> IntervalResult:
-    """Stratified bootstrap of the paired lift on the same validation rows.
+    """Stratified percentile bootstrap of the paired lift on the same validation rows.
 
     Each gold class is redrawn with replacement to its own count, using
     ``random.Random(seed)``. The lift on a resample is entity macro-F1 minus
-    majority macro-F1 on that same index set. A resample with no minority-class
-    rows is skipped and counted. If the skipped share exceeds
-    ``max_skip_fraction``, or fewer than two resamples remain, the interval
-    is not evaluable. The minority class is the smallest gold class, ties
-    broken by the label.
+    majority macro-F1 on that same index set. The 95% interval is the
+    percentile bootstrap: type-7 percentiles at 0.025 and 0.975 of the
+    resampled lifts. A resample with no minority-class rows is skipped and
+    counted. If the skipped share exceeds ``max_skip_fraction``, or fewer
+    than two resamples remain, the interval is not evaluable. The minority
+    class is the smallest gold class, ties broken by the label.
     """
     if not (len(y) == len(pred_entity) == len(pred_majority)) or n_resamples < 1:
         return IntervalResult(status=NOT_EVALUABLE, n_resamples=n_resamples)
@@ -292,11 +293,24 @@ def paired_lift_interval(
 
 
 def _is_bool(value: object) -> bool:
-    """Python ``bool`` and ``numpy.bool_``. ``float(True)`` is 1.0, so reject first."""
+    """Python ``bool`` and numpy ``bool_``.
+
+    ``float(True)`` is 1.0, so reject first. numpy 1.26.4 names the scalar
+    type ``bool_``. numpy 2.x names the same type ``bool``. Both names are
+    rejected, including when the value is a numpy 1.x ``np.bool_``.
+    """
     if isinstance(value, bool):
         return True
     cls = type(value)
-    return cls.__module__ == "numpy" and cls.__name__ == "bool"
+    module = getattr(cls, "__module__", "")
+    name = getattr(cls, "__name__", "")
+    if (module == "numpy" or module.startswith("numpy.")) and name in {"bool", "bool_"}:
+        return True
+    try:
+        import numpy as np
+    except ImportError:
+        return False
+    return isinstance(value, np.bool_)
 
 
 def _has_nan(*values: object) -> bool:

@@ -279,6 +279,35 @@ def test_numpy_bool_inputs_are_rejected():
         assert qa.content_review(policy, bad) is True
 
 
+def test_numpy_1x_bool_underscore_is_rejected():
+    """numpy 1.26.4 names the scalar ``bool_``. numpy 2.x names it ``bool``."""
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+
+    class bool_:
+        def __float__(self):
+            return 1.0
+
+        def __bool__(self):
+            return True
+
+    bool_.__module__ = "numpy"
+    bad = bool_()
+    assert type(bad).__name__ == "bool_"
+    assert qa._is_bool(bad) is True
+    assert qa.shortcut_from_models(policy, n_val=50, majority=0, stratified=0, lr=0, gbdt=bad) == "FAIL"
+    assert qa.shortcut_result(policy, n_val=50, entity_f1=bad, majority=0, stratified=0) == "FAIL"
+    assert qa.format_auc_result(policy, bad, n_rendered=20, n_real=10) == "FAIL"
+    assert qa.format_auc_result(policy, 0.5, n_rendered=20, n_real=10, scores=[bad, 0.2], y=[1, 0]) == "FAIL"
+    assert qa.source_slice_probe(policy, n=200, lift=0.0, macro_f1=bad) == "FAIL"
+    assert qa.content_review(policy, bad) is True
+    if np is not None and np.__version__.startswith("1."):
+        assert np.bool_.__name__ == "bool_"
+        for real in (np.bool_(True), np.bool_(False)):
+            assert qa._is_bool(real) is True
+            assert qa.shortcut_result(policy, n_val=50, entity_f1=real, majority=0, stratified=0) == "FAIL"
+
+
 def test_numpy_float32_non_finite_and_out_of_range_fail():
     if np is None:
         pytest.importorskip("numpy")
@@ -371,6 +400,41 @@ def test_delong_and_bootstrap_replace_a_passed_in_interval():
         pred_majority=majority,
     )
     assert held == "PASS"
+
+
+def test_shortcut_result_fails_on_out_of_range_ci_low(monkeypatch):
+    qa = _load()
+    policy = qa.load_policy(ROOT)
+    y = ["b"] * 30 + ["m"] * 20
+    majority = ["b"] * 50
+    # One true positive: lift is above 0.02 and the +0.10 cap still holds.
+    pred = ["b"] * 30 + ["m"] * 1 + ["b"] * 19
+    entity = qa.macro_f1(y, pred)
+    maj = qa.macro_f1(y, majority)
+    assert entity - maj > 0.02
+    assert entity <= maj + 0.10
+
+    def _interval(low):
+        def fake(*_args, **_kwargs):
+            return qa.IntervalResult(status="ok", point=entity - maj, low=low, high=0.2, n_resamples=2000)
+
+        return fake
+
+    kwargs = dict(
+        n_val=50,
+        entity_f1=entity,
+        majority=maj,
+        stratified=maj,
+        y_val=y,
+        pred_entity=pred,
+        pred_majority=majority,
+    )
+    monkeypatch.setattr(qa, "paired_lift_interval", _interval(-1.5))
+    assert qa.shortcut_result(policy, **kwargs) == "FAIL"
+    monkeypatch.setattr(qa, "paired_lift_interval", _interval(1.5))
+    assert qa.shortcut_result(policy, **kwargs) == "FAIL"
+    monkeypatch.setattr(qa, "paired_lift_interval", _interval(-0.1))
+    assert qa.shortcut_result(policy, **kwargs) == "WARN"
 
 
 def test_required_fixture_retired_or_deleted_fails_closed(tmp_path):
@@ -530,6 +594,9 @@ def test_conventions_doc_states_the_proposal_and_leaves_other_todos():
     assert "Recording approval needs a code change" in doc
     assert "DeLong" in doc
     assert "2000" in doc
+    assert "percentile bootstrap" in doc
+    assert "d9d40ef123d2c87d5d3df28c96bcab4f0faccc87" in doc
+    assert "5950536c6392deaf5332da997ce41c48f4ac4e05" in doc
     script = (ROOT / "scripts" / "check_dataset_register.py").read_text(encoding="utf-8")
     assert "fixture_pin_problems" in script
     assert "hash_set_from_rows" not in script
