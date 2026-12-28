@@ -25,6 +25,7 @@ SCHEMAS = {
     "siem-alert/1.0.0": ROOT / "schemas" / "siem-alert.1.0.0.json",
     "triage-result/1.0.0": ROOT / "schemas" / "triage-result.1.0.0.json",
     "triage-result-request/1.0.0": ROOT / "schemas" / "triage-result-request.1.0.0.json",
+    "triton-verdict/1.0.0": ROOT / "schemas" / "triton-verdict.1.0.0.json",
     "finding/1.0.0": ROOT / "schemas" / "finding.v1.json",
 }
 EXACT_VERSIONS = frozenset(SCHEMAS)

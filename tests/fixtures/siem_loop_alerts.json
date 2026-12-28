@@ -1,0 +1,46 @@
+[
+  {
+    "id": 42,
+    "device_id": 1001,
+    "timestamp_ms": 1732960000123,
+    "machine_ip": "198.51.100.21",
+    "source": "sigma",
+    "category": "Suspicious Encoded PowerShell Command Line",
+    "severity": "high",
+    "mitre_id": "T1059.001",
+    "description": "Encoded PowerShell from a document editor.",
+    "disposition": "unset",
+    "analyst_id": null
+  },
+  {
+    "id": 42,
+    "device_id": 1001,
+    "timestamp_ms": 1732960000123,
+    "machine_ip": "198.51.100.21",
+    "source": "sigma",
+    "category": "Suspicious Encoded PowerShell Command Line",
+    "severity": "high",
+    "mitre_id": "T1059.001",
+    "description": "Encoded PowerShell from a document editor.",
+    "disposition": "unset",
+    "analyst_id": null
+  },
+  {
+    "id": "bad id with spaces",
+    "source": "fim",
+    "description": "Unreadable identifier."
+  },
+  {
+    "id": 43,
+    "device_id": 1002,
+    "timestamp_ms": 1732960001123,
+    "machine_ip": "203.0.113.10",
+    "source": "fim",
+    "category": null,
+    "severity": "medium",
+    "mitre_id": "",
+    "description": "Lab file change.",
+    "disposition": "unset",
+    "analyst_id": null
+  }
+]

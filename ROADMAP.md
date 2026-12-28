@@ -26,7 +26,8 @@ This file is a snapshot for planning. Issue comments on the tracker remain the r
 | --- | --- |
 | `#56` thresholds | Waiting on the owner. |
 | `#62` | Follow-ups before `#56` gates are wired into runtime, including the numpy 1.x `bool_` check. |
-| `#6` | Shadow-mode SIEM read. Mapping is done. A local read-only reader is the next library step. Live polling of a deployed SIEM, and any write-back (`#18`), need owner approval. |
+| `#6` | Shadow-mode SIEM read shipped in `#73`. Live polling of a deployed SIEM still needs the owner to agree the endpoint and credentials. |
+| SIEM loop | Pre-release library loop: ingest, advisory verdict, optional write-back of the verdict only, human-review queue. Not a deploy. Triton still never acts. |
 | `#16` | Local live-model regression outside public CI. The harness can call a live model only with `TRITON_EVAL_ALLOW_LIVE=1`. A documented regression command and a recorded baseline run are still open. |
 | `#3` | Harness and CPU scorer are in tree. A recorded live prompt-baseline run, and human/QA review of the AI-drafted public-v1 labels, are still open. |
 | `#24` | `main-baseline` ruleset is active (PR required, required checks, no force-push, no deletion). Remaining: record owner approval on the issue, document the required checks in the README, and decide whether branches must be up to date (`strict` is currently off). |
@@ -38,7 +39,7 @@ This file is a snapshot for planning. Issue comments on the tracker remain the r
 1. Land the `#65` audit fix, then decide whether Chat tools may be enabled.
 2. Owner decision on `#56`, then `#62` before those gates are wired into runtime.
 3. Finish `#3` / `#16`: human review of public-v1 labels, then a local live-model baseline and regression run. No GPU training in this step.
-4. `#6` shadow reader against fixtures first. Live SIEM reads only after the owner agrees the endpoint and credentials. No write-back.
+4. SIEM loop against fixtures and a mock SIEM. Live SIEM reads and verdict write-back only after the owner agrees the endpoint and credentials. Verdict write-back stores advice. It does not close an alert.
 5. Later, still gated: similar-alert retrieval (`#17`), hunt-query assistant (`#19`), two-tier inference (`#10`), detection track (`#8`), fine-tune only if it beats the frozen prompt baseline (`#9`).
 
 No deploy, no live C3P0 change, and no training run is implied by this roadmap.

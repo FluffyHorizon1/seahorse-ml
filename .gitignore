@@ -11,6 +11,10 @@ eval_summary.json
 # Shadow-mode results stay local.
 *.shadow.jsonl
 shadow-results/
+# Loop verdicts and the review queue stay local.
+loop-results/
+verdicts.jsonl
+review.jsonl
 
 # v3 prep sidecars. Key and id lists stay in the work directory.
 *.event_keys.txt

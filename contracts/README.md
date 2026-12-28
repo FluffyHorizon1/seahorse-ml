@@ -2,16 +2,17 @@
 
 Proposal for a versioned contract between the SecureSeaHorse SIEM, Triton triage in this repository, and the pentest report tooling.
 
-Write-back, and the poller's read, both depend on SIEM v5.2 item 2 (a scoped service credential). This pull request enables neither. Nothing here writes to a SIEM.
+The stored `triage-result/1.0.0` row and the poller's live read still depend on a scoped SIEM credential. `triton-verdict/1.0.0` is the advisory document the loop writes. Write-back of that document is opt-in and does not change a SIEM disposition.
 
 | Schema | Version | File |
 | --- | --- | --- |
 | SIEM alert after poller coercion | `siem-alert/1.0.0` | `schemas/siem-alert.1.0.0.json` |
 | Triage POST body | `triage-result-request/1.0.0` | `schemas/triage-result-request.1.0.0.json` |
 | Stored triage row | `triage-result/1.0.0` | `schemas/triage-result.1.0.0.json` |
+| Advisory loop verdict | `triton-verdict/1.0.0` | `schemas/triton-verdict.1.0.0.json` |
 | Pentest finding | `finding/1.0.0` | `schemas/finding.v1.json` |
 
-`$id` values use the non-resolvable host `schemas.scs.invalid`. All four are JSON Schema draft 2020-12 with `additionalProperties: false`. `tests/test_contracts.py` validates every fixture. Date-time fields use `format: date-time` with format checking enabled.
+`$id` values use the non-resolvable host `schemas.scs.invalid`. All five are JSON Schema draft 2020-12 with `additionalProperties: false`. `tests/test_contracts.py` validates every fixture. Date-time fields use `format: date-time` with format checking enabled.
 
 ## siem-alert
 
@@ -39,6 +40,10 @@ The summary text is not a field. `summary_sha256` is present only on an `ok` row
 Chimera `detail` is placed inside the untrusted prompt block and is scanned for injection before the model is called.
 
 A Chimera alert with `source` `chimera` and a `category` prefix of `deception.` takes the decoy floor. `deception.sensor.health` never escalates.
+
+## Loop verdict
+
+`triton-verdict/1.0.0` is the document `triton-triage loop` writes and, when write-back is enabled, POSTs to the SIEM. It carries `label`, `confidence`, `explanation`, `recommended_action`, `model` and `model_version`. `advisory` is always true. Triton does not execute `recommended_action`. A failed run has a null label and `needs_human` true. The older `triage-result/1.0.0` row stays in place and is not replaced.
 
 ## Versioning
 
