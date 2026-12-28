@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.scs.invalid/triton-verdict/1.0.0.json",
+  "title": "Triton advisory verdict for the SCS SIEM loop",
+  "description": "triton-verdict/1.0.0 is the structured verdict Triton returns for one SIEM alert. It is advisory only: Triton never closes, blocks, quarantines, or otherwise acts. The SIEM may store the document and show it to an analyst. A reader accepts only this exact version. additionalProperties is false. label is the triage verdict. explanation is the model summary, or a fail-closed reason. recommended_action is advisory text and is never executed by Triton. model is the local model name. model_version is the Triton package version. Low-confidence, failed, and non-benign verdicts set needs_human true.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "alert_id",
+    "ok",
+    "label",
+    "confidence",
+    "explanation",
+    "recommended_action",
+    "model",
+    "model_version",
+    "severity",
+    "attack_techniques",
+    "needs_human",
+    "advisory",
+    "errors",
+    "guardrails",
+    "idempotency_key",
+    "triaged_at"
+  ],
+  "properties": {
+    "schema_version": {"const": "triton-verdict/1.0.0"},
+    "alert_id": {
+      "anyOf": [
+        {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+        {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^(?![0-9]+$)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+        {"type": "null"}
+      ]
+    },
+    "ok": {"type": "boolean"},
+    "label": {
+      "anyOf": [{"enum": ["malicious", "suspicious", "benign"]}, {"type": "null"}]
+    },
+    "confidence": {
+      "description": "Finite number from 0 to 1, or null when no score exists.",
+      "anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]
+    },
+    "explanation": {"type": "string", "minLength": 1, "maxLength": 600},
+    "recommended_action": {"type": "string", "minLength": 1, "maxLength": 500},
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+/-]{0,79}$"
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$"
+    },
+    "severity": {
+      "anyOf": [{"enum": ["low", "medium", "high", "critical"]}, {"type": "null"}]
+    },
+    "attack_techniques": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"type": "string", "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"}
+    },
+    "needs_human": {"type": "boolean"},
+    "advisory": {"const": true},
+    "errors": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {"type": "string", "maxLength": 200}
+    },
+    "guardrails": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_]*$"}
+    },
+    "idempotency_key": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "triaged_at": {"type": "string", "format": "date-time"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"ok": {"const": true}}, "required": ["ok"]},
+      "then": {
+        "properties": {
+          "label": {"enum": ["malicious", "suspicious", "benign"]},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "severity": {"enum": ["low", "medium", "high", "critical"]},
+          "errors": {"maxItems": 0}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"ok": {"const": false}}, "required": ["ok"]},
+      "then": {
+        "properties": {
+          "label": {"type": "null"},
+          "severity": {"type": "null"},
+          "needs_human": {"const": true},
+          "attack_techniques": {"maxItems": 0}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"needs_human": {"const": false}}, "required": ["needs_human"]},
+      "then": {
+        "properties": {
+          "ok": {"const": true},
+          "label": {"const": "benign"},
+          "confidence": {"type": "number", "minimum": 0.8},
+          "guardrails": {"maxItems": 0}
+        }
+      }
+    }
+  ]
+}

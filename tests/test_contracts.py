@@ -40,7 +40,7 @@ FIXTURES = ROOT / "contracts" / "fixtures"
 IDX = AttackIndex.from_stix(ROOT / "tests" / "fixtures" / "mini-attack.json")
 FINDING_SHA256 = "1666f27c05669771e0a7486cddd42a2408f127a6559291050b1d5549e12ff658"
 TENANT = DEFAULT_TENANT
-CONTRACT_KINDS = ("siem-alert", "triage-result", "triage-result-request", "finding")
+CONTRACT_KINDS = ("siem-alert", "triage-result", "triage-result-request", "triton-verdict", "finding")
 MODEL = "triage-local/run-2026-12-02"
 PROMPT = "p-2026-11-30"
 WRITER = "triton-triage-svc-lab"
@@ -182,11 +182,18 @@ def test_schema_files_are_draft_2020_12_and_versioned():
     triage_schema = load_schema("triage-result/1.0.0")
     finding = load_schema("finding/1.0.0")
     request = load_schema("triage-result-request/1.0.0")
+    verdict = load_schema("triton-verdict/1.0.0")
     assert alert["$id"] == "https://schemas.scs.invalid/siem-alert/1.0.0.json"
     assert alert["properties"]["schema_version"]["const"] == "siem-alert/1.0.0"
     assert triage_schema["$id"] == "https://schemas.scs.invalid/triage-result/1.0.0.json"
     assert request["$id"] == "https://schemas.scs.invalid/triage-result-request/1.0.0.json"
     assert request["additionalProperties"] is False
+    assert verdict["$id"] == "https://schemas.scs.invalid/triton-verdict/1.0.0.json"
+    assert verdict["properties"]["schema_version"]["const"] == "triton-verdict/1.0.0"
+    assert verdict["properties"]["advisory"]["const"] is True
+    assert "label" in verdict["required"]
+    assert "explanation" in verdict["required"]
+    assert "recommended_action" in verdict["required"]
     assert "tenant_id" not in request["properties"]
     assert "writer" not in request["properties"]
     assert "received_at" not in request["properties"]

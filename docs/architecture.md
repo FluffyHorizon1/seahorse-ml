@@ -25,7 +25,8 @@
   with no external services. Triage output names the index version. With no caller index and no packaged
   `data/attack_index.json`, technique checks fail closed instead of being skipped.
 - **Alert mapping.** `to_triage_alert` (`src/triton_triage/siem_map.py`) projects a SecureSeaHorse `/api/alerts` row onto `id`, `source`, `rule`, `category`, `fields` and optional `detail`. `category` is kept so the deception floor and the sensor-health exemption still apply. Attacker-controlled columns and unknown keys sit in `fields`. Header strings are length-capped and type-checked. The mapper does not write to the SIEM. See `docs/siem-alert-mapping.md`.
-- **Shadow mode.** `triton-triage shadow` reads a local export or HTTP GETs the configured SIEM URL, runs triage, and appends results to a local JSONL file. The SIEM URL and token come from the environment and are not logged. There is no write-back.
+- **Shadow mode.** `triton-triage shadow` reads a local export or HTTP GETs the configured SIEM URL, runs triage, and appends results to a local JSONL file. The SIEM URL and token come from the environment and are not logged. Shadow mode itself stays GET-only.
+- **SIEM loop.** `triton-triage loop` reads alerts through the same mapper, batches them on a bounded queue, retries transient SIEM reads, drops duplicate alert ids, and writes `triton-verdict/1.0.0` documents. Low-confidence and failed verdicts go to `review.jsonl`. `triton-triage analyst` serves that queue read-only on localhost with a bearer token. Write-back POSTs the advisory verdict to `/api/triton/verdicts` only when `--write-back` or `TRITON_SIEM_WRITEBACK` is set. Triton never changes a disposition. See `docs/siem-loop.md`.
 - **Triton Chat pack.** `chatkb/` is first-party product text. `load_pack` checks its checksums. Technique cards and Sigma titles are built from local files and are not bundled. Chat stays advisory. See `chatkb/README.md`.
 - **Triton Chat tools.** `triage_alert`, `validate_attack_ids` and `lookup_techniques` call this library and stay advisory. Arguments are untrusted. Each call is an audit line with the tool name, time and outcome, not the alert body. See `docs/triton-chat-tools.md`.
 - **Fail closed.** Schema failures, non-finite or out-of-range confidence, over-long evidence or next steps, a
@@ -37,4 +38,4 @@
 
 ## Roadmap
 
-See [`ROADMAP.md`](../ROADMAP.md). Write-back to the SIEM stays blocked on owner approval (`#18`).
+See [`ROADMAP.md`](../ROADMAP.md). The loop write-back is advisory storage of a verdict. It is not a deploy, and it does not close or otherwise act on an alert. Live use against a deployed SIEM still needs the owner to agree the endpoint and credentials.

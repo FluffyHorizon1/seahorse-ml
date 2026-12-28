@@ -1,0 +1,21 @@
+{
+  "schema_version": "triton-verdict/1.0.0",
+  "alert_id": 42,
+  "ok": true,
+  "label": "suspicious",
+  "confidence": 0.82,
+  "explanation": "Encoded PowerShell from a document editor.",
+  "recommended_action": "Advisory only. Ask an analyst to review the host.",
+  "model": "triage-local",
+  "model_version": "0.1.0",
+  "severity": "high",
+  "attack_techniques": [
+    "T1059.001"
+  ],
+  "needs_human": true,
+  "advisory": true,
+  "errors": [],
+  "guardrails": [],
+  "idempotency_key": "4f60255aa110b9c2176785bdfa8dc429de03ae1acbe1cd6ae223845fe84f5669",
+  "triaged_at": "2026-12-28T02:00:00Z"
+}

@@ -89,6 +89,24 @@
     "3fe5cdb0be2ad6f88886d34eba333947b5542f10f4acc996f977364150b3e600",
     "b94ae04ea29c99aa9048e3a2c82ca1f1edb39d1a8ac8bdc3c6ccd2cfe3ce92de"
   ],
+  "contracts/fixtures/triton-verdict/invalid/advisory-false.json": [
+    "4f60255aa110b9c2176785bdfa8dc429de03ae1acbe1cd6ae223845fe84f5669"
+  ],
+  "contracts/fixtures/triton-verdict/invalid/empty-action.json": [
+    "4f60255aa110b9c2176785bdfa8dc429de03ae1acbe1cd6ae223845fe84f5669"
+  ],
+  "contracts/fixtures/triton-verdict/invalid/missing-label.json": [
+    "4f60255aa110b9c2176785bdfa8dc429de03ae1acbe1cd6ae223845fe84f5669"
+  ],
+  "contracts/fixtures/triton-verdict/valid/failed.json": [
+    "5b85e3af418f240d086437a2dfc5fb0027e24ded50f5b077abd819f5f4a56fe0"
+  ],
+  "contracts/fixtures/triton-verdict/valid/ok-benign.json": [
+    "a87213a96281e161b16bfc5300585d7300660b3c522a015484bd9b79b454ba7c"
+  ],
+  "contracts/fixtures/triton-verdict/valid/ok-suspicious.json": [
+    "4f60255aa110b9c2176785bdfa8dc429de03ae1acbe1cd6ae223845fe84f5669"
+  ],
   "contracts/schemas/finding.lock": [
     "1666f27c05669771e0a7486cddd42a2408f127a6559291050b1d5549e12ff658"
   ],

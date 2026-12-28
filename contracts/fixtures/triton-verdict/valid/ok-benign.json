@@ -1,0 +1,19 @@
+{
+  "schema_version": "triton-verdict/1.0.0",
+  "alert_id": 7,
+  "ok": true,
+  "label": "benign",
+  "confidence": 0.91,
+  "explanation": "Scheduled backup wrote the file.",
+  "recommended_action": "Advisory only. No response action. An analyst may close the alert if they agree it is benign.",
+  "model": "triage-local",
+  "model_version": "0.1.0",
+  "severity": "low",
+  "attack_techniques": [],
+  "needs_human": false,
+  "advisory": true,
+  "errors": [],
+  "guardrails": [],
+  "idempotency_key": "a87213a96281e161b16bfc5300585d7300660b3c522a015484bd9b79b454ba7c",
+  "triaged_at": "2026-12-28T02:00:00Z"
+}

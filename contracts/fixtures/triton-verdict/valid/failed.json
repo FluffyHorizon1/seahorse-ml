@@ -1,0 +1,21 @@
+{
+  "schema_version": "triton-verdict/1.0.0",
+  "alert_id": 9,
+  "ok": false,
+  "label": null,
+  "confidence": null,
+  "explanation": "alert could not be mapped",
+  "recommended_action": "Hold for analyst review. Triton does not act on this alert.",
+  "model": "triage-local",
+  "model_version": "0.1.0",
+  "severity": null,
+  "attack_techniques": [],
+  "needs_human": true,
+  "advisory": true,
+  "errors": [
+    "alert could not be mapped"
+  ],
+  "guardrails": [],
+  "idempotency_key": "5b85e3af418f240d086437a2dfc5fb0027e24ded50f5b077abd819f5f4a56fe0",
+  "triaged_at": "2026-12-28T02:00:00Z"
+}

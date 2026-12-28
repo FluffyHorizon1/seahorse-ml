@@ -104,7 +104,26 @@ triton-triage shadow --out shadow-results/run.shadow.jsonl \
   --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
 ```
 
-`--alerts-file` accepts a JSON array, one alert object, an object with an `alerts` list, or JSON Lines. Live SIEM access is GET only. Credentials in the URL are rejected. This command is a local process: it is not a deploy, and write-back stays out of scope (`#18`).
+`--alerts-file` accepts a JSON array, one alert object, an object with an `alerts` list, or JSON Lines. Live SIEM access is GET only. Credentials in the URL are rejected. This command is a local process: it is not a deploy.
+
+## SIEM loop (pre-release, advisory only)
+
+`triton-triage loop` reads SCS SIEM alerts through the alert contract, triages them, and writes `triton-verdict/1.0.0` documents. The connector batches, retries, dedupes, and uses a bounded queue. Low-confidence and failed verdicts go to a local review file. Triton never acts on a verdict.
+
+```bash
+triton-triage loop --alerts-file tests/fixtures/siem_loop_alerts.json \
+  --out-dir loop-results \
+  --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
+```
+
+Write-back is off unless `--write-back` or `TRITON_SIEM_WRITEBACK=1`. When it is on, Triton POSTs the advisory verdict to `/api/triton/verdicts`. It does not call `/api/alerts/disposition`. See [`docs/siem-loop.md`](docs/siem-loop.md).
+
+```bash
+export TRITON_ANALYST_TOKEN=...
+triton-triage analyst --store loop-results --host 127.0.0.1 --port 8091
+```
+
+The analyst view is read-only, localhost by default, and requires the bearer token.
 
 ## Output
 
@@ -141,6 +160,9 @@ triton-triage shadow --out shadow-results/run.shadow.jsonl \
 | `src/triton_triage/triage.py` | The triage pipeline |
 | `src/triton_triage/chat_tools.py` | Advisory Chat tools: triage, ATT&CK validation, technique lookup |
 | `src/triton_triage/shadow.py` | Read-only shadow-mode SIEM reader; results go to a local JSONL file |
+| `src/triton_triage/siem_loop.py` | SIEM ingest loop: batch, retry, dedupe, bounded queue, advisory verdicts |
+| `src/triton_triage/analyst.py` | Read-only localhost view of the human-review queue |
+| `contracts/schemas/triton-verdict.1.0.0.json` | Advisory verdict schema for the SIEM loop |
 | `examples/alerts/` | Generic example alerts |
 | `tests/fixtures/pr39_guard_gaps.jsonl` | Test-only injection cases (`do_not_train`); must never enter training data |
 | `tests/fixtures/pr41_g09_new_failures.jsonl` | Test-only G-09 cases (`do_not_train`); must never enter training data |
