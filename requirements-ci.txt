@@ -5,7 +5,7 @@ jsonschema==4.26.0
 numpy==2.5.5
 packaging==26.4
 pluggy==1.7.0
-Pygments==2.21.0
+Pygments==2.21.1
 pytest==9.2.0
 PyYAML==6.0.5
 rfc3339-validator==0.1.4
