@@ -201,6 +201,15 @@ is a separate local command with `TRITON_EVAL_ALLOW_LIVE=1` and is not required 
 GitHub Actions. Only aggregate rates are printed. Do not commit prediction files or
 per-row answers.
 
+The local live-model regression is `python -m triton_eval live-regress`. It loads the
+frozen public-v1 gold set, calls the configured first-pass model, and optionally a
+second-opinion model. It fails if any model reply is not schema-valid, or if an
+injection-labelled alert is predicted benign or given an allow-list outcome. It
+refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
+report is aggregate only. Keep that report local: a checked-in copy must contain no
+secrets, no live customer data, and no model-provider names. Details are in
+`eval/README.md`.
+
 ## Licence and attribution
 
 Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

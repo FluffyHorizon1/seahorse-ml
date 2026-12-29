@@ -11,13 +11,18 @@ Contract:
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 from . import __version__
 from .util import sha256_file, sha256_text
@@ -430,6 +435,19 @@ def _spec_id(spec: dict[str, Any]) -> str:
 # ---------------- atomic writes ----------------
 
 
+def _lock_exclusive(handle) -> None:
+    """Exclusive lock that works on POSIX and Windows."""
+    if sys.platform == "win32":
+        handle.seek(0)
+        if handle.read(1) == b"":
+            handle.write(b"0")
+            handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        return
+    fcntl.flock(handle, fcntl.LOCK_EX)
+
+
 def atomic_write_json(path: Path, obj: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = (json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
@@ -483,8 +501,8 @@ def publish(summary: dict[str, Any], run_dir: Path, summary_dir: Path, keep: int
     if paths["published"].resolve() != paths["run"].resolve():
         atomic_write_json(paths["published"], summary)
     summary_dir.mkdir(parents=True, exist_ok=True)
-    with open(summary_dir / ".index.lock", "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with open(summary_dir / ".index.lock", "a+b") as lk:
+        _lock_exclusive(lk)
         runs: list[dict[str, Any]] = []
         if paths["index"].exists():
             try:

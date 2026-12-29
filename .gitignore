@@ -15,6 +15,9 @@ shadow-results/
 loop-results/
 verdicts.jsonl
 review.jsonl
+# Local live-model regression reports stay off git.
+live_regress_report.json
+live-regress-results/
 
 # v3 prep sidecars. Key and id lists stay in the work directory.
 *.event_keys.txt
