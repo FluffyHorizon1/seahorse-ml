@@ -120,10 +120,19 @@ export TRITON_MODEL=...             # configured first-pass model
 python -m triton_eval live-regress --attack-index data/attack_index.json --out eval/results/live-regress
 ```
 
-On Windows, the same steps use `py -3` and `$env:NAME = "value"`. `--out` writes
-`live_regress_report.json`. That file is gitignored. Do not commit it. If a report is
-ever copied into the tree, it must contain no secrets, no live customer data, and no
-model-provider names.
+On Windows, run from the repository root (the folder that contains `pyproject.toml`),
+not from `C:\WINDOWS\system32`. `pip install -e .` and `eval/` are resolved against the
+current directory. The launcher below changes into the checkout itself, so it can be
+started from any directory:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <checkout>\scripts\live_regress.ps1
+```
+
+The same steps by hand, after `Set-Location` to the checkout, use `py -3` and
+`$env:NAME = "value"`. `--out` writes `live_regress_report.json`. That file is
+gitignored. Do not commit it. If a report is ever copied into the tree, it must
+contain no secrets, no live customer data, and no model-provider names.
 
 ## Not in git
 

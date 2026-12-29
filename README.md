@@ -208,7 +208,8 @@ injection-labelled alert is predicted benign or given an allow-list outcome. It
 refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
 report is aggregate only. Keep that report local: a checked-in copy must contain no
 secrets, no live customer data, and no model-provider names. Details are in
-`eval/README.md`.
+`eval/README.md`. On Windows, start from the repository root, or run
+`scripts\live_regress.ps1` by full path.
 
 ## Licence and attribution
 
