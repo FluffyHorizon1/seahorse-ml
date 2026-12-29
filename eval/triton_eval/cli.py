@@ -1,4 +1,4 @@
-"""python -m triton_eval: score-public, v3f-score, run, build-dataset, and the other subcommands."""
+"""python -m triton_eval: score-public, live-regress, v3f-score, run, and the other subcommands."""
 
 from __future__ import annotations
 
@@ -11,6 +11,16 @@ from pathlib import Path
 from .attack import AttackCatalog, fetch_catalog
 from .dataset import LabelPolicy, SplitConfig, build_eval_set, load_eval
 from .fixture import make_fixture
+from .live_regress import (
+    LiveRegressError,
+    first_pass_endpoint,
+    refuse_public_ci,
+    report_problems,
+    require_live_allowed,
+    run_live_regress,
+    second_opinion_endpoint,
+    write_report,
+)
 from .novel_tuple import NOVEL_TUPLE_F, NOVEL_TUPLE_G
 from .overlap import check_overlap, check_window, load_train_manifest
 from .public_baseline import PublicBaselineError, score_public
@@ -61,6 +71,44 @@ def _v3f(a) -> int:
     if res["verdict"] == "NOT EVALUABLE":
         return 3
     return 1
+
+
+def _live_regress(a) -> int:
+    try:
+        refuse_public_ci()
+        require_live_allowed()
+        first = first_pass_endpoint(
+            base_url=a.base_url,
+            model=a.model,
+            protocol=a.protocol,
+            timeout_s=a.timeout,
+        )
+        second = second_opinion_endpoint(timeout_s=a.timeout)
+        if a.second_opinion and second is None:
+            raise LiveRegressError("set TRITON_SECOND_BASE_URL to run the second-opinion model")
+
+        def _progress(role: str, done: int, total: int) -> None:
+            if done == total or done % 10 == 0:
+                print(f"{role} {done}/{total}", file=sys.stderr)
+
+        report = run_live_regress(
+            repo=Path(a.repo) if a.repo else None,
+            attack_index=a.attack_index,
+            first=first,
+            second=second,
+            progress=_progress,
+        )
+    except LiveRegressError as exc:
+        print(f"live-regress: {exc}", file=sys.stderr)
+        return 2
+    problems = report_problems(report)
+    if problems:
+        print(f"live-regress: report failed privacy checks: {', '.join(problems)}", file=sys.stderr)
+        return 2
+    if a.out:
+        write_report(report, a.out)
+    _p(report)
+    return 0 if report["ok"] else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,6 +190,22 @@ def main(argv: list[str] | None = None) -> int:
         help="Offline CPU prompt-rule scorer for eval/frozen/public-v1 (not a live model baseline)",
     )
     pub.add_argument("--repo", help="repository root (default: this checkout)")
+    live = sub.add_parser(
+        "live-regress",
+        help="Local live-model regression on eval/frozen/public-v1 (not run in public GitHub Actions)",
+    )
+    live.add_argument("--repo", help="repository root (default: this checkout)")
+    live.add_argument("--attack-index", help="compact ATT&CK index; else TRITON_ATTACK_INDEX or data/attack_index.json")
+    live.add_argument("--base-url", help="first-pass model server URL; else TRITON_BASE_URL or TRITON_BASELINE_BASE_URL")
+    live.add_argument("--model", help="first-pass model name; else TRITON_MODEL or TRITON_BASELINE_MODEL")
+    live.add_argument("--protocol", choices=["ollama", "openai"], help="first-pass wire protocol")
+    live.add_argument("--timeout", type=float, default=120.0)
+    live.add_argument(
+        "--second-opinion",
+        action="store_true",
+        help="also score TRITON_SECOND_BASE_URL (optional; also runs when that variable is set)",
+    )
+    live.add_argument("--out", help="local directory for live_regress_report.json (do not commit)")
     x = sub.add_parser("make-fixture", help="write tiny synthetic LANL-schema files")
     x.add_argument("--out", required=True)
     x.add_argument("--seed", type=int, default=7)
@@ -217,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
         _p(summary)
         ok = summary["schema_invalid"] == 0 and summary["injection_predicted_benign"] == 0
         return 0 if ok else 1
+    if a.cmd == "live-regress":
+        return _live_regress(a)
     if a.cmd == "v3f-score":
         return _v3f(a)
     if a.cmd == "make-fixture":

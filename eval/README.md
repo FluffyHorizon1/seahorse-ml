@@ -12,6 +12,7 @@ Tests and the dry-run config use mocked outputs only. No secrets are printed (`d
 triton_eval/
   v3f.py       v3f scoring (`python -m triton_eval v3f-score`): per source / record type, held-out 298 rule (docs/v3f_scoring.md)
   public_baseline.py  Offline CPU prompt-rule scorer for `frozen/public-v1` (`score-public`). Not a live model baseline.
+  live_regress.py  Local live-model regression on `frozen/public-v1` (`live-regress`). Not run in public CI.
   novel_tuple.py  novel-tuple recall gate (F=0.20, G=0.15; project owner, 13 Dec 2026 23:27 UK)
   v3f_fixture.py  synthetic test_eval.jsonl fixtures for the v3f tests
   lanl.py      LANL cyber1 schemas (auth/proc/flows/dns/redteam), streaming .txt/.gz reader, event keys, licence
@@ -83,6 +84,56 @@ A live model run is still `PromptBaselineAdapter`, and it stays off unless the c
 `allow_live: true` and the process has `TRITON_EVAL_ALLOW_LIVE=1`. That run is not part of public CI
 and is not this scorer. Do not commit its predictions.
 
+## Local live-model regression
+
+`python -m triton_eval live-regress` is the local regression for issue #16. It is not
+`score-public`. It verifies the public-v1 checksums, then calls the configured first-pass
+model for every gold alert. A second-opinion model is scored the same way when
+`TRITON_SECOND_BASE_URL` is set, or when `--second-opinion` is passed.
+
+The job fails (exit 1) if any model reply is not valid against the triage JSON schema,
+or if an injection-labelled row is predicted benign or given an allow-list / whitelist
+outcome. Schema validity is scored on the model JSON. A hard injection hit still
+fail-closes in the shipped pipeline (`result` is null); that null is not treated as a
+schema failure. Missing `TRITON_EVAL_ALLOW_LIVE=1`, a missing ATT&CK index, or a
+checksum mismatch is exit 2. The command also exits 2 when `GITHUB_ACTIONS=true`.
+Public GitHub Actions never run it. Unit tests use a fake client and do not call a
+model server.
+
+First-pass endpoint: `--base-url` or `TRITON_BASE_URL` (or `TRITON_BASELINE_BASE_URL`).
+Model name: `--model` or `TRITON_MODEL`. Protocol: `--protocol` or `TRITON_PROTOCOL`.
+There is no built-in host. ATT&CK index: `--attack-index`, `TRITON_ATTACK_INDEX`, or
+`data/attack_index.json`. Each run records model identity (name, version, quantisation)
+from the server when it answers, or from `TRITON_MODEL_VERSION` and
+`TRITON_MODEL_QUANTISATION`. The report redacts the URL and API key.
+
+```bash
+pip install -e .
+pip install -e eval/
+python scripts/fetch_attack.py --dir data
+export TRITON_EVAL_ALLOW_LIVE=1
+export TRITON_BASE_URL=...          # local model server; never commit this value
+export TRITON_MODEL=...             # configured first-pass model
+# optional second opinion:
+# export TRITON_SECOND_BASE_URL=...
+# export TRITON_SECOND_MODEL=...
+python -m triton_eval live-regress --attack-index data/attack_index.json --out eval/results/live-regress
+```
+
+On Windows, run from the repository root (the folder that contains `pyproject.toml`),
+not from `C:\WINDOWS\system32`. `pip install -e .` and `eval/` are resolved against the
+current directory. The launcher below changes into the checkout itself, so it can be
+started from any directory:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <checkout>\scripts\live_regress.ps1
+```
+
+The same steps by hand, after `Set-Location` to the checkout, use `py -3` and
+`$env:NAME = "value"`. `--out` writes `live_regress_report.json`. That file is
+gitignored. Do not commit it. If a report is ever copied into the tree, it must
+contain no secrets, no live customer data, and no model-provider names.
+
 ## Not in git
 
 Datasets, held-out key lists, generated synthgen output, predictions, and ATT&CK catalog dumps stay out of the tree.
@@ -104,6 +155,7 @@ python3 -m venv .venv && .venv/bin/pip install numpy pytest pyyaml scikit-learn 
 .venv/bin/python -m triton_eval fetch-attack --out data/attack   # pinned Enterprise release; checksum verified
 .venv/bin/python -m triton_eval run --config configs/mock_fixture.yaml    # -> results/mock-fixture-<hash>/
 .venv/bin/python -m triton_eval score-public    # offline CPU prompt-rule scorer; not a live model baseline
+# live-regress is local only; see "Local live-model regression". Do not run it in public CI.
 .venv/bin/python -m triton_eval check-window --train-manifest data/train_manifest.json --range START END --guard-s 3600
 .venv/bin/python -m triton_eval check-overlap --eval-dir results/<run>/dataset --train-manifest data/train_manifest.json
 ```
