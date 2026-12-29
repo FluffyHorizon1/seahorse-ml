@@ -17,6 +17,9 @@
   a short summary, evidence and suggested next steps.
 - **Model choice is configuration.** Any local model served over either API can be used. A small model on a GPU suits
   fast first-pass triage. A larger model can give second opinions on high-severity alerts.
+- **Two-tier inference (opt-in library).** `two_tier_triage` can run a first-pass client on every eligible alert and
+  an escalation client when documented criteria match. It is not wired into the CLI, shadow reader, or SIEM loop.
+  See [`docs/two-tier-inference.md`](two-tier-inference.md).
 - **Deception sensors.** Alerts from decoys are treated as high-confidence malicious, since nothing legitimate should
   touch a decoy.
 - **ATT&CK data** comes from the official MITRE STIX bundle. `scripts/fetch_attack.py` downloads the release pinned

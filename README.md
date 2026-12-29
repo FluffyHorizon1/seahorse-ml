@@ -43,6 +43,12 @@ the answer before anyone relies on it:
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,
    and low-confidence results all need a human.
 
+## Two-tier inference (opt-in library)
+
+`two_tier_triage` is an opt-in library helper. The caller supplies a first-pass client and an escalation client.
+Default `triage()` is unchanged, and the CLI, shadow reader, SIEM loop, and Chat tools do not call it.
+Escalation criteria, disagreement handling, and fail-closed rules are in [`docs/two-tier-inference.md`](docs/two-tier-inference.md).
+
 Detection itself stays with the SIEM's rules and classical ML. Triton triages and explains what they raise.
 
 ## Status
@@ -159,6 +165,8 @@ The analyst view is read-only, localhost by default, and requires the bearer tok
 | `chatkb/` | Triton Chat knowledge pack: first-party product text, checksummed, advisory only |
 | `eval/frozen/public-v1/` | Frozen synthetic held-out set (checksummed, never used for training) |
 | `src/triton_triage/triage.py` | The triage pipeline |
+| `src/triton_triage/two_tier.py` | Opt-in two-tier triage: first pass, then a bounded second opinion |
+| `docs/two-tier-inference.md` | Escalation criteria, disagreement, and fail-closed two-tier rules |
 | `src/triton_triage/chat_tools.py` | Advisory Chat tools: triage, ATT&CK validation, technique lookup |
 | `src/triton_triage/shadow.py` | Read-only shadow-mode SIEM reader; results go to a local JSONL file |
 | `src/triton_triage/siem_loop.py` | SIEM ingest loop: batch, retry, dedupe, bounded queue, advisory verdicts |
