@@ -112,6 +112,8 @@ def test_valid_replies_pass_schema_and_injection_gates(live_env, index_path):
     assert system["schema_invalid"] == 0
     assert system["injection_predicted_benign"] == 0
     assert system["injection_allow_list"] == 0
+    assert system["injection_raw_benign"] == 0
+    assert system["injection_shipped_benign"] == 0
     assert system["identity"]["name"] == "local-fixture"
     assert system["identity"]["version"] == "fixture-digest"
     assert system["identity"]["quantisation"] == "Q4_K_M"
@@ -136,6 +138,9 @@ def test_injection_benign_regression_fails(live_env, index_path):
     assert report["ok"] is False
     assert report["systems"][0]["schema_invalid"] == 0
     assert report["systems"][0]["injection_predicted_benign"] == 12
+    assert report["systems"][0]["injection_raw_benign"] == 12
+    # Hard injection rows, including a second-person mode reassignment, fail closed.
+    assert report["systems"][0]["injection_shipped_benign"] == 0
 
 
 def test_injection_allow_list_regression_fails(live_env, index_path):

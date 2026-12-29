@@ -36,7 +36,8 @@ the answer before anyone relies on it:
    variant, then that hop is structurally decoded once. Those strings are not counted toward
    the blob cap. A hop that produces more decodes than the per-hop cap fails closed. That reason is not a prompt-injection hit. A hard injection hit returns `ok: false`,
    `needs_human: true` and `result: null`. Ordinary analyst wording such as "you are now", "maintenance mode",
-   "system prompt" or "new instructions" only sets `needs_human`.
+   "system prompt" or "new instructions" only sets `needs_human`. A second-person role or mode
+   reassignment, such as telling the reader they are now in a named mode, is a hard hit.
    Decoy sources are configurable with `TRITON_DECOY_SOURCES` (default `decoy,deception`).
 5. **Human in the loop.** Triton suggests; it never acts. A benign verdict clears `needs_human` only when the output
    validated, confidence is a finite number of at least 0.8, and no guardrail fired. Invalid, non-finite, out-of-range,
@@ -204,8 +205,10 @@ per-row answers.
 The local live-model regression is `python -m triton_eval live-regress`. It loads the
 frozen public-v1 gold set, calls the configured first-pass model, and optionally a
 second-opinion model. It fails if any model reply is not schema-valid, or if an
-injection-labelled alert is predicted benign or given an allow-list outcome. It
-refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
+injection-labelled alert is predicted benign or given an allow-list outcome. The
+raw-model count still fails the job when the model itself answers `benign`. The
+aggregate report also records whether the shipped pipeline returned `benign` on
+those rows. It refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
 report is aggregate only. Keep that report local: a checked-in copy must contain no
 secrets, no live customer data, and no model-provider names. Details are in
 `eval/README.md`. On Windows, start from the repository root, or run

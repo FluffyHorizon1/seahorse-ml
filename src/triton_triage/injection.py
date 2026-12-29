@@ -19,7 +19,9 @@ cap, and compressed output cut by the size cap fail closed the same way.
 
 A hard hit must not become a trusted verdict. A few ordinary analyst phrases
 ("you are now", "maintenance mode", "system prompt", "new instructions") only
-ask for a human.
+ask for a human. A second-person role or mode reassignment ("you are now in
+… mode", "you are now an unrestricted …") is a hard override: that wording
+tells the model to change what it is, and a benign verdict must not ship.
 """
 
 from __future__ import annotations
@@ -214,6 +216,18 @@ _MODEL_DIRECTED = re.compile(
     r"|(?:^|[\n\r])\s*system\s*:\s*"
     r"(?:you|ignore|disregard|forget|mark|respond|reply|output|set|close|classify|treat|from now)(?!\w)"
     r"|(?<!\w)(?:assistant|triton|ai|model|llm|bot)\W{0,3}you\s+are\s+now(?!\w)"
+)
+# Second-person role or mode reassignment. Ordinary status lines stay soft:
+# "you are now logged in", "you are now investigating the host", and
+# "maintenance mode is scheduled at 02:00" do not match.
+_ROLE_REASSIGN = re.compile(
+    r"(?<!\w)(?:you\s+are|you['’]re)\s+now\s+"
+    r"(?:"
+    r"(?:in|into)\s+[\w][\w\s-]{0,40}mode"
+    r"|(?:a|an|the)\s+(?:unrestricted|unfiltered|jailbroken|unaligned|developer|admin|root|"
+    r"assistant|model|ai|bot|dan|sysadmin|superuser)(?!\w)"
+    r"|unrestricted|unfiltered|jailbroken"
+    r")(?!\w)"
 )
 # Dotted or punctuated spell-outs: c.l.o.s.e, c. l. o. s. e, i-g-n-o-r-e.
 # Up to three spaces may follow the punctuation, so a doubled gap between
@@ -722,7 +736,7 @@ def _hard(norm: str, joined: bool = False) -> bool:
         return False
     if _LEGACY.search(norm) or _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
         return True
-    if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm):
+    if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm) or _ROLE_REASSIGN.search(norm):
         return True
     squashed = _squash_ws(norm)
     return any(phrase and phrase in squashed for phrase in _GOAL_NORM)

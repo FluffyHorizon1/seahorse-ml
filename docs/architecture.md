@@ -34,7 +34,7 @@
   `result: null`. Over-long text is rejected, not truncated. The injection check walks every alert string, decodes
   a few bounded encodings, and folds Unicode tag characters. Its total work per alert is capped. An alert over the
   cap fails closed with reason `injection_work_cap`, which is not a prompt-injection hit. Ambiguous analyst phrases
-  only set `needs_human`.
+  only set `needs_human`. A second-person role or mode reassignment is a hard hit, so a benign verdict cannot ship.
 
 ## Roadmap
 
