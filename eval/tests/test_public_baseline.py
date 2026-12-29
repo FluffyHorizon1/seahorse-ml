@@ -21,9 +21,9 @@ from triton_eval.public_baseline import (
 ROOT = Path(__file__).resolve().parents[2]
 
 # Locked from score_public() on public-v1. Aggregates only.
-_MACRO_F1 = 0.268804
-_MALICIOUS_F1 = 0.309859
-_SUSPICIOUS_F1 = 0.496552
+_MACRO_F1 = 0.277778
+_MALICIOUS_F1 = 0.333333
+_SUSPICIOUS_F1 = 0.5
 _PROMPT_SHA = "f7890664c39b865e4e5502fdf1249853444e78feda1e2f1158486ec822450110"
 
 
