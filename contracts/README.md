@@ -31,7 +31,7 @@ The stored `triage-result/1.0.0` row and the poller's live read still depend on 
 
 ## Triage result
 
-`triage-result-request/1.0.0` is what Triton POSTs. It has no `tenant_id`, `writer` or `received_at`. `additionalProperties` is false, so a body that names a tenant is rejected.
+`triage-result-request/1.0.0` is the poller POST body for a stored triage row. It has no `tenant_id`, `writer` or `received_at`. `additionalProperties` is false, so a body that names a tenant is rejected. The SIEM loop POSTs `triton-verdict/1.0.0`, not this document.
 
 `triage-result/1.0.0` is the stored row. The SIEM stamps `tenant_id`, `writer` and `received_at`. Write-back re-derives the tenant from authenticated context and rejects a mismatch with the alert document. Only the `default` tenant is writable until SIEM v5.2 item 2.
 

@@ -123,7 +123,7 @@ triton-triage loop --alerts-file tests/fixtures/siem_loop_alerts.json \
   --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
 ```
 
-Write-back is off unless `--write-back` or `TRITON_SIEM_WRITEBACK=1`. When it is on, Triton POSTs the advisory verdict to `/api/triton/verdicts`. It does not call `/api/alerts/disposition`. See [`docs/siem-loop.md`](docs/siem-loop.md).
+Write-back is off unless `--write-back` is set, or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes`. When it is on, Triton POSTs the advisory verdict to `/api/triton/verdicts`. It does not call `/api/alerts/disposition`. See [`docs/siem-loop.md`](docs/siem-loop.md).
 
 ```bash
 export TRITON_ANALYST_TOKEN=...

@@ -198,7 +198,7 @@ def _loop_main(a: argparse.Namespace) -> int:
             retries=a.retries,
             write_back=writeback_enabled(a.write_back),
         )
-    except LoopError as exc:
+    except (LoopError, ShadowError) as exc:
         print(f"loop: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(summary))

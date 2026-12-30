@@ -9,11 +9,11 @@ Pre-release. Advisory only. Triton triages alerts. It does not detect, close, bl
 1. Read alerts from `--alerts-file` or HTTP GET `{TRITON_SIEM_BASE_URL}/api/alerts`.
 2. Map each row with `to_triage_alert` (`siem-alert/1.0.0` / issue `#5`).
 3. Put new alert ids on a bounded queue. Duplicates in the same run are dropped. A full queue drops the extra row and counts it.
-4. Retry a transient read or write with a short backoff.
+4. Retry a transient read or write with a short backoff. Transient means HTTP 408, 429, or 5xx, a connection error, or a timeout. HTTP 401 and 403 are not retried.
 5. Run the existing triage pipeline.
 6. Write one `triton-verdict/1.0.0` object per accepted alert to `verdicts.jsonl`.
 7. Copy every `needs_human` verdict to `review.jsonl`.
-8. If `--write-back` or `TRITON_SIEM_WRITEBACK=1`, POST each verdict to `{TRITON_SIEM_BASE_URL}/api/triton/verdicts`.
+8. If `--write-back` is set, or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes`, POST each verdict to `{TRITON_SIEM_BASE_URL}/api/triton/verdicts`. A write counts as new, replaced, or duplicate only when the SIEM returns the documented status and body.
 
 The SIEM URL and tokens stay in the environment. They are not logged. Credentials in the URL are rejected.
 

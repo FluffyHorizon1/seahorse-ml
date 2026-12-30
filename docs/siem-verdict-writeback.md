@@ -12,13 +12,17 @@ Use the existing REST gate. With RBAC off, the bearer token is required. With RB
 
 ## `POST /api/triton/verdicts`
 
-- Body: one `triton-verdict/1.0.0` object. Reject any other `schema_version`.
+- Body: one `triton-verdict/1.0.0` object. The SIEM enforces `contracts/schemas/triton-verdict.1.0.0.json` exactly, including all three `allOf` if/then rules. A null `alert_id` is valid for `ok: true` and `ok: false`, as the schema allows.
 - Reject `advisory` other than `true`.
-- Reject a body that names `disposition`, `close`, `block`, `quarantine`, or `action`.
-- Require `alert_id`, `label`, `confidence`, `explanation`, `recommended_action`, `model`, `model_version`, `needs_human`, `idempotency_key`.
+- Reject a body that names `disposition`, `close`, `block`, `quarantine`, or `action`. Those action-key checks stay in place.
 - Body cap: 64 KiB.
-- Idempotency: a second POST with the same `idempotency_key` returns 200 and does not store a second row.
-- Success: 201 and `{"ok":true,"advisory":true}`.
+- The idempotency key is unchanged. A second POST with the same `idempotency_key` does not store a second row.
+- Replacement happens only when the stored verdict has `ok: false` and an empty `guardrails` array, and the incoming verdict with the same key has `ok: true`. A stored `ok: false` verdict that has guardrails is never replaced. Every other same-key case keeps the stored verdict and returns the duplicate response.
+- Each replacement is recorded in the SIEM server log (`idempotency_key`, `alert_id`, old and new `triaged_at`). No extra fields are added to the stored document.
+- Responses:
+  - new: 201 `{"ok":true,"advisory":true}`
+  - replaced: 200 `{"ok":true,"advisory":true,"replaced":true}`
+  - duplicate: 200 `{"ok":true,"advisory":true,"duplicate":true}`
 - The handler must not call `set_alert_disposition` and must not update `alert_history.disposition`.
 
 ## `GET /api/triton/verdicts`
@@ -29,11 +33,15 @@ Use the existing REST gate. With RBAC off, the bearer token is required. With RB
 
 ## Storage
 
-An in-memory ring of at most 1000 verdicts is enough for the first SIEM change. A later change may persist the same JSON. Restart may drop in-memory rows. That limit must be documented.
+An in-memory ring of at most 1000 verdicts is enough for the first SIEM change. A later change may persist the same JSON. Restart may drop in-memory rows. That limit must be documented. Verdicts stay advisory.
 
 ## Triton client
 
-`triton-triage loop --write-back` POSTs to this path. `TRITON_SIEM_VERDICTS_PATH` overrides the path. The default stays `/api/triton/verdicts`.
+`triton-triage loop --write-back` POSTs to this path. `TRITON_SIEM_VERDICTS_PATH` overrides the path. The default stays `/api/triton/verdicts`. Write-back stays off unless `--write-back` is set or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes` after strip and lower-case. Other values, including `on`, leave write-back off.
+
+The loop accepts a write only when the status and body match one of the three responses above. A 201 new write, a 200 replacement, and a 200 duplicate are counted separately. Any other status or body is a failed write. Logs may name an error category. They do not echo the response body or a token.
+
+The loop retries a SIEM read or write only for a transient error: HTTP 408, 429, or 5xx, a connection error, or a timeout. HTTP 401 and 403 are not retried.
 
 ## Out of scope
 

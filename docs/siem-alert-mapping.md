@@ -2,7 +2,7 @@
 
 `to_triage_alert` in `src/triton_triage/siem_map.py` is a read-only projection. It accepts one raw `/api/alerts` row or one `siem-alert/1.0.0` document and returns the object Triton puts in the prompt: `id`, `source`, `rule`, `category`, `fields`, and `detail` when the row has it. `category` is null when the row has none. The deception floor and the sensor-health exemption read that field.
 
-The function does not open a connection and does not write a triage result, a disposition, or any other SIEM field. Write-back stays out of this repository until that work is approved on its own.
+The function does not open a connection and does not write a triage result, a disposition, or any other SIEM field. Optional verdict write-back is a separate loop step. See `docs/siem-loop.md`.
 
 `tenant_id` is an argument the caller supplies from authenticated context. A tenant on the row, or `fields.tenant_id`, is ignored. `device_id`, `disposition`, `analyst_id`, `severity` and `timestamp_ms` are not copied into the triage document. They are not used to choose a tenant.
 
