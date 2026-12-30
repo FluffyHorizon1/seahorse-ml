@@ -19,7 +19,43 @@ from typing import Any
 
 
 class ModelError(RuntimeError):
-    pass
+    """A model or transport failure. ``category`` is a short label; it never holds a body, URL, or key."""
+
+    def __init__(self, message: str, *, category: str | None = None):
+        super().__init__(message)
+        self.category = category or category_from_message(message)
+
+
+def category_from_message(message: str) -> str:
+    """Map a ModelError message to a short category. The message itself is not a category."""
+    text = message.lower()
+    if "non-json" in text or "non_json" in text:
+        return "non_json_body"
+    if "timed out" in text or "timeout" in text:
+        return "timeout"
+    marker = "http "
+    if marker in text:
+        digits = []
+        for char in text.split(marker, 1)[1]:
+            if char.isdigit():
+                digits.append(char)
+            elif digits:
+                break
+        if digits:
+            return "http_" + "".join(digits)
+    if "unreachable" in text:
+        return "unreachable"
+    return "transport_error"
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, TimeoutError):
+        return True
+    text = str(reason if reason is not None else exc).lower()
+    return "timed out" in text
 
 
 @dataclass
@@ -87,17 +123,35 @@ class LocalModelClient:
         t0 = time.monotonic()
         try:
             with self._open(req, timeout=self.cfg.timeout_s) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+                payload = resp.read()
+            data = json.loads(payload.decode("utf-8"))
         except urllib.error.HTTPError as e:
-            raise ModelError(f"model server returned HTTP {e.code}") from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise ModelError(f"model server unreachable: {e}") from e
+            # Keep the status code only. An error body can contain prompt or alert text.
+            raise ModelError(f"model server returned HTTP {e.code}", category=f"http_{e.code}") from e
+        except TimeoutError as e:
+            raise ModelError("model server timed out", category="timeout") from e
+        except urllib.error.URLError as e:
+            if _is_timeout(e):
+                raise ModelError("model server timed out", category="timeout") from e
+            raise ModelError(f"model server unreachable: {e}", category="unreachable") from e
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise ModelError("model server returned a non-JSON body", category="non_json_body") from e
+        except OSError as e:
+            if _is_timeout(e):
+                raise ModelError("model server timed out", category="timeout") from e
+            raise ModelError(f"model server unreachable: {e}", category="unreachable") from e
         dt = time.monotonic() - t0
+        if not isinstance(data, dict):
+            raise ModelError("model server returned a non-JSON body", category="non_json_body")
         if self.cfg.protocol == "ollama":
-            content = (data.get("message") or {}).get("content", "")
+            message = data.get("message")
+            content = message.get("content", "") if isinstance(message, dict) else ""
             toks = data.get("eval_count")
         else:
             choices = data.get("choices") or [{}]
-            content = (choices[0].get("message") or {}).get("content", "")
-            toks = (data.get("usage") or {}).get("completion_tokens")
+            first = choices[0] if isinstance(choices, list) and choices else {}
+            message = first.get("message") if isinstance(first, dict) else None
+            content = message.get("content", "") if isinstance(message, dict) else ""
+            usage = data.get("usage")
+            toks = usage.get("completion_tokens") if isinstance(usage, dict) else None
         return ModelReply(content=content or "", latency_s=round(dt, 3), completion_tokens=toks, raw=data)

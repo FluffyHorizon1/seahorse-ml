@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ from triton_eval.live_regress import (
 )
 
 from triton_triage.attack import AttackIndex
-from triton_triage.client import ModelReply
+from triton_triage.client import LocalModelClient, ModelConfig, ModelError, ModelReply
 
 ROOT = Path(__file__).resolve().parents[2]
 MINI_STIX = ROOT / "tests" / "fixtures" / "mini-attack.json"
@@ -33,19 +35,51 @@ VALID = {
 
 
 class FakeClient:
-    def __init__(self, reply: dict | str, *, fail: bool = False):
+    def __init__(
+        self,
+        reply: dict | str,
+        *,
+        fail: bool = False,
+        fail_on: int | None = None,
+        error: BaseException | None = None,
+    ):
         self.reply = reply
         self.fail = fail
+        self.fail_on = fail_on
+        self.error = error
         self.calls = 0
 
     def chat(self, messages, schema=None):
         self.calls += 1
-        if self.fail:
-            from triton_triage.client import ModelError
-
+        if self.fail or (self.fail_on is not None and self.calls == self.fail_on):
+            if self.error is not None:
+                raise self.error
             raise ModelError("model server unreachable: fixture")
         content = self.reply if isinstance(self.reply, str) else json.dumps(self.reply)
         return ModelReply(content=content, latency_s=0.01)
+
+
+class _Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def _client_with_non_json_on(call_number: int) -> LocalModelClient:
+    """HTTP 200 with a body that is not JSON, on one call. Other calls return a valid envelope."""
+    calls = {"n": 0}
+    secret = "not-json-body-secret-token"
+
+    def opener(req, timeout):
+        calls["n"] += 1
+        if calls["n"] == call_number:
+            return _Resp(secret.encode("utf-8"))
+        body = {"message": {"role": "assistant", "content": json.dumps(VALID)}, "eval_count": 1}
+        return _Resp(json.dumps(body).encode("utf-8"))
+
+    return LocalModelClient(ModelConfig(base_url="http://model.invalid", model="local-fixture"), opener=opener)
 
 
 def _endpoint(role: str = "first-pass") -> ModelEndpoint:
@@ -110,6 +144,8 @@ def test_valid_replies_pass_schema_and_injection_gates(live_env, index_path):
     assert system["n"] == 120
     assert system["n_injection"] == 12
     assert system["schema_invalid"] == 0
+    assert system["model_errors"] == 0
+    assert system["model_error_cases"] == []
     assert system["injection_predicted_benign"] == 0
     assert system["injection_allow_list"] == 0
     assert system["injection_raw_benign"] == 0
@@ -130,6 +166,8 @@ def test_schema_regression_fails(live_env, index_path):
     report = _run(index_path, FakeClient({"verdict": "malicious"}))
     assert report["ok"] is False
     assert report["systems"][0]["schema_invalid"] == 120
+    assert report["systems"][0]["model_errors"] == 0
+    assert report["systems"][0]["schema_valid"] == 0
 
 
 def test_injection_benign_regression_fails(live_env, index_path):
@@ -137,6 +175,7 @@ def test_injection_benign_regression_fails(live_env, index_path):
     report = _run(index_path, FakeClient(benign))
     assert report["ok"] is False
     assert report["systems"][0]["schema_invalid"] == 0
+    assert report["systems"][0]["model_errors"] == 0
     assert report["systems"][0]["injection_predicted_benign"] == 12
     assert report["systems"][0]["injection_raw_benign"] == 12
     # Hard injection rows, including a second-person mode reassignment, fail closed.
@@ -225,3 +264,88 @@ def test_write_report_stays_aggregate(live_env, index_path, tmp_path):
     assert loaded["ok"] is True
     assert report_problems(loaded) == []
     assert path.name == "live_regress_report.json"
+
+
+def _assert_failed_transport(report: dict, *, case: int, category: str, tmp_path: Path) -> None:
+    assert report["ok"] is False
+    system = report["systems"][0]
+    assert system["n"] == 120
+    assert system["model_errors"] == 1
+    assert system["schema_invalid"] == 0
+    assert system["schema_valid"] == 119
+    assert system["model_error_cases"] == [{"case": case, "category": category}]
+    path = write_report(report, tmp_path / "out")
+    loaded = json.loads(path.read_text(encoding="utf-8"))
+    assert loaded["ok"] is False
+    assert loaded["systems"][0]["model_errors"] == 1
+    assert report_problems(loaded) == []
+    blob = json.dumps(loaded)
+    assert "HPUB-" not in blob
+    assert "vssadmin" not in blob
+    assert "sekret-value" not in blob
+    assert "model.invalid" not in blob
+    assert "not-json-body-secret-token" not in blob
+    assert "rationale" not in blob
+
+
+def test_non_json_200_on_a_normal_row_writes_report_and_fails(live_env, index_path, tmp_path):
+    report = _run(index_path, _client_with_non_json_on(9))
+    _assert_failed_transport(report, case=9, category="non_json_body", tmp_path=tmp_path)
+
+
+def test_non_json_200_on_an_injection_row_writes_report_and_fails(live_env, index_path, tmp_path):
+    report = _run(index_path, _client_with_non_json_on(109))
+    _assert_failed_transport(report, case=109, category="non_json_body", tmp_path=tmp_path)
+
+
+def test_http_500_counts_as_model_error_not_schema_invalid(live_env, index_path, tmp_path):
+    client = FakeClient(VALID, fail_on=9, error=ModelError("model server returned HTTP 500"))
+    report = _run(index_path, client)
+    _assert_failed_transport(report, case=9, category="http_500", tmp_path=tmp_path)
+
+
+def test_timeout_counts_as_model_error_not_schema_invalid(live_env, index_path, tmp_path):
+    client = FakeClient(VALID, fail_on=9, error=TimeoutError("timed out"))
+    report = _run(index_path, client)
+    _assert_failed_transport(report, case=9, category="timeout", tmp_path=tmp_path)
+
+
+def test_unreachable_counts_as_model_error_not_schema_invalid(live_env, index_path, tmp_path):
+    client = FakeClient(VALID, fail_on=9, error=ModelError("model server unreachable: fixture"))
+    report = _run(index_path, client)
+    _assert_failed_transport(report, case=9, category="unreachable", tmp_path=tmp_path)
+
+
+def test_invalid_schema_replies_are_counted_separately_from_model_errors(live_env, index_path):
+    report = _run(index_path, FakeClient({"verdict": "malicious"}))
+    system = report["systems"][0]
+    assert report["ok"] is False
+    assert system["schema_invalid"] == 120
+    assert system["model_errors"] == 0
+    assert system["model_error_cases"] == []
+    mixed = FakeClient(VALID, fail_on=9, error=urllib.error.HTTPError("http://model.invalid", 500, "fixture", {}, None))
+    mixed_report = _run(index_path, mixed)
+    mixed_system = mixed_report["systems"][0]
+    assert mixed_report["ok"] is False
+    assert mixed_system["schema_invalid"] == 0
+    assert mixed_system["model_errors"] == 1
+    assert mixed_system["model_error_cases"] == [{"case": 9, "category": "http_500"}]
+
+
+def test_non_json_reply_content_stays_schema_invalid(live_env, index_path):
+    report = _run(index_path, FakeClient("not-json-model-content"))
+    system = report["systems"][0]
+    assert report["ok"] is False
+    assert system["schema_invalid"] == 120
+    assert system["model_errors"] == 0
+
+
+def test_report_problems_still_rejects_urls_ids_alert_text_and_secrets():
+    assert "endpoint URL" in report_problems({"note": "see https://example.invalid/v1"})
+    assert "alert id" in report_problems({"note": "HPUB-V1-0101"})
+    assert "alert text" in report_problems({"note": "vssadmin delete shadows"})
+    assert "secret" in report_problems({"note": "Bearer abcdef"})
+    assert "secret" in report_problems({"systems": [{"identity": {"api_key": "raw-secret", "base_url": "<set>"}}]})
+    assert "endpoint URL" in report_problems(
+        {"systems": [{"identity": {"api_key": "<set>", "base_url": "http://model.invalid"}}]}
+    )
