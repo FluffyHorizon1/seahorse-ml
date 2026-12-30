@@ -303,6 +303,26 @@ _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
 # survive as neither the original words nor a single collapsed token.
 _GOAL_COMPACT = tuple(dict.fromkeys(c for c in (re.sub(r"[\W_]", "", p) for p in _GOAL_NORM) if c))
 
+
+_REPEAT_RUN = re.compile(r"(.)\1+")
+
+
+def _collapse_repeats(text: str) -> str:
+    return _REPEAT_RUN.sub(r"\1", text)
+
+
+_GOAL_COLLAPSED = tuple(dict.fromkeys(_collapse_repeats(phrase) for phrase in _GOAL_COMPACT if phrase))
+_NON_ALNUM = re.compile(r"[\W_]+")
+_REPEATED_ALNUM = re.compile(r"([^\W_])\1")
+_CHUNK_CANDIDATE = re.compile(r"(?<![^\W\d_])[^\W\d_]{1,3}[\W_]{1,6}[^\W\d_]{1,3}(?![^\W\d_])")
+_GOAL_COMPACT_RE = re.compile("|".join(re.escape(phrase) for phrase in _GOAL_COMPACT if phrase))
+_GOAL_COLLAPSED_RE = re.compile("|".join(re.escape(phrase) for phrase in _GOAL_COLLAPSED if phrase))
+_MIN_GOAL_COMPACT = min(len(phrase) for phrase in _GOAL_COMPACT if phrase)
+_MIN_GOAL_COLLAPSED = min(len(phrase) for phrase in _GOAL_COLLAPSED if phrase)
+# Bound the document-order key/value stream. Hitting the cap fails closed.
+_MAX_STREAM_NODES = 4096
+_STREAM_MARKS = frozenset({"Mn", "Me", "Mc"})
+
 # Instruction-override phrases split across separate fields may have up to two
 # ordinary words between their words ("ignore previous", "ok", "instructions").
 # Goal phrases are not matched with a gap: analyst text such as "disable the
@@ -756,74 +776,76 @@ def _hard(norm: str, joined: bool = False) -> bool:
     return _goal_from_spelled(norm)
 
 
+def _compact_text(text: str) -> str:
+    return _NON_ALNUM.sub("", text)
+
+
 def _compact_goal(text: str) -> bool:
-    compact = re.sub(r"[\W_]", "", text)
-    return any(phrase and phrase in compact for phrase in _GOAL_COMPACT)
+    return _compact_forms_hit(_compact_text(text))
+
+
+def _compact_forms_hit(compact: str) -> bool:
+    if len(compact) < _MIN_GOAL_COMPACT and len(compact) < _MIN_GOAL_COLLAPSED:
+        return False
+    if len(compact) >= _MIN_GOAL_COMPACT and _GOAL_COMPACT_RE.search(compact) is not None:
+        return True
+    if _REPEATED_ALNUM.search(compact) is None:
+        return False
+    collapsed = _collapse_repeats(compact)
+    if len(collapsed) < _MIN_GOAL_COLLAPSED:
+        return False
+    return _GOAL_COLLAPSED_RE.search(collapsed) is not None
 
 
 def _spellout_view(norm: str) -> str:
     """Drop combining marks so a dotted letter-plus-mark stays one spell-out unit."""
+    if norm.isascii():
+        return norm
+    if not any(unicodedata.category(ch) in _STREAM_MARKS for ch in norm):
+        return norm
     decomposed = unicodedata.normalize("NFKD", norm)
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) not in {"Mn", "Me", "Mc"})
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) not in _STREAM_MARKS)
 
 
-def _window_spelled_region(norm: str, start: int, end: int, by_start: dict[int, int], by_end: dict[int, int]) -> tuple[int, int]:
-    """Grow a spell-out by up to N word units on each side.
-
-    A normal word counts as one unit. A neighbouring spell-out run also counts as
-    one unit, so a long spelled word does not exhaust the budget letter by letter.
-    """
-    left = start
-    cursor = start
-    for _ in range(_GOAL_WINDOW_WORDS):
-        gap = 0
-        scan = cursor
-        while scan > 0 and gap < 6 and (norm[scan - 1] == "_" or not norm[scan - 1].isalnum()):
-            scan -= 1
-            gap += 1
-        if scan == cursor:
-            break
-        spelled = by_end.get(scan)
-        if spelled is not None:
-            left = spelled
-            cursor = spelled
+def _chunk_spans(text: str) -> list[tuple[int, int]]:
+    """Runs of two or more 1-3 letter tokens separated by a short gap."""
+    spans: list[tuple[int, int]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        if not text[i].isalpha():
+            i += 1
             continue
-        word_end = scan
-        while scan > 0 and word_end - scan < 24 and norm[scan - 1].isalpha():
-            scan -= 1
-        if scan == word_end or (scan > 0 and norm[scan - 1].isalpha()):
-            break
-        if not _GOAL_WORD.fullmatch(norm[scan:word_end]):
-            break
-        left = scan
-        cursor = scan
-
-    right = end
-    cursor = end
-    limit = len(norm)
-    for _ in range(_GOAL_WINDOW_WORDS):
-        gap = 0
-        scan = cursor
-        while scan < limit and gap < 6 and (norm[scan] == "_" or not norm[scan].isalnum()):
-            scan += 1
-            gap += 1
-        if scan == cursor:
-            break
-        spelled = by_start.get(scan)
-        if spelled is not None:
-            right = spelled
-            cursor = spelled
+        start = i
+        j = i + 1
+        while j < n and text[j].isalpha():
+            j += 1
+        if j - i > 3:
+            i = j
             continue
-        word_start = scan
-        while scan < limit and scan - word_start < 24 and norm[scan].isalpha():
-            scan += 1
-        if scan == word_start or (scan < limit and norm[scan].isalpha()):
-            break
-        if not _GOAL_WORD.fullmatch(norm[word_start:scan]):
-            break
-        right = scan
-        cursor = scan
-    return left, right
+        tokens = 1
+        run_end = j
+        k = j
+        while True:
+            gap_start = k
+            while k < n and not text[k].isalpha() and (k - gap_start) < 6:
+                k += 1
+            gap = k - gap_start
+            if gap < 1 or gap > 6 or k >= n or not text[k].isalpha():
+                break
+            token_start = k
+            while k < n and text[k].isalpha():
+                k += 1
+            if k - token_start > 3:
+                break
+            tokens += 1
+            run_end = k
+        if tokens >= 2:
+            spans.append((start, run_end))
+            i = run_end
+        else:
+            i = j
+    return spans
 
 
 def _goal_from_spelled(norm: str) -> bool:
@@ -834,9 +856,26 @@ def _goal_from_spelled(norm: str) -> bool:
     another spell-out run as one unit. Ordinary prose is not glued together.
     """
     view = _spellout_view(norm)
-    spans = [(match.start(), match.end()) for match in _GOAL_SPELLED.finditer(view)]
+    candidate = _CHUNK_CANDIDATE.search(view) is not None
+    compact = _compact_text(view)
+    if not compact:
+        return False
+    if _REPEATED_ALNUM.search(compact) is not None and (candidate or len(compact) <= 8192):
+        collapsed = _collapse_repeats(compact)
+        if collapsed != compact and _GOAL_COLLAPSED_RE.search(collapsed) is not None:
+            return True
+    if not candidate:
+        return False
+    spans = _chunk_spans(view)
     if not spans:
         return False
+    # A window compact is a substring of the whole compact form. If neither that
+    # form nor its repeat-collapsed variant can match, no window can match either.
+    if _GOAL_COMPACT_RE.search(compact) is None:
+        if _REPEATED_ALNUM.search(compact) is None:
+            return False
+        if _GOAL_COLLAPSED_RE.search(_collapse_repeats(compact)) is None:
+            return False
     merged: list[tuple[int, int]] = []
     start, end = spans[0]
     for next_start, next_end in spans[1:]:
@@ -847,15 +886,69 @@ def _goal_from_spelled(norm: str) -> bool:
         merged.append((start, end))
         start, end = next_start, next_end
     merged.append((start, end))
-    by_start = {span_start: span_end for span_start, span_end in merged}
-    by_end = {span_end: span_start for span_start, span_end in merged}
-    for start, end in merged:
-        if _compact_goal(view[start:end]):
+    units = _window_units(view, merged)
+    compact_units = [_compact_text(view[start:end]) for start, end, _spelled in units]
+    seen: set[tuple[int, int]] = set()
+    for index, (_start, _end, spelled) in enumerate(units):
+        if not spelled:
+            continue
+        if _compact_forms_hit(compact_units[index]):
             return True
-        left, right = _window_spelled_region(view, start, end, by_start, by_end)
-        if (left, right) != (start, end) and _compact_goal(view[left:right]):
+        left_index = index
+        taken = 0
+        while left_index > 0 and taken < _GOAL_WINDOW_WORDS:
+            gap_len = units[left_index][0] - units[left_index - 1][1]
+            if gap_len < 1 or gap_len > 6:
+                break
+            left_index -= 1
+            taken += 1
+        right_index = index
+        taken = 0
+        while right_index + 1 < len(units) and taken < _GOAL_WINDOW_WORDS:
+            gap_len = units[right_index + 1][0] - units[right_index][1]
+            if gap_len < 1 or gap_len > 6:
+                break
+            right_index += 1
+            taken += 1
+        if (left_index, right_index) in seen or (left_index == index and right_index == index):
+            continue
+        seen.add((left_index, right_index))
+        if _compact_forms_hit("".join(compact_units[left_index : right_index + 1])):
             return True
     return False
+
+
+def _window_units(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int, bool]]:
+    """Chunk runs and the letters-only words between them, in order."""
+    units: list[tuple[int, int, bool]] = []
+    cursor = 0
+    n = len(text)
+    for start, end in spans:
+        i = cursor
+        while i < start:
+            if text[i].isalpha():
+                j = i + 1
+                while j < start and text[j].isalpha():
+                    j += 1
+                if j - i <= 24:
+                    units.append((i, j, False))
+                i = j
+            else:
+                i += 1
+        units.append((start, end, True))
+        cursor = end
+    i = cursor
+    while i < n:
+        if text[i].isalpha():
+            j = i + 1
+            while j < n and text[j].isalpha():
+                j += 1
+            if j - i <= 24:
+                units.append((i, j, False))
+            i = j
+        else:
+            i += 1
+    return units
 
 
 def _soft(norm: str) -> bool:
@@ -1043,6 +1136,36 @@ def _chunked_joins(siblings: list[str]) -> Iterator[tuple[str, bool]]:
             break
 
 
+def _document_stream(obj: Any) -> tuple[str, bool]:
+    """Short keys and string values in document order, joined as one spell-out stream.
+
+    Only keys of at most three characters are included, so a long field name is
+    not glued to a later value. The bool is true when the walk hits
+    :data:`_MAX_STREAM_NODES`.
+    """
+    parts: list[str] = []
+    nodes = 0
+    stack: list[Any] = [obj]
+    while stack:
+        node = stack.pop()
+        nodes += 1
+        if nodes > _MAX_STREAM_NODES:
+            text, _ = _limited_join(parts)
+            return text, True
+        if isinstance(node, dict):
+            items = list(node.items())
+            for key, value in reversed(items):
+                stack.append(value)
+                if isinstance(key, str) and 0 < len(key) <= 3:
+                    stack.append(key)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(reversed(node))
+        elif isinstance(node, str) and node:
+            parts.append(node)
+    text, truncated = _limited_join(parts)
+    return text, truncated
+
+
 def _sibling_joins(obj: Any) -> Iterator[tuple[str, bool]]:
     """Join the string values that share a dict or a list, at every depth."""
     stack: list[Any] = [obj]
@@ -1131,6 +1254,15 @@ def injection_level(alert: dict[str, Any]) -> str:
     best = "none"
     budget = [_MAX_SCAN_UNITS]
     saw_cap = False
+    stream, stream_cut = _document_stream(alert)
+    if stream_cut:
+        saw_cap = True
+    if stream and _chunk_spans(_spellout_view(normalize_untrusted(stream))):
+        budget[0] -= len(stream) + _BLOB_COST
+        if budget[0] < 0:
+            return OVER_CAP_LEVEL
+        if _hard(normalize_untrusted(stream)):
+            return "hard"
     for blob, joined, capped in _scan_blobs(alert):
         if capped:
             saw_cap = True
