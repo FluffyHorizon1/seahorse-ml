@@ -212,11 +212,12 @@ per-row answers.
 
 The local live-model regression is `python -m triton_eval live-regress`. It loads the
 frozen public-v1 gold set, calls the configured first-pass model, and optionally a
-second-opinion model. It fails if any model reply is not schema-valid, or if an
-injection-labelled alert is predicted benign or given an allow-list outcome. The
-raw-model count still fails the job when the model itself answers `benign`. The
-aggregate report also records whether the shipped pipeline returned `benign` on
-those rows. It refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
+second-opinion model. It fails if any model reply is not schema-valid, if any
+model or transport error happens, or if an injection-labelled alert is predicted
+benign or given an allow-list outcome. A missing reply is counted separately from
+a reply that arrived and failed schema validation. The raw-model count still fails
+the job when the model itself answers `benign`. The aggregate report also records
+whether the shipped pipeline returned `benign` on those rows. It refuses to run when `GITHUB_ACTIONS=true`. Public CI does not invoke it. The printed
 report is aggregate only. Keep that report local: a checked-in copy must contain no
 secrets, no live customer data, and no model-provider names. Details are in
 `eval/README.md`. On Windows, start from the repository root, or run

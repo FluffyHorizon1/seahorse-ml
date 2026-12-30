@@ -246,6 +246,7 @@ def test_model_post_302_is_model_error_and_token_not_forwarded(monkeypatch):
     with pytest.raises(ModelError, match="redirect") as caught:
         client.chat([{"role": "user", "content": "triage"}])
     assert str(caught.value) == "redirect"
+    assert caught.value.category == "redirect"
     assert MODEL_TOKEN not in str(caught.value)
     assert TARGET not in str(caught.value)
     origin_hits = [hit for hit in _FakeConn.hits if hit["host"].startswith("model.invalid")]

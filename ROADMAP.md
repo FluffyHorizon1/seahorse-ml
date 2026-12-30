@@ -28,7 +28,7 @@ This file is a snapshot for planning. Issue comments on the tracker remain the r
 | `#62` | Follow-ups before `#56` gates are wired into runtime, including the numpy 1.x `bool_` check. |
 | `#6` | Shadow-mode SIEM read shipped in `#73`. Live polling of a deployed SIEM still needs the owner to agree the endpoint and credentials. |
 | SIEM loop | Pre-release library loop: ingest, advisory verdict, optional write-back of the verdict only, human-review queue. Not a deploy. Triton still never acts. |
-| `#16` | Local live-model regression outside public CI. `python -m triton_eval live-regress` scores public-v1 against the configured first-pass model (second opinion optional) and fails on schema or injection regressions. Public CI does not run it. A recorded baseline run on the local GPU host is still open. |
+| `#16` | Local live-model regression outside public CI. `python -m triton_eval live-regress` scores public-v1 against the configured first-pass model (second opinion optional) and fails on schema, model or transport, or injection regressions. Public CI does not run it. A recorded baseline run on the local GPU host is still open. |
 | `#3` | Harness and CPU scorer are in tree. A recorded live prompt-baseline run, and human/QA review of the AI-drafted public-v1 labels, are still open. |
 | `#24` | `main-baseline` ruleset is active (PR required, required checks, no force-push, no deletion). Remaining: record owner approval on the issue, document the required checks in the README, and decide whether branches must be up to date (`strict` is currently off). |
 | `#12` | Library tools shipped in `#61`. `#65` must land before production enablement. |
