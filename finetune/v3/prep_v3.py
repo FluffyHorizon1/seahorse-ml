@@ -39,6 +39,7 @@ EXPOSED_STATUS = "exposed, retired as held-out"
 DEFINITION_STATUS = "retired"
 EXPOSED_SCOPE = ("heldout", "test", "train", "val")
 PUBLIC_REL = "finetune/v3/exclusions.public.json"
+PUBLIC_V2_REL = "finetune/v3/exclusions.public-v2.json"
 LOCAL_NAME = "exclusions.lanl.local.json"
 INPUT_FORMAT = "triton_lanl_auth_features_v1"
 OUTPUT_NAMES = (
@@ -443,20 +444,20 @@ def _agree_with_pin(keys: list[KeyRule], pin: dict) -> None:
             raise PrepError("registry")
 
 
-def _public_config_sha(keys_text: str, repo: Path) -> None:
-    """If the registry publishes a full sha256 for the public config, it has to match.
+def _config_sha_for(keys_text: str, repo: Path, rel: str) -> None:
+    """If the registry publishes a full sha256 for a public config, it has to match.
 
     The digest is sha256 of the raw file bytes. The committed file is LF. A CRLF
     checkout is a different byte string and fails closed. The JSON is not re-serialized.
     """
     for line in keys_text.splitlines():
-        if PUBLIC_REL not in line or not line.startswith("|"):
+        if rel not in line or not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
         if len(cells) != 4:
             continue
         digest = cells[3].lower()
-        target = repo / PUBLIC_REL
+        target = repo / rel
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             continue
         if not target.is_file() or digest != G.sha256_file(target):
@@ -467,6 +468,16 @@ def _public_config_sha(keys_text: str, repo: Path) -> None:
             got = sum(int(item.get("n_keys") or 0) for item in cfg.get("lists", []))
             if got != int(count.group(1)):
                 raise PrepError("exclusion-hash")
+
+
+def _public_config_sha(keys_text: str, repo: Path) -> None:
+    """Verify the public-v1 exclusion config pin. v1 behaviour is unchanged."""
+    _config_sha_for(keys_text, repo, PUBLIC_REL)
+
+
+def _public_v2_config_sha(keys_text: str, repo: Path) -> None:
+    """Verify the public-v2 exclusion config pin when that registry row is present."""
+    _config_sha_for(keys_text, repo, PUBLIC_V2_REL)
 
 
 def write_local_config(path: Path, lists: list[dict]) -> None:
@@ -487,6 +498,22 @@ def load_public(repo: Path):
     if not path.is_file():
         return [], G.entity_regex(), {"lists": []}
     return _load_cfg(path, repo)
+
+
+def load_public_v2(repo: Path):
+    """Load exclusions.public-v2.json when that file is in the tree. Absence is not a failure."""
+    path = repo / PUBLIC_V2_REL
+    if not path.is_file():
+        return [], G.entity_regex(), {"lists": []}
+    return _load_cfg(path, repo)
+
+
+def load_public_sets(repo: Path):
+    """Load public-v1 exclusions, then public-v2. v1 lists stay first and unchanged."""
+    lists, ent, cfg = load_public(repo)
+    lists_v2, _ent_v2, cfg_v2 = load_public_v2(repo)
+    merged = {"lists": list(cfg.get("lists", [])) + list(cfg_v2.get("lists", []))}
+    return list(lists) + list(lists_v2), ent, merged
 
 
 class Baseline:
@@ -1177,6 +1204,7 @@ def prepare(
     pin = read_pin(repo)
     _agree_with_pin(key_rules, pin)
     _public_config_sha(text, repo)
+    _public_v2_config_sha(text, repo)
     work_problem = input_violation(work, repo, work, folders)
     if work_problem:
         raise PrepError(work_problem)
@@ -1195,7 +1223,7 @@ def prepare(
     lanl, features, render = _eval()
     if baseline_lines is None:
         baseline_lines = features.BASELINE_LINES
-    public_lists, ent, public_cfg = load_public(repo)
+    public_lists, ent, public_cfg = load_public_sets(repo)
     public_paths = {str(item["path"]).replace("\\", "/") for item in public_cfg["lists"]}
     local_lists = [lanl_list_entry(pin)] + _extra_lists(repo, key_rules, pin, public_paths, skip={exposed["path"]}, strict=True)
     local_lists.append(exposed)
