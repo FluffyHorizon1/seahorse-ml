@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from triton_eval.cli import main
 from triton_eval.live_regress import (
     LiveRegressError,
     ModelEndpoint,
+    probe_identity,
     report_problems,
     run_live_regress,
     write_report,
@@ -349,3 +352,144 @@ def test_report_problems_still_rejects_urls_ids_alert_text_and_secrets():
     assert "endpoint URL" in report_problems(
         {"systems": [{"identity": {"api_key": "<set>", "base_url": "http://model.invalid"}}]}
     )
+
+
+_PROBE_KEY = "probe-key-must-not-leak"
+_SHOW_OK = {"digest": "fixture-digest", "details": {"quantization_level": "Q4_K_M", "parent_model": "fixture"}}
+
+
+class _FakeResponse:
+    def __init__(self, status: int, body: bytes, headers: dict[str, str] | None = None, reason: str = "OK"):
+        self.status = status
+        self.code = status
+        self.reason = reason
+        self.msg = reason
+        self._headers = Message()
+        for key, value in (headers or {}).items():
+            self._headers[key] = value
+        self._fp = io.BytesIO(body)
+
+    def read(self, n: int = -1) -> bytes:
+        return self._fp.read(n)
+
+    def info(self) -> Message:
+        return self._headers
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        return self._headers.get(name, default)
+
+    def close(self) -> None:
+        return None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+class _FakeConn(http.client.HTTPConnection):
+    def __init__(self, host, port=None, timeout=None, **kwargs):
+        del kwargs
+        super().__init__(host, port=port, timeout=timeout)
+        self.sock = None
+        self._response: _FakeResponse | None = None
+
+    def connect(self) -> None:
+        raise AssertionError("tests must not open a network connection")
+
+    def request(self, method, url, body=None, headers=None, encode_chunked=False) -> None:
+        del encode_chunked
+        record = {
+            "host": self.host,
+            "method": method,
+            "url": url,
+            "headers": {str(key): str(value) for key, value in dict(headers or {}).items()},
+            "body": body,
+        }
+        _FakeConn.hits.append(record)
+        self._response = _FakeConn.router(record)
+
+    def getresponse(self) -> _FakeResponse:
+        assert self._response is not None
+        return self._response
+
+    hits: list[dict] = []
+    router = staticmethod(lambda record: _FakeResponse(500, b"unconfigured"))
+
+
+def _header(record: dict, name: str) -> str | None:
+    wanted = name.lower()
+    for key, value in record["headers"].items():
+        if key.lower() == wanted:
+            return value
+    return None
+
+
+def _install(monkeypatch, router) -> None:
+    _FakeConn.hits = []
+    _FakeConn.router = staticmethod(router)
+    monkeypatch.setattr(http.client, "HTTPConnection", _FakeConn)
+    monkeypatch.setattr(http.client, "HTTPSConnection", _FakeConn)
+
+
+def _probe_endpoint() -> ModelEndpoint:
+    return ModelEndpoint(
+        role="first-pass",
+        base_url="http://model.invalid",
+        model="local-fixture",
+        protocol="ollama",
+        api_key=_PROBE_KEY,
+        timeout_s=5.0,
+        think=False,
+    )
+
+
+def test_probe_identity_302_does_not_forward_key_and_fails_cleanly(monkeypatch):
+    def router(record):
+        if "redirect.invalid" in record["host"]:
+            return _FakeResponse(200, json.dumps(_SHOW_OK).encode("utf-8"), {"Content-Type": "application/json"})
+        return _FakeResponse(
+            302,
+            b"redirect-body-must-not-leak",
+            {"Location": "http://redirect.invalid/stolen"},
+            reason="Found",
+        )
+
+    _install(monkeypatch, router)
+    with pytest.raises(LiveRegressError, match="redirect") as caught:
+        probe_identity(_probe_endpoint())
+    assert str(caught.value) == "redirect"
+    assert caught.value.category == "redirect"
+    assert _PROBE_KEY not in str(caught.value)
+    assert "redirect.invalid" not in str(caught.value)
+    assert "redirect-body-must-not-leak" not in str(caught.value)
+    origin_hits = [hit for hit in _FakeConn.hits if hit["host"].startswith("model.invalid")]
+    target_hits = [hit for hit in _FakeConn.hits if "redirect.invalid" in hit["host"]]
+    assert origin_hits
+    assert _header(origin_hits[0], "Authorization") == f"Bearer {_PROBE_KEY}"
+    assert target_hits == []
+
+
+def test_probe_identity_ignores_env_http_proxy_and_goes_direct(monkeypatch):
+    def router(record):
+        if "proxy.invalid" in record["host"]:
+            return _FakeResponse(200, json.dumps(_SHOW_OK).encode("utf-8"), {"Content-Type": "application/json"})
+        return _FakeResponse(200, json.dumps(_SHOW_OK).encode("utf-8"), {"Content-Type": "application/json"})
+
+    _install(monkeypatch, router)
+    monkeypatch.setenv("http_proxy", "http://proxy.invalid:8080")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:8080")
+    monkeypatch.setenv("https_proxy", "http://proxy.invalid:8080")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:8080")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    identity = probe_identity(_probe_endpoint())
+    assert identity["version"] == "fixture-digest"
+    assert identity["api_key"] == "<set>"
+    origin_hits = [hit for hit in _FakeConn.hits if hit["host"].startswith("model.invalid")]
+    proxy_hits = [hit for hit in _FakeConn.hits if "proxy.invalid" in hit["host"]]
+    assert origin_hits
+    assert _header(origin_hits[0], "Authorization") == f"Bearer {_PROBE_KEY}"
+    assert proxy_hits == []
+    assert _PROBE_KEY not in json.dumps(identity)
