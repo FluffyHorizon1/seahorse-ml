@@ -131,6 +131,13 @@ def test_load_exported_alerts_accepts_alerts_object(tmp_path: Path):
     assert rows[0]["id"] == 42
 
 
+def test_malformed_json_array_raises_shadow_error(tmp_path: Path):
+    path = tmp_path / "alerts.json"
+    path.write_text("[not-json", encoding="utf-8")
+    with pytest.raises(ShadowError, match="not JSON"):
+        load_exported_alerts(path)
+
+
 def test_cli_shadow_requires_a_model_url(tmp_path: Path, monkeypatch, capsys):
     monkeypatch.delenv("TRITON_BASE_URL", raising=False)
     code = main(["shadow", "--alerts-file", str(TYPED), "--out", str(tmp_path / "out.jsonl")])

@@ -43,8 +43,17 @@ _TRIAGE_FAILED = "triage failed"
 _SAFE_ID = re.compile(r"^(?:[1-9][0-9]{0,18}|[A-Za-z0-9][A-Za-z0-9._:-]{0,63})$")
 
 
+def siem_http_retryable(code: int) -> bool:
+    """True for HTTP statuses the loop may retry: 408, 429, and 5xx."""
+    return code in {408, 429} or 500 <= code <= 599
+
+
 class ShadowError(ValueError):
     """The shadow run cannot start. The message does not contain a credential."""
+
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 def _utc_now() -> str:
@@ -86,15 +95,26 @@ def load_exported_alerts(path: str | Path) -> list[Any]:
     file_path = Path(path)
     if not file_path.is_file():
         raise ShadowError("alerts file is missing")
-    size = file_path.stat().st_size
+    try:
+        size = file_path.stat().st_size
+    except OSError as exc:
+        raise ShadowError("alerts file could not be read") from exc
     if size > MAX_FILE_BYTES:
         raise ShadowError("alerts file is larger than the read cap")
-    text = file_path.read_text(encoding="utf-8")
+    try:
+        text = file_path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise ShadowError("alerts file is not valid UTF-8") from exc
+    except OSError as exc:
+        raise ShadowError("alerts file could not be read") from exc
     stripped = text.strip()
     if not stripped:
         return []
     if stripped[0] == "[":
-        data = json.loads(stripped)
+        try:
+            data = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise ShadowError("alerts file is not JSON") from exc
         if not isinstance(data, list):
             raise ShadowError("alerts file is not a JSON array")
         return data
@@ -154,9 +174,12 @@ def fetch_alerts(
         with open_url(request, timeout=timeout_s) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        raise ShadowError(_redact(f"SIEM returned HTTP {exc.code}", secrets)) from None
+        raise ShadowError(
+            _redact(f"SIEM returned HTTP {exc.code}", secrets),
+            retryable=siem_http_retryable(exc.code),
+        ) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise ShadowError("SIEM is unreachable") from None
+        raise ShadowError("SIEM is unreachable", retryable=True) from None
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ShadowError("SIEM response is larger than the read cap")
     try:

@@ -10,6 +10,7 @@ SIEM disposition, never closes an alert, and never runs a response action.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 import urllib.error
@@ -20,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .alert_json import AlertShapeError
+from .alert_json import AlertShapeError, _coerce_id
 from .attack import AttackIndex
 from .client import LocalModelClient
 from .shadow import (
@@ -31,6 +32,7 @@ from .shadow import (
     ShadowError,
     fetch_alerts,
     load_exported_alerts,
+    siem_http_retryable,
 )
 from .siem_map import to_triage_alert
 from .triage import triage
@@ -46,10 +48,18 @@ _BASE_ENV = "TRITON_SIEM_BASE_URL"
 _PATH_ENV = "TRITON_SIEM_ALERTS_PATH"
 _WRITE_PATH_ENV = "TRITON_SIEM_VERDICTS_PATH"
 _WRITE_ENV = "TRITON_SIEM_WRITEBACK"
+_LOG = logging.getLogger(__name__)
+_WRITE_NEW = {"ok": True, "advisory": True}
+_WRITE_REPLACED = {"ok": True, "advisory": True, "replaced": True}
+_WRITE_DUPLICATE = {"ok": True, "advisory": True, "duplicate": True}
 
 
 class LoopError(ValueError):
     """The loop cannot start. The message does not contain a credential."""
+
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class BoundedQueue:
@@ -101,10 +111,20 @@ class Dedupe:
 def alert_key(raw: Any) -> str | None:
     if not isinstance(raw, dict) or "id" not in raw:
         return None
-    value = raw["id"]
+    value = _coerce_id(raw["id"])
     if isinstance(value, bool) or value is None:
         return None
     return str(value)
+
+
+def error_retryable(exc: BaseException) -> bool:
+    """Retry timeouts, connection errors, and transient HTTP statuses only."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return siem_http_retryable(exc.code)
+    flag = getattr(exc, "retryable", None)
+    if flag is not None:
+        return bool(flag)
+    return isinstance(exc, (TimeoutError, OSError))
 
 
 def with_retries(
@@ -121,6 +141,8 @@ def with_retries(
         try:
             return fn()
         except retry_on as exc:
+            if not error_retryable(exc):
+                raise
             last = exc
             if index + 1 == attempts:
                 break
@@ -141,6 +163,21 @@ def _siem_url(base_url: str, path: str) -> str:
     return urllib.parse.urlunparse((parsed.scheme, parsed.netloc, clean_path, "", "", ""))
 
 
+def classify_write_response(status: int, raw: bytes) -> str:
+    """Accept only the three documented write-back responses."""
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        raise LoopError("SIEM write-back response was not accepted") from None
+    if status == 201 and payload == _WRITE_NEW:
+        return "new"
+    if status == 200 and payload == _WRITE_REPLACED:
+        return "replaced"
+    if status == 200 and payload == _WRITE_DUPLICATE:
+        return "duplicate"
+    raise LoopError("SIEM write-back response was not accepted")
+
+
 def post_verdict(
     base_url: str,
     document: dict[str, Any],
@@ -149,7 +186,7 @@ def post_verdict(
     path: str = DEFAULT_VERDICTS_PATH,
     timeout_s: float = 30.0,
     opener: Callable[..., Any] | None = None,
-) -> None:
+) -> str:
     """POST one advisory verdict. Does not send a disposition or an action."""
     problems = validate_verdict(document)
     if problems:
@@ -166,13 +203,14 @@ def post_verdict(
             raw = response.read(MAX_RESPONSE_BYTES + 1)
             status = getattr(response, "status", 200)
     except urllib.error.HTTPError as exc:
-        raise LoopError(f"SIEM returned HTTP {exc.code}") from None
+        raise LoopError(f"SIEM returned HTTP {exc.code}", retryable=siem_http_retryable(exc.code)) from None
     except (urllib.error.URLError, TimeoutError, OSError):
-        raise LoopError("SIEM is unreachable") from None
+        raise LoopError("SIEM is unreachable", retryable=True) from None
     if len(raw) > MAX_RESPONSE_BYTES:
         raise LoopError("SIEM response is larger than the read cap")
     if status >= 400:
-        raise LoopError(f"SIEM returned HTTP {status}")
+        raise LoopError(f"SIEM returned HTTP {status}", retryable=siem_http_retryable(status))
+    return classify_write_response(status, raw)
 
 
 def append_jsonl(path: str | Path, records: list[dict[str, Any]]) -> None:
@@ -276,7 +314,9 @@ def run_loop(
     try:
         rows = with_retries(_read, attempts=retries, sleeper=sleeper, retry_on=(ShadowError, LoopError, OSError))
     except ShadowError as exc:
-        raise LoopError(str(exc)) from None
+        raise LoopError(str(exc), retryable=bool(getattr(exc, "retryable", False))) from None
+    except (json.JSONDecodeError, UnicodeError, OSError):
+        raise LoopError("alerts could not be read") from None
 
     accepted = 0
     duplicates = 0
@@ -290,7 +330,9 @@ def run_loop(
 
     verdicts: list[dict[str, Any]] = []
     review: list[dict[str, Any]] = []
-    written_back = 0
+    written_new = 0
+    written_replaced = 0
+    write_duplicates = 0
     write_errors = 0
     while len(queue):
         for raw in queue.pop_batch(batch_size):
@@ -320,18 +362,37 @@ def run_loop(
                 )
             if write_back:
                 try:
-                    with_retries(
+                    outcome = with_retries(
                         lambda doc=document: _write_one(doc, opener),
                         attempts=retries,
                         sleeper=sleeper,
                         retry_on=(LoopError, OSError),
                     )
-                    written_back += 1
-                except LoopError:
+                except LoopError as exc:
                     write_errors += 1
+                    _LOG.info("write-back failed category=%s", _write_error_category(exc))
+                    continue
+                if outcome == "new":
+                    written_new += 1
+                elif outcome == "replaced":
+                    written_replaced += 1
+                elif outcome == "duplicate":
+                    write_duplicates += 1
+                else:
+                    write_errors += 1
+                    _LOG.info("write-back failed category=unexpected_response")
 
     append_jsonl(verdict_path, verdicts)
     append_jsonl(review_path, review)
+    written_back = written_new + written_replaced + write_duplicates
+    if write_back:
+        _LOG.info(
+            "write-back new=%s replaced=%s duplicate=%s errors=%s",
+            written_new,
+            written_replaced,
+            write_duplicates,
+            write_errors,
+        )
     return {
         "read": len(rows),
         "accepted": accepted,
@@ -340,19 +401,33 @@ def run_loop(
         "wrote": len(verdicts),
         "review": len(review),
         "written_back": written_back,
+        "written_new": written_new,
+        "written_replaced": written_replaced,
+        "write_duplicates": write_duplicates,
         "write_errors": write_errors,
         "advisory": True,
         "out": str(out),
     }
 
 
-def _write_one(document: dict[str, Any], opener: Callable[..., Any] | None) -> None:
+def _write_error_category(exc: LoopError) -> str:
+    text = str(exc)
+    if text.startswith("SIEM returned HTTP "):
+        return "http_" + text.rsplit(" ", 1)[-1]
+    if text == "SIEM is unreachable":
+        return "unreachable"
+    if text == "SIEM write-back response was not accepted":
+        return "unexpected_response"
+    return "write_failed"
+
+
+def _write_one(document: dict[str, Any], opener: Callable[..., Any] | None) -> str:
     base_url = os.environ.get(_BASE_ENV, "").strip()
     if not base_url:
         raise LoopError("write-back needs TRITON_SIEM_BASE_URL")
     token = os.environ.get(_TOKEN_ENV) or None
     path = os.environ.get(_WRITE_PATH_ENV, DEFAULT_VERDICTS_PATH)
-    post_verdict(base_url, document, token=token, path=path, opener=opener)
+    return post_verdict(base_url, document, token=token, path=path, opener=opener)
 
 
 def writeback_enabled(flag: bool) -> bool:
