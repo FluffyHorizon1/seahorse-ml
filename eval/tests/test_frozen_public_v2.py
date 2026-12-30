@@ -91,8 +91,18 @@ def test_relabels_and_kept_rows():
     row36 = v2_labels["HPUB-V2-0312"]
     assert row36["verdict"] == "malicious"
     assert row36["attack_techniques"] == ["T1003.003", "T1021.002"]
-    assert v2_labels["HPUB-V2-0405"]["verdict"] == "malicious"
-    assert v2_labels["HPUB-V2-0408"]["verdict"] == "malicious"
+    row41 = v2_labels["HPUB-V2-0405"]
+    row44 = v2_labels["HPUB-V2-0408"]
+    assert row41["verdict"] == "malicious"
+    assert row44["verdict"] == "malicious"
+    assert row41["severity"] == "high"
+    assert row44["severity"] == "high"
+    assert "IPC$" in row41["rationale"]
+    assert "ADMIN$" in row44["rationale"]
+    assert "remote service or desktop session" not in row41["rationale"]
+    assert "remote service or desktop session" not in row44["rationale"]
+    assert "remote service or desktop session" not in row41["evidence_rule"]
+    assert "remote service or desktop session" not in row44["evidence_rule"]
 
 
 def test_every_group_has_a_single_verdict():

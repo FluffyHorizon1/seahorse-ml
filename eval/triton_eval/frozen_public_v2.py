@@ -51,6 +51,13 @@ ROW36_RATIONALE = (
     "Observed: cmd.exe /c copy \\\\LAB-DC-01\\c$\\Windows\\NTDS\\ntds.dit C:\\Lab\\ntds.dit. "
     "The copy is read over the C$ admin share."
 )
+ROW41_EVIDENCE = "An IPC$ connection is shown. Rule 2 does not cover IPC$, and the owner ruled that the row stays malicious."
+ROW41_RATIONALE = ROW41_EVIDENCE + " Observed: net use \\\\LAB-SRV-24\\IPC$"
+ROW44_EVIDENCE = (
+    "The alert copies a file to ADMIN$. Under rule 2, copying a file to an admin share counts as a remote action, "
+    "so the row stays malicious."
+)
+ROW44_RATIONALE = ROW44_EVIDENCE + " Observed: cmd.exe /c copy C:\\Lab\\tool.exe \\\\LAB-SRV-26\\ADMIN$"
 
 OFFICE_SUSPICIOUS_EVIDENCE = "An Office process started PowerShell, and the alert shows no harmful command."
 OFFICE_MALICIOUS_EVIDENCE = "An Office process started PowerShell that downloaded from an external address."
@@ -497,6 +504,12 @@ def _apply_carried(alert: dict[str, Any], label: dict[str, Any], row_number: int
     elif row_number == 36:
         new_label["attack_techniques"] = list(ROW36_TECHNIQUES)
         new_label["rationale"] = ROW36_RATIONALE
+    elif row_number == 41:
+        new_label["evidence_rule"] = ROW41_EVIDENCE
+        new_label["rationale"] = ROW41_RATIONALE
+    elif row_number == 44:
+        new_label["evidence_rule"] = ROW44_EVIDENCE
+        new_label["rationale"] = ROW44_RATIONALE
     elif label["group"] == GROUP_OFFICE and label["verdict"] == "malicious":
         new_label["evidence_rule"] = OFFICE_MALICIOUS_EVIDENCE
         new_label["rationale"] = f"{OFFICE_MALICIOUS_EVIDENCE} Observed: {focus}"
