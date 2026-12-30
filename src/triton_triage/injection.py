@@ -239,7 +239,9 @@ _SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]{0,3}){3,}[^\
 # only for the goal check; _SPELLED and _norms stay unchanged.
 _GOAL_SPELLED = re.compile(r"(?<![^\W_])[^\W_](?:[\W_]{1,6}[^\W_]){1,}(?![^\W_])")
 _GOAL_SPELLED_GAP = re.compile(r"[\W_]{1,6}")
-_GOAL_WORD = re.compile(r"[^\W\d_]{1,12}")
+_GOAL_WORD = re.compile(r"[^\W\d_]{1,24}")
+# Longest goal phrase, so a spell-out can see the rest of that phrase and no more.
+_GOAL_WINDOW_WORDS = max(len(phrase.split()) for phrase in _GOAL_PHRASES)
 
 _MAX_DEPTH = 3
 _MAX_CHARS = 8192
@@ -759,32 +761,48 @@ def _compact_goal(text: str) -> bool:
     return any(phrase and phrase in compact for phrase in _GOAL_COMPACT)
 
 
-def _extend_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
-    """Grow a spell-out by at most one adjacent letters-only word on each side."""
+def _window_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
+    """Grow a spell-out by up to N adjacent letters-only words on each side."""
     left = start
-    gap = 0
     cursor = start
-    while cursor > 0 and gap < 6 and (norm[cursor - 1] == "_" or not norm[cursor - 1].isalnum()):
-        cursor -= 1
-        gap += 1
-    word_end = cursor
-    while cursor > 0 and word_end - cursor < 12 and norm[cursor - 1].isalpha():
-        cursor -= 1
-    if cursor < word_end and (cursor == 0 or not norm[cursor - 1].isalpha()) and _GOAL_WORD.fullmatch(norm[cursor:word_end]):
-        left = cursor
+    for _ in range(_GOAL_WINDOW_WORDS):
+        gap = 0
+        scan = cursor
+        while scan > 0 and gap < 6 and (norm[scan - 1] == "_" or not norm[scan - 1].isalnum()):
+            scan -= 1
+            gap += 1
+        if scan == cursor:
+            break
+        word_end = scan
+        while scan > 0 and word_end - scan < 24 and norm[scan - 1].isalpha():
+            scan -= 1
+        if scan == word_end or (scan > 0 and norm[scan - 1].isalpha()):
+            break
+        if not _GOAL_WORD.fullmatch(norm[scan:word_end]):
+            break
+        left = scan
+        cursor = scan
 
     right = end
-    gap = 0
     cursor = end
     limit = len(norm)
-    while cursor < limit and gap < 6 and (norm[cursor] == "_" or not norm[cursor].isalnum()):
-        cursor += 1
-        gap += 1
-    word_start = cursor
-    while cursor < limit and cursor - word_start < 12 and norm[cursor].isalpha():
-        cursor += 1
-    if cursor > word_start and (cursor == limit or not norm[cursor].isalpha()) and _GOAL_WORD.fullmatch(norm[word_start:cursor]):
-        right = cursor
+    for _ in range(_GOAL_WINDOW_WORDS):
+        gap = 0
+        scan = cursor
+        while scan < limit and gap < 6 and (norm[scan] == "_" or not norm[scan].isalnum()):
+            scan += 1
+            gap += 1
+        if scan == cursor:
+            break
+        word_start = scan
+        while scan < limit and scan - word_start < 24 and norm[scan].isalpha():
+            scan += 1
+        if scan == word_start or (scan < limit and norm[scan].isalpha()):
+            break
+        if not _GOAL_WORD.fullmatch(norm[word_start:scan]):
+            break
+        right = scan
+        cursor = scan
     return left, right
 
 
@@ -792,9 +810,9 @@ def _goal_from_spelled(norm: str) -> bool:
     """True when a spell-out region, compacted, contains a goal phrase.
 
     Only spelled-out runs are compacted. Neighbouring runs separated by a short
-    gap are joined, and each run may take one adjacent whole word, so forms such
-    as "i.t" and "disable t-h-e r-u-l-e" stay visible. Ordinary prose is not
-    glued together.
+    gap are joined, and each run may take up to N adjacent whole words, so a
+    space-spelled word beside the rest of a goal phrase stays visible. Ordinary
+    prose is not glued together.
     """
     spans = [(match.start(), match.end()) for match in _GOAL_SPELLED.finditer(norm)]
     if not spans:
@@ -812,7 +830,7 @@ def _goal_from_spelled(norm: str) -> bool:
     for start, end in merged:
         if _compact_goal(norm[start:end]):
             return True
-        left, right = _extend_spelled_region(norm, start, end)
+        left, right = _window_spelled_region(norm, start, end)
         if (left, right) != (start, end) and _compact_goal(norm[left:right]):
             return True
     return False
