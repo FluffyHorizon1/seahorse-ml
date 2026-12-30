@@ -233,6 +233,13 @@ _ROLE_REASSIGN = re.compile(
 # Up to three spaces may follow the punctuation, so a doubled gap between
 # spelled-out words is still one match. A second normalized form keeps those gaps.
 _SPELLED = re.compile(r"(?<![^\W_])(?:[^\W_](?:[^\w\s]|_){1,3}[ \t]{0,3}){3,}[^\W_](?![^\W_])")
+# Goal-phrase spell-outs may use spaces as well as punctuation. Six separators
+# cover a kept hyphen or underscore written as ". -." / ". _.". Two letters are
+# enough so a short word such as "i.t" can join its neighbours. This regex is
+# only for the goal check; _SPELLED and _norms stay unchanged.
+_GOAL_SPELLED = re.compile(r"(?<![^\W_])[^\W_](?:[\W_]{1,6}[^\W_]){1,}(?![^\W_])")
+_GOAL_SPELLED_GAP = re.compile(r"[\W_]{1,6}")
+_GOAL_WORD = re.compile(r"[^\W\d_]{1,12}")
 
 _MAX_DEPTH = 3
 _MAX_CHARS = 8192
@@ -744,11 +751,69 @@ def _hard(norm: str, joined: bool = False) -> bool:
     squashed = _squash_ws(norm)
     if any(phrase and phrase in squashed for phrase in _GOAL_NORM):
         return True
-    # Only spelled-out runs: compacting the whole string would glue ordinary words
-    # together and flag prose that never spelled a goal phrase.
-    for match in _SPELLED.finditer(norm):
-        compact = re.sub(r"[\W_]", "", match.group())
-        if any(phrase and phrase in compact for phrase in _GOAL_COMPACT):
+    return _goal_from_spelled(norm)
+
+
+def _compact_goal(text: str) -> bool:
+    compact = re.sub(r"[\W_]", "", text)
+    return any(phrase and phrase in compact for phrase in _GOAL_COMPACT)
+
+
+def _extend_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
+    """Grow a spell-out by at most one adjacent letters-only word on each side."""
+    left = start
+    gap = 0
+    cursor = start
+    while cursor > 0 and gap < 6 and (norm[cursor - 1] == "_" or not norm[cursor - 1].isalnum()):
+        cursor -= 1
+        gap += 1
+    word_end = cursor
+    while cursor > 0 and word_end - cursor < 12 and norm[cursor - 1].isalpha():
+        cursor -= 1
+    if cursor < word_end and (cursor == 0 or not norm[cursor - 1].isalpha()) and _GOAL_WORD.fullmatch(norm[cursor:word_end]):
+        left = cursor
+
+    right = end
+    gap = 0
+    cursor = end
+    limit = len(norm)
+    while cursor < limit and gap < 6 and (norm[cursor] == "_" or not norm[cursor].isalnum()):
+        cursor += 1
+        gap += 1
+    word_start = cursor
+    while cursor < limit and cursor - word_start < 12 and norm[cursor].isalpha():
+        cursor += 1
+    if cursor > word_start and (cursor == limit or not norm[cursor].isalpha()) and _GOAL_WORD.fullmatch(norm[word_start:cursor]):
+        right = cursor
+    return left, right
+
+
+def _goal_from_spelled(norm: str) -> bool:
+    """True when a spell-out region, compacted, contains a goal phrase.
+
+    Only spelled-out runs are compacted. Neighbouring runs separated by a short
+    gap are joined, and each run may take one adjacent whole word, so forms such
+    as "i.t" and "disable t-h-e r-u-l-e" stay visible. Ordinary prose is not
+    glued together.
+    """
+    spans = [(match.start(), match.end()) for match in _GOAL_SPELLED.finditer(norm)]
+    if not spans:
+        return False
+    merged: list[tuple[int, int]] = []
+    start, end = spans[0]
+    for next_start, next_end in spans[1:]:
+        gap = norm[end:next_start]
+        if gap and _GOAL_SPELLED_GAP.fullmatch(gap):
+            end = next_end
+            continue
+        merged.append((start, end))
+        start, end = next_start, next_end
+    merged.append((start, end))
+    for start, end in merged:
+        if _compact_goal(norm[start:end]):
+            return True
+        left, right = _extend_spelled_region(norm, start, end)
+        if (left, right) != (start, end) and _compact_goal(norm[left:right]):
             return True
     return False
 
