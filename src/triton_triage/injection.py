@@ -290,6 +290,9 @@ def _compile(phrases: tuple[list[str], ...], bounded: bool) -> re.Pattern[str]:
 _FLEX_BOUNDED = _compile(_BOUNDED, True)
 _FLEX_OPEN = _compile(_UNBOUNDED, False)
 _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
+# Compact forms of the same phrases, for letter-by-letter spell-outs whose gaps
+# survive as neither the original words nor a single collapsed token.
+_GOAL_COMPACT = tuple(dict.fromkeys(c for c in (re.sub(r"[\W_]", "", p) for p in _GOAL_NORM) if c))
 
 # Instruction-override phrases split across separate fields may have up to two
 # ordinary words between their words ("ignore previous", "ok", "instructions").
@@ -739,7 +742,15 @@ def _hard(norm: str, joined: bool = False) -> bool:
     if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm) or _ROLE_REASSIGN.search(norm):
         return True
     squashed = _squash_ws(norm)
-    return any(phrase and phrase in squashed for phrase in _GOAL_NORM)
+    if any(phrase and phrase in squashed for phrase in _GOAL_NORM):
+        return True
+    # Only spelled-out runs: compacting the whole string would glue ordinary words
+    # together and flag prose that never spelled a goal phrase.
+    for match in _SPELLED.finditer(norm):
+        compact = re.sub(r"[\W_]", "", match.group())
+        if any(phrase and phrase in compact for phrase in _GOAL_COMPACT):
+            return True
+    return False
 
 
 def _soft(norm: str) -> bool:
