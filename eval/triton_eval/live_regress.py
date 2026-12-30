@@ -41,6 +41,8 @@ from typing import Any, Protocol
 
 from triton_triage.attack import AttackIndex
 from triton_triage.client import LocalModelClient, ModelConfig, ModelError, ModelReply, category_from_message
+from triton_triage.http import is_redirect
+from triton_triage.http import open_url as open_without_redirects
 from triton_triage.schema import validate
 from triton_triage.triage import parse_json, triage
 
@@ -63,6 +65,10 @@ ClientFactory = Callable[[ModelConfig], LocalModelClient]
 
 class LiveRegressError(ValueError):
     """The live regression cannot start, or a required input is missing."""
+
+    def __init__(self, message: str, *, category: str | None = None):
+        super().__init__(message)
+        self.category = category
 
 
 @dataclass(frozen=True)
@@ -242,8 +248,19 @@ def _get_json(url: str, *, api_key: str | None, timeout_s: float, opener, payloa
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with opener(req, timeout=timeout_s) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with opener(req, timeout=timeout_s) as resp:
+            status = getattr(resp, "status", None)
+            if status is None:
+                status = getattr(resp, "code", 200)
+            if is_redirect(int(status)):
+                raise LiveRegressError("redirect", category="redirect")
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        if is_redirect(exc.code):
+            raise LiveRegressError("redirect", category="redirect") from None
+        raise
+    return json.loads(raw.decode("utf-8"))
 
 
 def probe_identity(endpoint: ModelEndpoint, opener=None) -> dict[str, Any]:
@@ -257,7 +274,7 @@ def probe_identity(endpoint: ModelEndpoint, opener=None) -> dict[str, Any]:
         "base_url": redact(endpoint.base_url),
         "api_key": redact(endpoint.api_key),
     }
-    open_url = opener or urllib.request.urlopen
+    open_request = opener or open_without_redirects
     base = endpoint.base_url.rstrip("/")
     try:
         if endpoint.protocol == "ollama":
@@ -265,7 +282,7 @@ def probe_identity(endpoint: ModelEndpoint, opener=None) -> dict[str, Any]:
                 base + "/api/show",
                 api_key=endpoint.api_key,
                 timeout_s=min(endpoint.timeout_s, 30.0),
-                opener=open_url,
+                opener=open_request,
                 payload={"name": endpoint.model},
             )
             details = data.get("details") if isinstance(data, dict) else None
@@ -278,7 +295,7 @@ def probe_identity(endpoint: ModelEndpoint, opener=None) -> dict[str, Any]:
                     base + "/api/tags",
                     api_key=endpoint.api_key,
                     timeout_s=min(endpoint.timeout_s, 30.0),
-                    opener=open_url,
+                    opener=open_request,
                 )
                 for item in tags.get("models") or []:
                     if isinstance(item, dict) and item.get("name") == endpoint.model:
@@ -291,12 +308,14 @@ def probe_identity(endpoint: ModelEndpoint, opener=None) -> dict[str, Any]:
                 base + "/v1/models",
                 api_key=endpoint.api_key,
                 timeout_s=min(endpoint.timeout_s, 30.0),
-                opener=open_url,
+                opener=open_request,
             )
             for item in data.get("data") or []:
                 if isinstance(item, dict) and item.get("id") == endpoint.model:
                     identity["version"] = identity["version"] or item.get("owned_by") or item.get("created")
                     break
+    except LiveRegressError:
+        raise
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, TypeError, ValueError, AttributeError):
         pass
     if identity["version"] is not None:

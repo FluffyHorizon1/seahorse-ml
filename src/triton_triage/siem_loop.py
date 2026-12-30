@@ -24,6 +24,7 @@ from typing import Any
 from .alert_json import AlertShapeError, _coerce_id
 from .attack import AttackIndex
 from .client import LocalModelClient
+from .http import is_redirect, open_url
 from .shadow import (
     DEFAULT_ALERTS_PATH,
     DEFAULT_LIMIT,
@@ -197,17 +198,21 @@ def post_verdict(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    open_url = opener or urllib.request.urlopen
+    open_request = opener or open_url
     try:
-        with open_url(request, timeout=timeout_s) as response:
+        with open_request(request, timeout=timeout_s) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
-            status = getattr(response, "status", 200)
+            status = getattr(response, "status", None)
+            if status is None:
+                status = getattr(response, "code", 200)
     except urllib.error.HTTPError as exc:
         raise LoopError(f"SIEM returned HTTP {exc.code}", retryable=siem_http_retryable(exc.code)) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise LoopError("SIEM is unreachable", retryable=True) from None
     if len(raw) > MAX_RESPONSE_BYTES:
         raise LoopError("SIEM response is larger than the read cap")
+    if is_redirect(int(status)):
+        raise LoopError(f"SIEM returned HTTP {int(status)}", retryable=False)
     if status >= 400:
         raise LoopError(f"SIEM returned HTTP {status}", retryable=siem_http_retryable(status))
     return classify_write_response(status, raw)

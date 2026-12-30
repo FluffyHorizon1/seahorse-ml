@@ -17,6 +17,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
+from .http import is_redirect, open_url
+
 
 class ModelError(RuntimeError):
     """A model or transport failure. ``category`` is a short label; it never holds a body, URL, or key."""
@@ -29,6 +31,8 @@ class ModelError(RuntimeError):
 def category_from_message(message: str) -> str:
     """Map a ModelError message to a short category. The message itself is not a category."""
     text = message.lower()
+    if text.strip() == "redirect" or "redirect" in text:
+        return "redirect"
     if "non-json" in text or "non_json" in text:
         return "non_json_body"
     if "timed out" in text or "timeout" in text:
@@ -89,7 +93,7 @@ class LocalModelClient:
         if cfg.protocol not in ("ollama", "openai"):
             raise ValueError("protocol must be 'ollama' (local model runtime) or 'openai' (standard chat-completions API)")
         self.cfg = cfg
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or open_url
 
     def build_request(self, messages: list[dict[str, str]], schema: dict[str, Any] | None) -> tuple[str, dict[str, Any]]:
         c = self.cfg
@@ -123,10 +127,17 @@ class LocalModelClient:
         t0 = time.monotonic()
         try:
             with self._open(req, timeout=self.cfg.timeout_s) as resp:
+                status = getattr(resp, "status", None)
+                if status is None:
+                    status = getattr(resp, "code", 200)
+                if is_redirect(int(status)):
+                    raise ModelError("redirect", category="redirect")
                 payload = resp.read()
             data = json.loads(payload.decode("utf-8"))
         except urllib.error.HTTPError as e:
             # Keep the status code only. An error body can contain prompt or alert text.
+            if is_redirect(e.code):
+                raise ModelError("redirect", category="redirect") from e
             raise ModelError(f"model server returned HTTP {e.code}", category=f"http_{e.code}") from e
         except TimeoutError as e:
             raise ModelError("model server timed out", category="timeout") from e
