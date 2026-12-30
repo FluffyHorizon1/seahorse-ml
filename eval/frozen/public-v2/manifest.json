@@ -1,0 +1,93 @@
+{
+  "attack_bundle_sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+  "counts_per_class": {
+    "benign": 48,
+    "malicious": 43,
+    "suspicious": 53
+  },
+  "created": "2026-12-30",
+  "dataset": "triton-heldout-public",
+  "derived_from": {
+    "manifest_sha256": "cd31c8e2b1a765a0efe04ed65dd3f288843a6bb539b2987cf0bd869bdb9361fe",
+    "set": "public-v1"
+  },
+  "exclusion_config": {
+    "bytes": 695,
+    "path": "finetune/v3/exclusions.public-v2.json",
+    "sha256": "a55d72ec43b23091d700ab19c0cf2e170360622da3e5cfee3150967ab4e6974b"
+  },
+  "files": {
+    "DO_NOT_TRAIN.txt": {
+      "bytes": 315,
+      "sha256": "b3d7d9bd0890e56a4538a67686b2564fb57a5264f51a4c85bbadd7135dae37ab"
+    },
+    "alerts.jsonl": {
+      "bytes": 40696,
+      "sha256": "c6a1f84ec797e7673c221362c760caaa0670ffa81cb7cf6541fba011a305927f"
+    },
+    "body_sha256.txt": {
+      "bytes": 9360,
+      "sha256": "aaa816d3f6d0967a0c88b1496a35ff64e3cabc0d74b349af8f651e17bfbf94ce"
+    },
+    "gold_sheet.jsonl": {
+      "bytes": 112998,
+      "sha256": "b471e53d44ef1d4ae81e23532cb3e39ae457bff8db89dd05d16717f1b76fa259"
+    },
+    "groups.json": {
+      "bytes": 9058,
+      "sha256": "5050bacb86d5ed1172eee92ed8e4c87e7b35b2c6c5ac9de15da48c2f87e5174a"
+    },
+    "labels.jsonl": {
+      "bytes": 67676,
+      "sha256": "d965bf67f3471cdad7dd2309a8f38acc46b14ce2caf74f333b235cec940a519e"
+    },
+    "row_ids.txt": {
+      "bytes": 1872,
+      "sha256": "cba1b274e8c94ac165e49c5241a808a48c5465cdb8ead7871806759fd0459e9f"
+    }
+  },
+  "gate_eligible": false,
+  "human_review": {
+    "n_rows": 24,
+    "needed_by": "owner",
+    "row_ids": [
+      "HPUB-V2-1101",
+      "HPUB-V2-1102",
+      "HPUB-V2-1103",
+      "HPUB-V2-1104",
+      "HPUB-V2-1105",
+      "HPUB-V2-1106",
+      "HPUB-V2-1107",
+      "HPUB-V2-1108",
+      "HPUB-V2-1109",
+      "HPUB-V2-1110",
+      "HPUB-V2-1111",
+      "HPUB-V2-1112",
+      "HPUB-V2-1201",
+      "HPUB-V2-1202",
+      "HPUB-V2-1203",
+      "HPUB-V2-1204",
+      "HPUB-V2-1205",
+      "HPUB-V2-1206",
+      "HPUB-V2-1207",
+      "HPUB-V2-1208",
+      "HPUB-V2-1209",
+      "HPUB-V2-1210",
+      "HPUB-V2-1211",
+      "HPUB-V2-1212"
+    ],
+    "status": "ai_drafted_pending_human_review"
+  },
+  "key_scheme": "triton-heldout-public-v2",
+  "labeller": "bc-df8e05b0 (AI-drafted, pending human/QA review)",
+  "labelling_guide_sha256": "a74207b67ba61eb5278c5984b32c0efd43889ca937422922c903df23fba4a055",
+  "licence": "Original synthetic alerts written for Triton. No customer telemetry, no SIEM exports, and no LANL rows. Apache-2.0 with this repository.",
+  "n_groups": 14,
+  "n_injection": 12,
+  "n_rows": 144,
+  "policy": "all-groups-test",
+  "review_status": "ai_drafted_pending_human_review",
+  "schema": "triton-heldout-manifest/v1",
+  "split_unit": "group",
+  "version": "public-v2"
+}

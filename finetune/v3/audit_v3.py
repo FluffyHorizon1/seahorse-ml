@@ -50,8 +50,9 @@ def exclusion_paths(repo: Path, local_cfg: Path) -> tuple[list[Path], dict]:
 
     The LANL list is the gitignored local config, and only when the key file named by
     eval/frozen/lanl-cyber1-v3.json is on disk. exclusions.public.json is included when
-    that file is in the tree. With neither file, a lists-empty config is still loaded so
-    the check runs and fails closed on time, host, and entity rules.
+    that file is in the tree. exclusions.public-v2.json is included when that file is in
+    the tree. With neither file, a lists-empty config is still loaded so the check runs
+    and fails closed on time, host, and entity rules.
     """
     pin = prep.read_pin(repo)
     rel = str(pin["keys_relpath"]).replace("\\", "/")
@@ -60,6 +61,9 @@ def exclusion_paths(repo: Path, local_cfg: Path) -> tuple[list[Path], dict]:
     public = repo / prep.PUBLIC_REL
     if public.is_file():
         paths.append(public)
+    public_v2 = repo / prep.PUBLIC_V2_REL
+    if public_v2.is_file():
+        paths.append(public_v2)
     if present and local_cfg.is_file():
         paths.append(local_cfg)
     if not paths:

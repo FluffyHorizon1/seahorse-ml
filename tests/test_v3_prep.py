@@ -98,9 +98,12 @@ def _isolated_repo(tmp_path: Path, keys: list[str] | None = None) -> Path:
     drop = (
         "pentest_benchmark_v1.json",
         "exclusions.public.json",
+        "exclusions.public-v2.json",
         "synth_keys.txt",
         "public-v1/row_ids.txt",
         "public-v1/body_sha256.txt",
+        "public-v2/row_ids.txt",
+        "public-v2/body_sha256.txt",
         "eval/heldout/local/ (key list",
         "eval/heldout/local/ (definition",
     )
@@ -1323,6 +1326,26 @@ def test_burned_field_fails_when_time_ranges_match(prep, audit, tmp_path):
     assert "burned" in missing
     assert "time-ranges" not in missing
     assert audit.audit_dir(out, repo)["checks"]["manifest"]["ok"] is False
+
+
+def test_public_v2_exclusions_load_and_v1_behaviour_is_unchanged(prep):
+    v1_lists, v1_ent, v1_cfg = prep.load_public(ROOT)
+    assert [item["name"] for item in v1_cfg["lists"]] == ["heldout-public-v1-ids", "heldout-public-v1-body"]
+    lists, ent, cfg = prep.load_public_sets(ROOT)
+    names = [item["name"] for item in cfg["lists"]]
+    assert names[:2] == ["heldout-public-v1-ids", "heldout-public-v1-body"]
+    assert "heldout-public-v2-ids" in names and "heldout-public-v2-body" in names
+    alert = json.loads((ROOT / "eval/frozen/public-v2/alerts.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    row = {"id": alert["id"], "alert": alert, "gold": {"verdict": "benign"}, "meta": {"source": "public"}}
+    fails = prep.G.hard_fail_checks({"train": [row]}, lists, ent)
+    assert any("heldout-public-v2-ids" in item for item in fails)
+    v1_alert = json.loads((ROOT / "eval/frozen/public-v1/alerts.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    v1_row = {"id": v1_alert["id"], "alert": v1_alert, "gold": {"verdict": "benign"}, "meta": {"source": "public"}}
+    v1_fails = prep.G.hard_fail_checks({"train": [v1_row]}, v1_lists, v1_ent)
+    assert any("heldout-public-v1-ids" in item for item in v1_fails)
+    registry = (ROOT / "eval" / "DO_NOT_TRAIN_REGISTRY.md").read_text(encoding="utf-8")
+    prep._public_config_sha(registry, ROOT)
+    prep._public_v2_config_sha(registry, ROOT)
 
 
 def test_public_v1_key_rows_have_ids_and_keep_their_pins(prep, tmp_path):

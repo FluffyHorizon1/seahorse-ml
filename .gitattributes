@@ -1,4 +1,5 @@
 # Registry pin is sha256 of the raw file bytes. Checkout must stay LF.
 finetune/v3/exclusions.public.json text eol=lf
+finetune/v3/exclusions.public-v2.json text eol=lf
 tests/fixtures/pr39_guard_gaps.jsonl text eol=lf
 tests/fixtures/pr41_g09_new_failures.jsonl text eol=lf

@@ -18,6 +18,10 @@ The exposed post-cut list stays excluded from every split, including scoring. It
 | 2026-11-30 | eval/frozen/public-v1/row_ids.txt | public-v1 row ids (120) | b373b4ddcfb3c00587c22065e982a5cb0e9a13417f820cb23cc75695a26340d8 | public-v1-row-ids |
 | 2026-11-30 | eval/frozen/public-v1/body_sha256.txt | public-v1 alert body hashes (120) | d11e960d668a01f50fc0e342d9f84a95b4217312830952941eccddd95d37f0cc | public-v1-body-hashes |
 | 2026-11-30 | finetune/v3/exclusions.public.json | sha256-verified lists the v3 guard loads for public-v1 | ec0896da805176e1b784372d33497839b55637662a1317b2f316d6a2c7a1221b |
+| 2026-12-30 | eval/frozen/public-v2/ | synthetic public held-out set, 144 alerts, group-wise test split, AI-drafted labels, not a gate until owner review | manifest f4be9c1850cfd87e510318b2a445ed387e4ba68f92121b93f7aad07d5dcc577d |
+| 2026-12-30 | eval/frozen/public-v2/row_ids.txt | public-v2 row ids (144) | cba1b274e8c94ac165e49c5241a808a48c5465cdb8ead7871806759fd0459e9f | public-v2-row-ids |
+| 2026-12-30 | eval/frozen/public-v2/body_sha256.txt | public-v2 alert body hashes (144) | aaa816d3f6d0967a0c88b1496a35ff64e3cabc0d74b349af8f651e17bfbf94ce | public-v2-body-hashes |
+| 2026-12-30 | finetune/v3/exclusions.public-v2.json | sha256-verified lists the v3 guard loads for public-v2 | a55d72ec43b23091d700ab19c0cf2e170360622da3e5cfee3150967ab4e6974b |
 | 2026-11-30 | triton-pentest-recon/tests/benchmark/ (whole tree) | pentest benchmark ground truth and harness, on any host. ids are provisional | n/a | pentest-benchmark | folder | | train/val | prep | | provisional |
 | 2026-11-30 | triton-pentest-recon/fixtures/findings/ | finding fixtures, on any host | n/a | pentest-findings | folder | | train/val | prep | | provisional |
 | 2026-11-30 | triton-pentest-recon/lab/fixtures/ | lab fixtures, on any host | n/a | pentest-lab-fixtures | folder | | train/val | prep | | provisional |
