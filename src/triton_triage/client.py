@@ -17,6 +17,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
+from .http import is_redirect, open_url
+
 
 class ModelError(RuntimeError):
     pass
@@ -53,7 +55,7 @@ class LocalModelClient:
         if cfg.protocol not in ("ollama", "openai"):
             raise ValueError("protocol must be 'ollama' (local model runtime) or 'openai' (standard chat-completions API)")
         self.cfg = cfg
-        self._open = opener or urllib.request.urlopen
+        self._open = opener or open_url
 
     def build_request(self, messages: list[dict[str, str]], schema: dict[str, Any] | None) -> tuple[str, dict[str, Any]]:
         c = self.cfg
@@ -87,8 +89,15 @@ class LocalModelClient:
         t0 = time.monotonic()
         try:
             with self._open(req, timeout=self.cfg.timeout_s) as resp:
+                status = getattr(resp, "status", None)
+                if status is None:
+                    status = getattr(resp, "code", 200)
+                if is_redirect(int(status)):
+                    raise ModelError("redirect")
                 data = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
+            if is_redirect(e.code):
+                raise ModelError("redirect") from e
             raise ModelError(f"model server returned HTTP {e.code}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise ModelError(f"model server unreachable: {e}") from e

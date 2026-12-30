@@ -70,7 +70,7 @@ triton-triage triage examples/alerts/shadow-copy-deletion.json \
   --attack-index data/attack_index.json
 ```
 
-`TRITON_BASE_URL` or `--base-url` is required. The client has no built-in host or port.
+`TRITON_BASE_URL` or `--base-url` is required. The client has no built-in host or port. The model client refuses HTTP redirects and ignores environment proxy variables.
 `ModelConfig.base_url` has no default; callers that used `ModelConfig()` must pass a URL.
 Omitting `--attack-index` (and `TRITON_ATTACK_INDEX`) fail-closes unless the installed package contains `data/attack_index.json`.
 
@@ -111,7 +111,7 @@ triton-triage shadow --out shadow-results/run.shadow.jsonl \
   --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
 ```
 
-`--alerts-file` accepts a JSON array, one alert object, an object with an `alerts` list, or JSON Lines. Live SIEM access is GET only. Credentials in the URL are rejected. This command is a local process: it is not a deploy.
+`--alerts-file` accepts a JSON array, one alert object, an object with an `alerts` list, or JSON Lines. Live SIEM access is GET only. Credentials in the URL are rejected. The GET refuses HTTP redirects and ignores environment proxy variables. This command is a local process: it is not a deploy.
 
 ## SIEM loop (pre-release, advisory only)
 
@@ -123,7 +123,7 @@ triton-triage loop --alerts-file tests/fixtures/siem_loop_alerts.json \
   --base-url "$TRITON_BASE_URL" --attack-index data/attack_index.json
 ```
 
-Write-back is off unless `--write-back` is set, or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes`. When it is on, Triton POSTs the advisory verdict to `/api/triton/verdicts`. It does not call `/api/alerts/disposition`. See [`docs/siem-loop.md`](docs/siem-loop.md).
+Write-back is off unless `--write-back` is set, or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes`. When it is on, Triton POSTs the advisory verdict to `/api/triton/verdicts`. It does not call `/api/alerts/disposition`. SIEM GET, write-back POST, and the model POST refuse HTTP redirects and ignore environment proxy variables. See [`docs/siem-loop.md`](docs/siem-loop.md).
 
 ```bash
 export TRITON_ANALYST_TOKEN=...

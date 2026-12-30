@@ -39,9 +39,9 @@ An in-memory ring of at most 1000 verdicts is enough for the first SIEM change. 
 
 `triton-triage loop --write-back` POSTs to this path. `TRITON_SIEM_VERDICTS_PATH` overrides the path. The default stays `/api/triton/verdicts`. Write-back stays off unless `--write-back` is set or `TRITON_SIEM_WRITEBACK` is `1`, `true`, or `yes` after strip and lower-case. Other values, including `on`, leave write-back off.
 
-The loop accepts a write only when the status and body match one of the three responses above. A 201 new write, a 200 replacement, and a 200 duplicate are counted separately. Any other status or body is a failed write. Logs may name an error category. They do not echo the response body or a token.
+The loop accepts a write only when the status and body match one of the three responses above. A 201 new write, a 200 replacement, and a 200 duplicate are counted separately. Any other status or body is a failed write. A 3xx write-back response is a failed write and is not counted as written. Redirects are not followed. Environment proxy variables are ignored. Logs may name an error category. They do not echo the response body, a token, or a redirect target.
 
-The loop retries a SIEM read or write only for a transient error: HTTP 408, 429, or 5xx, a connection error, or a timeout. HTTP 401 and 403 are not retried.
+The loop retries a SIEM read or write only for a transient error: HTTP 408, 429, or 5xx, a connection error, or a timeout. HTTP 401, 403, and 3xx are not retried.
 
 ## Out of scope
 

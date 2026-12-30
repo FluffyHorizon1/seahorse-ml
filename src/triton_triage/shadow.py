@@ -25,6 +25,7 @@ from typing import Any
 from .alert_json import AlertShapeError
 from .attack import AttackIndex
 from .client import LocalModelClient
+from .http import is_redirect, open_url
 from .siem_map import to_triage_alert
 from .triage import TriageResult, triage
 
@@ -45,6 +46,8 @@ _SAFE_ID = re.compile(r"^(?:[1-9][0-9]{0,18}|[A-Za-z0-9][A-Za-z0-9._:-]{0,63})$"
 
 def siem_http_retryable(code: int) -> bool:
     """True for HTTP statuses the loop may retry: 408, 429, and 5xx."""
+    if is_redirect(code):
+        return False
     return code in {408, 429} or 500 <= code <= 599
 
 
@@ -168,11 +171,14 @@ def fetch_alerts(
     if token:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers, method="GET")
-    open_url = opener or urllib.request.urlopen
+    open_request = opener or open_url
     secrets = tuple(item for item in (token, base_url) if item)
     try:
-        with open_url(request, timeout=timeout_s) as response:
+        with open_request(request, timeout=timeout_s) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
+            status = getattr(response, "status", None)
+            if status is None:
+                status = getattr(response, "code", 200)
     except urllib.error.HTTPError as exc:
         raise ShadowError(
             _redact(f"SIEM returned HTTP {exc.code}", secrets),
@@ -180,6 +186,8 @@ def fetch_alerts(
         ) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ShadowError("SIEM is unreachable", retryable=True) from None
+    if is_redirect(int(status)):
+        raise ShadowError(f"SIEM returned HTTP {int(status)}", retryable=False)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ShadowError("SIEM response is larger than the read cap")
     try:
