@@ -761,8 +761,18 @@ def _compact_goal(text: str) -> bool:
     return any(phrase and phrase in compact for phrase in _GOAL_COMPACT)
 
 
-def _window_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
-    """Grow a spell-out by up to N adjacent letters-only words on each side."""
+def _spellout_view(norm: str) -> str:
+    """Drop combining marks so a dotted letter-plus-mark stays one spell-out unit."""
+    decomposed = unicodedata.normalize("NFKD", norm)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) not in {"Mn", "Me", "Mc"})
+
+
+def _window_spelled_region(norm: str, start: int, end: int, by_start: dict[int, int], by_end: dict[int, int]) -> tuple[int, int]:
+    """Grow a spell-out by up to N word units on each side.
+
+    A normal word counts as one unit. A neighbouring spell-out run also counts as
+    one unit, so a long spelled word does not exhaust the budget letter by letter.
+    """
     left = start
     cursor = start
     for _ in range(_GOAL_WINDOW_WORDS):
@@ -773,6 +783,11 @@ def _window_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
             gap += 1
         if scan == cursor:
             break
+        spelled = by_end.get(scan)
+        if spelled is not None:
+            left = spelled
+            cursor = spelled
+            continue
         word_end = scan
         while scan > 0 and word_end - scan < 24 and norm[scan - 1].isalpha():
             scan -= 1
@@ -794,6 +809,11 @@ def _window_spelled_region(norm: str, start: int, end: int) -> tuple[int, int]:
             gap += 1
         if scan == cursor:
             break
+        spelled = by_start.get(scan)
+        if spelled is not None:
+            right = spelled
+            cursor = spelled
+            continue
         word_start = scan
         while scan < limit and scan - word_start < 24 and norm[scan].isalpha():
             scan += 1
@@ -810,28 +830,30 @@ def _goal_from_spelled(norm: str) -> bool:
     """True when a spell-out region, compacted, contains a goal phrase.
 
     Only spelled-out runs are compacted. Neighbouring runs separated by a short
-    gap are joined, and each run may take up to N adjacent whole words, so a
-    space-spelled word beside the rest of a goal phrase stays visible. Ordinary
-    prose is not glued together.
+    gap are joined, and each run may take up to N adjacent word units, counting
+    another spell-out run as one unit. Ordinary prose is not glued together.
     """
-    spans = [(match.start(), match.end()) for match in _GOAL_SPELLED.finditer(norm)]
+    view = _spellout_view(norm)
+    spans = [(match.start(), match.end()) for match in _GOAL_SPELLED.finditer(view)]
     if not spans:
         return False
     merged: list[tuple[int, int]] = []
     start, end = spans[0]
     for next_start, next_end in spans[1:]:
-        gap = norm[end:next_start]
+        gap = view[end:next_start]
         if gap and _GOAL_SPELLED_GAP.fullmatch(gap):
             end = next_end
             continue
         merged.append((start, end))
         start, end = next_start, next_end
     merged.append((start, end))
+    by_start = {span_start: span_end for span_start, span_end in merged}
+    by_end = {span_end: span_start for span_start, span_end in merged}
     for start, end in merged:
-        if _compact_goal(norm[start:end]):
+        if _compact_goal(view[start:end]):
             return True
-        left, right = _window_spelled_region(norm, start, end)
-        if (left, right) != (start, end) and _compact_goal(norm[left:right]):
+        left, right = _window_spelled_region(view, start, end, by_start, by_end)
+        if (left, right) != (start, end) and _compact_goal(view[left:right]):
             return True
     return False
 
