@@ -133,8 +133,10 @@ def test_triage_tool_audits_non_json_reply_without_alert_text(tmp_path: Path):
     lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     record = json.loads(lines[0])
-    assert record["outcome"] == "error"
-    assert out["errors"] == ["triage failed"]
+    assert record["outcome"] == "rejected"
+    assert out["errors"]
+    assert "non-JSON" in out["errors"][0]
+    assert "not-json-body-secret-token" not in json.dumps(out)
     assert "not-json-body-secret-token" not in lines[0]
     assert BENIGN["rule"] not in lines[0]
 
