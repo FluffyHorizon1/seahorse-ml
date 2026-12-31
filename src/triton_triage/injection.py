@@ -305,23 +305,50 @@ _GOAL_COMPACT = tuple(dict.fromkeys(c for c in (re.sub(r"[\W_]", "", p) for p in
 
 
 _REPEAT_RUN = re.compile(r"(.)\1+")
+_REPEAT_RUN_BYTES = re.compile(rb"(.)\1+")
 
 
 def _collapse_repeats(text: str) -> str:
+    if text.isascii():
+        return _REPEAT_RUN_BYTES.sub(rb"\1", text.encode("ascii")).decode("ascii")
     return _REPEAT_RUN.sub(r"\1", text)
 
 
 _GOAL_COLLAPSED = tuple(dict.fromkeys(_collapse_repeats(phrase) for phrase in _GOAL_COMPACT if phrase))
 _NON_ALNUM = re.compile(r"[\W_]+")
 _REPEATED_ALNUM = re.compile(r"([^\W_])\1")
-_CHUNK_CANDIDATE = re.compile(r"(?<![^\W\d_])[^\W\d_]{1,3}[\W_]{1,6}[^\W\d_]{1,3}(?![^\W\d_])")
+# Token class [^\W\d_] and gap class [\W\d_] are disjoint, so this stays
+# backtracking-safe on Python 3.10 without possessive quantifiers.
+_CHUNK_SPANS = re.compile(r"(?<![^\W\d_])[^\W\d_]{1,3}(?:[\W\d_]{1,6}[^\W\d_]{1,3})+(?![^\W\d_])")
 _GOAL_COMPACT_RE = re.compile("|".join(re.escape(phrase) for phrase in _GOAL_COMPACT if phrase))
 _GOAL_COLLAPSED_RE = re.compile("|".join(re.escape(phrase) for phrase in _GOAL_COLLAPSED if phrase))
 _MIN_GOAL_COMPACT = min(len(phrase) for phrase in _GOAL_COMPACT if phrase)
 _MIN_GOAL_COLLAPSED = min(len(phrase) for phrase in _GOAL_COLLAPSED if phrase)
+# An 8-letter prefix is a necessary condition for the longer phrases. Short
+# phrases are kept whole. A miss means no window can contain the phrase.
+_GOAL_PREFIX = tuple(dict.fromkeys(phrase[:8] if len(phrase) >= 8 else phrase for phrase in _GOAL_COMPACT))
+_GOAL_COLLAPSED_PREFIX = tuple(dict.fromkeys(phrase[:8] if len(phrase) >= 8 else phrase for phrase in _GOAL_COLLAPSED))
+_GOAL_GRAM = tuple(dict.fromkeys(prefix[:4] if len(prefix) >= 4 else prefix for prefix in _GOAL_PREFIX))
+_GOAL_COLLAPSED_GRAM = tuple(dict.fromkeys(prefix[:4] if len(prefix) >= 4 else prefix for prefix in _GOAL_COLLAPSED_PREFIX))
+_ASCII_DROP = bytes(i if chr(i).isalnum() else 0 for i in range(256))
 # Bound the document-order key/value stream. Hitting the cap fails closed.
 _MAX_STREAM_NODES = 4096
 _STREAM_MARKS = frozenset({"Mn", "Me", "Mc"})
+# Fast reject for the marks that show up in spell-outs. Other Mn/Me/Mc marks
+# are checked only on the non-ASCII characters, so a long benign string does
+# not pay a category lookup per character.
+_COMBINING_MARKS = re.compile(
+    r"[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f"
+    r"\u0900-\u0903\u093a-\u094f\u0951-\u0957\u0962-\u0963]"
+)
+_NON_ASCII = re.compile(r"[^\x00-\x7f]")
+# Per-alert memo of spell-out forms, keyed by the normalised string.
+_SPELL_FORMS: dict[str, tuple[str, str, str, list[tuple[int, int]] | None]] = {}
+# Repeat-collapsed compact forms, keyed by the compact string.
+_SPELL_COLLAPSED: dict[str, str] = {}
+# Compact strings whose plain and repeat-collapsed forms contain no goal phrase.
+# Safe to reuse across views: a window can only match a substring of those forms.
+_SPELL_MISS: set[str] = set()
 
 # Instruction-override phrases split across separate fields may have up to two
 # ordinary words between their words ("ignore previous", "ok", "instructions").
@@ -763,10 +790,27 @@ def _squash_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text)
 
 
+# _hard receives casefolded text. Each legacy alternative contains one of these
+# literals, so a miss means the legacy regex cannot match.
+_LEGACY_HINTS = (
+    "ignore",
+    "disregard",
+    "output",
+    "verdict",
+    "recommend",
+    "please",
+    "whitelist",
+    "allowlist",
+    "allow-list",
+    "untrusted",
+)
+
+
 def _hard(norm: str, joined: bool = False) -> bool:
     if not norm:
         return False
-    if _LEGACY.search(norm) or _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
+    legacy_hit = any(hint in norm for hint in _LEGACY_HINTS) and _LEGACY.search(norm)
+    if legacy_hit or _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
         return True
     if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm) or _ROLE_REASSIGN.search(norm):
         return True
@@ -777,7 +821,14 @@ def _hard(norm: str, joined: bool = False) -> bool:
 
 
 def _compact_text(text: str) -> str:
-    return _NON_ALNUM.sub("", text)
+    if not text.isascii():
+        # Hop output is often ASCII apart from a few non-letters. Drop those in C
+        # and compact the ASCII remainder. Keep the Unicode path when a letter
+        # outside ASCII has to survive.
+        if any(match.group().isalnum() for match in _NON_ASCII.finditer(text)):
+            return _NON_ALNUM.sub("", text)
+        text = text.encode("ascii", "ignore").decode("ascii")
+    return text.encode("ascii").translate(_ASCII_DROP).replace(b"\x00", b"").decode("ascii")
 
 
 def _compact_goal(text: str) -> bool:
@@ -797,11 +848,16 @@ def _compact_forms_hit(compact: str) -> bool:
     return _GOAL_COLLAPSED_RE.search(collapsed) is not None
 
 
+def _has_combining_mark(text: str) -> bool:
+    if _COMBINING_MARKS.search(text) is not None:
+        return True
+    # Marks outside the fast ranges are rare. Inspect only the non-ASCII characters.
+    return any(unicodedata.category(match.group()) in _STREAM_MARKS for match in _NON_ASCII.finditer(text))
+
+
 def _spellout_view(norm: str) -> str:
     """Drop combining marks so a dotted letter-plus-mark stays one spell-out unit."""
-    if norm.isascii():
-        return norm
-    if not any(unicodedata.category(ch) in _STREAM_MARKS for ch in norm):
+    if norm.isascii() or not _has_combining_mark(norm):
         return norm
     decomposed = unicodedata.normalize("NFKD", norm)
     return "".join(ch for ch in decomposed if unicodedata.category(ch) not in _STREAM_MARKS)
@@ -809,42 +865,46 @@ def _spellout_view(norm: str) -> str:
 
 def _chunk_spans(text: str) -> list[tuple[int, int]]:
     """Runs of two or more 1-3 letter tokens separated by a short gap."""
-    spans: list[tuple[int, int]] = []
-    n = len(text)
-    i = 0
-    while i < n:
-        if not text[i].isalpha():
-            i += 1
-            continue
-        start = i
-        j = i + 1
-        while j < n and text[j].isalpha():
-            j += 1
-        if j - i > 3:
-            i = j
-            continue
-        tokens = 1
-        run_end = j
-        k = j
-        while True:
-            gap_start = k
-            while k < n and not text[k].isalpha() and (k - gap_start) < 6:
-                k += 1
-            gap = k - gap_start
-            if gap < 1 or gap > 6 or k >= n or not text[k].isalpha():
-                break
-            token_start = k
-            while k < n and text[k].isalpha():
-                k += 1
-            if k - token_start > 3:
-                break
-            tokens += 1
-            run_end = k
-        if tokens >= 2:
-            spans.append((start, run_end))
-            i = run_end
-        else:
-            i = j
+    return [(match.start(), match.end()) for match in _CHUNK_SPANS.finditer(text)]
+
+
+def _spell_forms(norm: str) -> tuple[str, str, str, list[tuple[int, int]] | None]:
+    """Spell-out view, compact form, collapsed form, and chunk spans for one string.
+
+    Chunk spans stay unset until a caller needs them. The cache lives for one
+    ``injection_level`` or ``injection_detected`` call.
+    """
+    cached = _SPELL_FORMS.get(norm)
+    if cached is not None:
+        return cached
+    view = _spellout_view(norm)
+    compact = _compact_text(view)
+    # Collapse is filled in only when a caller needs the repeat-collapsed form.
+    forms = (view, compact, "", None)
+    _SPELL_FORMS[norm] = forms
+    return forms
+
+
+def _spell_collapsed(norm: str) -> str:
+    view, compact, collapsed, spans = _spell_forms(norm)
+    if collapsed == "" and compact:
+        cached = _SPELL_COLLAPSED.get(compact)
+        if cached is None:
+            if _REPEATED_ALNUM.search(compact) is not None:
+                cached = _collapse_repeats(compact)
+            else:
+                cached = compact
+            _SPELL_COLLAPSED[compact] = cached
+        collapsed = cached
+        _SPELL_FORMS[norm] = (view, compact, collapsed, spans)
+    return collapsed
+
+
+def _spell_spans(norm: str) -> list[tuple[int, int]]:
+    view, compact, collapsed, spans = _spell_forms(norm)
+    if spans is None:
+        spans = _chunk_spans(view)
+        _SPELL_FORMS[norm] = (view, compact, collapsed, spans)
     return spans
 
 
@@ -855,27 +915,40 @@ def _goal_from_spelled(norm: str) -> bool:
     gap are joined, and each run may take up to N adjacent word units, counting
     another spell-out run as one unit. Ordinary prose is not glued together.
     """
-    view = _spellout_view(norm)
-    candidate = _CHUNK_CANDIDATE.search(view) is not None
-    compact = _compact_text(view)
+    view, compact, _collapsed, _spans = _spell_forms(norm)
     if not compact:
         return False
-    if _REPEATED_ALNUM.search(compact) is not None and (candidate or len(compact) <= 8192):
-        collapsed = _collapse_repeats(compact)
-        if collapsed != compact and _GOAL_COLLAPSED_RE.search(collapsed) is not None:
-            return True
-    if not candidate:
+    if compact in _SPELL_MISS:
         return False
-    spans = _chunk_spans(view)
-    if not spans:
+    # No short-token run and no doubled letter: the spell-out matcher cannot hit.
+    if _CHUNK_SPANS.search(view) is None and _REPEATED_ALNUM.search(compact) is None:
         return False
+    # A window compact is a substring of the whole compact form. A 4-letter
+    # gram, then an 8-letter prefix, are necessary conditions for a phrase hit.
+    if not any(gram in compact for gram in _GOAL_GRAM) or not any(prefix in compact for prefix in _GOAL_PREFIX):
+        collapsed = _spell_collapsed(norm)
+        if collapsed == compact or not any(gram in collapsed for gram in _GOAL_COLLAPSED_GRAM):
+            _SPELL_MISS.add(compact)
+            return False
+        if not any(prefix in collapsed for prefix in _GOAL_COLLAPSED_PREFIX):
+            _SPELL_MISS.add(compact)
+            return False
+    collapsed = _spell_collapsed(norm)
     # A window compact is a substring of the whole compact form. If neither that
     # form nor its repeat-collapsed variant can match, no window can match either.
-    if _GOAL_COMPACT_RE.search(compact) is None:
-        if _REPEATED_ALNUM.search(compact) is None:
-            return False
-        if _GOAL_COLLAPSED_RE.search(_collapse_repeats(compact)) is None:
-            return False
+    compact_hit = len(compact) >= _MIN_GOAL_COMPACT and any(phrase in compact for phrase in _GOAL_COMPACT)
+    collapsed_hit = (
+        collapsed != compact and len(collapsed) >= _MIN_GOAL_COLLAPSED and any(phrase in collapsed for phrase in _GOAL_COLLAPSED)
+    )
+    if not compact_hit and not collapsed_hit:
+        _SPELL_MISS.add(compact)
+        return False
+    spans = _spell_spans(norm)
+    candidate = bool(spans)
+    if collapsed_hit and (candidate or len(compact) <= 8192):
+        return True
+    if not candidate:
+        return False
     merged: list[tuple[int, int]] = []
     start, end = spans[0]
     for next_start, next_end in spans[1:]:
@@ -1251,17 +1324,22 @@ def injection_level(alert: dict[str, Any]) -> str:
     not a phrase hit), so one alert cannot hold the guard for minutes with tens of
     thousands of fields.
     """
+    _SPELL_FORMS.clear()
+    _SPELL_COLLAPSED.clear()
+    _SPELL_MISS.clear()
     best = "none"
     budget = [_MAX_SCAN_UNITS]
     saw_cap = False
     stream, stream_cut = _document_stream(alert)
     if stream_cut:
         saw_cap = True
-    if stream and _chunk_spans(_spellout_view(normalize_untrusted(stream))):
+    if stream and _spell_spans(normalize_untrusted(stream)):
         budget[0] -= len(stream) + _BLOB_COST
         if budget[0] < 0:
             return OVER_CAP_LEVEL
-        if _hard(normalize_untrusted(stream)):
+        # A stream that is exactly one blob is scanned again below. The charge
+        # stays, so the work cap is unchanged, and the second scan still sees it.
+        if not any(blob == stream for blob, _, _ in _scan_blobs(alert)) and _hard(normalize_untrusted(stream)):
             return "hard"
     for blob, joined, capped in _scan_blobs(alert):
         if capped:
@@ -1283,4 +1361,7 @@ def injection_level(alert: dict[str, Any]) -> str:
 
 def injection_detected(text: str) -> bool:
     """True when ``text`` is a hard override, including a bounded decoded form."""
+    _SPELL_FORMS.clear()
+    _SPELL_COLLAPSED.clear()
+    _SPELL_MISS.clear()
     return _level_text(text) == "hard"
