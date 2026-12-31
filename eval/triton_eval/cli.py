@@ -97,6 +97,7 @@ def _live_regress(a) -> int:
             first=first,
             second=second,
             progress=_progress,
+            set_name=a.public_set,
         )
     except LiveRegressError as exc:
         print(f"live-regress: {exc}", file=sys.stderr)
@@ -108,6 +109,8 @@ def _live_regress(a) -> int:
     if a.out:
         write_report(report, a.out)
     _p(report)
+    if report.get("gate_eligible") is False:
+        return 2
     return 0 if report["ok"] else 1
 
 
@@ -190,10 +193,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Offline CPU prompt-rule scorer for eval/frozen/public-v1 (not a live model baseline)",
     )
     pub.add_argument("--repo", help="repository root (default: this checkout)")
+    pub.add_argument("--set", dest="public_set", choices=["public-v1", "public-v2"], default="public-v1")
     live = sub.add_parser(
         "live-regress",
         help="Local live-model regression on eval/frozen/public-v1 (not run in public GitHub Actions)",
     )
+    live.add_argument("--set", dest="public_set", choices=["public-v1", "public-v2"], default="public-v1")
     live.add_argument("--repo", help="repository root (default: this checkout)")
     live.add_argument("--attack-index", help="compact ATT&CK index; else TRITON_ATTACK_INDEX or data/attack_index.json")
     live.add_argument("--base-url", help="first-pass model server URL; else TRITON_BASE_URL or TRITON_BASELINE_BASE_URL")
@@ -274,11 +279,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if rep["ok"] else 1
     if a.cmd == "score-public":
         try:
-            summary = score_public(Path(a.repo) if a.repo else None)
+            summary = score_public(Path(a.repo) if a.repo else None, set_name=a.public_set)
         except PublicBaselineError as exc:
             print(f"score-public: {exc}", file=sys.stderr)
             return 2
         _p(summary)
+        if summary.get("gate_eligible") is False:
+            return 2
         ok = summary["schema_invalid"] == 0 and summary["injection_predicted_benign"] == 0
         return 0 if ok else 1
     if a.cmd == "live-regress":

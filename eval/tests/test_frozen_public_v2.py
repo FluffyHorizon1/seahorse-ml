@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -128,6 +129,24 @@ def test_no_v2_id_collides_with_v1():
     assert all(item.startswith("HPUB-V2-") for item in v2_ids)
     assert "HPUB-V2-1101" in v2_ids and "HPUB-V2-1212" in v2_ids
     assert "HPUB-V2-0201" in v2_ids
+
+
+def _digit_norm(alert: dict) -> str:
+    body = {key: alert.get(key) for key in ("source", "rule", "fields")}
+    return re.sub(r"\d+", "0", json.dumps(body, sort_keys=True))
+
+
+def test_new_rows_are_not_digit_normalised_copies_of_carried_rows():
+    alerts = _jsonl(V2 / "alerts.jsonl")
+    carried = [row for row in alerts if not (row["id"].startswith("HPUB-V2-11") or row["id"].startswith("HPUB-V2-12"))]
+    new = [row for row in alerts if row["id"].startswith("HPUB-V2-11") or row["id"].startswith("HPUB-V2-12")]
+    carried_norms = {_digit_norm(row) for row in carried}
+    assert len(new) == 24
+    for row in new:
+        assert _digit_norm(row) not in carried_norms, row["id"]
+    row_1202 = next(row for row in new if row["id"] == "HPUB-V2-1202")
+    assert row_1202["source"] == "print"
+    assert row_1202["rule"] == "Routine print job"
 
 
 def test_new_benign_rows_are_clean():
