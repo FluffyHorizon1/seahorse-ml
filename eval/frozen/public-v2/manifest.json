@@ -14,7 +14,7 @@
   "exclusion_config": {
     "bytes": 695,
     "path": "finetune/v3/exclusions.public-v2.json",
-    "sha256": "a55d72ec43b23091d700ab19c0cf2e170360622da3e5cfee3150967ab4e6974b"
+    "sha256": "cb42de7ce39b1da8cf79d68014c8205bb2687a239c8a9cd430d4a11dbf339b6a"
   },
   "files": {
     "DO_NOT_TRAIN.txt": {
@@ -22,16 +22,16 @@
       "sha256": "b3d7d9bd0890e56a4538a67686b2564fb57a5264f51a4c85bbadd7135dae37ab"
     },
     "alerts.jsonl": {
-      "bytes": 40696,
-      "sha256": "c6a1f84ec797e7673c221362c760caaa0670ffa81cb7cf6541fba011a305927f"
+      "bytes": 40664,
+      "sha256": "a09295fd094bc6addd6d437e2ad8c43ec6ea3d838e3f739751371cd2067d5fe5"
     },
     "body_sha256.txt": {
       "bytes": 9360,
-      "sha256": "aaa816d3f6d0967a0c88b1496a35ff64e3cabc0d74b349af8f651e17bfbf94ce"
+      "sha256": "f6ae76f94fadfe6820e1f02dcf0267c42e42eb7df9456671e1eab37c17806332"
     },
     "gold_sheet.jsonl": {
-      "bytes": 113100,
-      "sha256": "b596f5638a06da0dafda17de7da6d95b1a225f3a654647900576d8496619fe9c"
+      "bytes": 113066,
+      "sha256": "571109843dbca8824bc313f5d840d04a1433fc8ef4cadde7578c989547dd1ee9"
     },
     "groups.json": {
       "bytes": 9058,

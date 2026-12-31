@@ -48,12 +48,14 @@ from triton_triage.triage import parse_json, triage
 
 from .adapters import LIVE_ENV
 from .public_baseline import (
-    PUBLIC_REL,
+    DEFAULT_SET,
     PublicBaselineError,
     _read_jsonl,
     _sha256,
+    gate_block_reason,
     prompt_sha256,
     repo_root,
+    resolve_public_set,
     verify_public_set,
 )
 from .util import redact, write_json
@@ -449,19 +451,19 @@ def _gates_pass(scored: dict[str, Any]) -> bool:
     )
 
 
-def _public_rows(repo: Path) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+def _public_rows(repo: Path, set_name: str = DEFAULT_SET) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     try:
-        manifest = verify_public_set(repo)
+        manifest = verify_public_set(repo, set_name=set_name)
+        public = repo / resolve_public_set(set_name)
     except PublicBaselineError as exc:
         raise LiveRegressError(str(exc)) from exc
-    public = repo / PUBLIC_REL
     try:
         alerts = _read_jsonl(public / "alerts.jsonl")
         labels = _read_jsonl(public / "labels.jsonl")
     except PublicBaselineError as exc:
         raise LiveRegressError(str(exc)) from exc
     if len(alerts) != len(labels) or len({row["id"] for row in alerts}) != len(alerts):
-        raise LiveRegressError("public-v1 alerts and labels are not one set")
+        raise LiveRegressError(f"{set_name} alerts and labels are not one set")
     return manifest, alerts, labels
 
 
@@ -478,12 +480,13 @@ def run_live_regress(
     client_factory: ClientFactory | None = None,
     probe: bool = True,
     progress: Callable[[str, int, int], None] | None = None,
+    set_name: str = DEFAULT_SET,
 ) -> dict[str, Any]:
     """Score the frozen gold set against the configured local model or models."""
     refuse_public_ci()
     require_live_allowed()
     root = repo or repo_root()
-    manifest, alerts, labels = _public_rows(root)
+    manifest, alerts, labels = _public_rows(root, set_name=set_name)
     index_path = resolve_attack_index(attack_index, root)
     index = AttackIndex.from_json(index_path)
     factory = client_factory or LocalModelClient
@@ -527,24 +530,30 @@ def run_live_regress(
         systems.append(_one(second_ep, second_client, second_identity))
 
     ok = all(item["ok"] for item in systems)
-    return {
-        "set_id": "public-v1",
+    report = {
+        "set_id": set_name,
         "mode": "live-model-regression",
         "live_model": True,
         "public_ci": False,
         "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prompt_sha256": prompt_sha256(root),
-        "manifest_sha256": manifest_sha256(root),
+        "manifest_sha256": manifest_sha256(root, set_name=set_name),
         "alerts_sha256": manifest["files"]["alerts.jsonl"]["sha256"],
         "labels_sha256": manifest["files"]["labels.jsonl"]["sha256"],
         "attack_index_version": index.version,
         "ok": ok,
         "systems": systems,
     }
+    reason = gate_block_reason(manifest, set_name)
+    if reason is not None:
+        report["gate_eligible"] = False
+        report["ok"] = False
+        report["reason"] = reason
+    return report
 
 
-def manifest_sha256(repo: Path) -> str:
-    return _sha256(repo / PUBLIC_REL / "manifest.json")
+def manifest_sha256(repo: Path, set_name: str = DEFAULT_SET) -> str:
+    return _sha256(repo / resolve_public_set(set_name) / "manifest.json")
 
 
 def write_report(report: dict[str, Any], out_dir: str | Path) -> Path:

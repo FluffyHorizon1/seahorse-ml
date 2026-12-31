@@ -27,6 +27,15 @@ from .metrics import confusion, prf_from_confusion
 
 CLASSES = ("malicious", "suspicious", "benign")
 PUBLIC_REL = Path("eval/frozen/public-v1")
+PUBLIC_SETS = {
+    "public-v1": PUBLIC_REL,
+    "public-v2": Path("eval/frozen/public-v2"),
+}
+DEFAULT_SET = "public-v1"
+SET_CHOICES = ("public-v1", "public-v2")
+REVIEW_ROW_IDS = tuple(f"HPUB-V2-11{i:02d}" for i in range(1, 13)) + tuple(f"HPUB-V2-12{i:02d}" for i in range(1, 13))
+OVERLAP_COUNT_KEYS = ("id", "body", "digit_normalised", "near_jaccard_0_8")
+GATE_REASON_PREFIX = "set not gate-eligible:"
 PROMPT_REL = Path("src/triton_triage/data/system_prompt.txt")
 DECOY_SOURCES = frozenset({"decoy", "deception"})
 # Offline CPU prompt-rule scorer. Not a live model baseline.
@@ -60,30 +69,117 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def verify_public_set(repo: Path | None = None) -> dict[str, Any]:
-    """Check every file named in the public-v1 manifest. Raises on mismatch."""
-    root = (repo or repo_root()) / PUBLIC_REL
+def resolve_public_set(set_name: str = DEFAULT_SET) -> Path:
+    """Return the frozen-set directory. The default remains public-v1."""
+    if set_name not in PUBLIC_SETS:
+        raise PublicBaselineError(f"unknown public set: {set_name}")
+    return PUBLIC_SETS[set_name]
+
+
+def _nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def gate_eligibility_problems(manifest: dict[str, Any]) -> list[str]:
+    """Refuse gate_eligible true unless the v3g overlap re-run and owner review are recorded.
+
+    A missing gate_eligible field is treated as eligible only for public-v1.
+    gate_eligible false is allowed and is not a passing gate. Any other claim of
+    eligibility must record both required fields.
+    """
+    if not isinstance(manifest, dict):
+        return ["manifest is not an object"]
+    flag = manifest.get("gate_eligible")
+    version = manifest.get("version")
+    if flag is None:
+        if version in (None, "public-v1"):
+            return []
+        return ["gate_eligible is missing"]
+    if flag is False:
+        return []
+    if flag is not True:
+        return ["gate_eligible is not a boolean"]
+    problems: list[str] = []
+    overlap = manifest.get("overlap_check")
+    if not isinstance(overlap, dict):
+        problems.append("overlap_check is missing")
+    else:
+        against = overlap.get("against")
+        if against != "v3g":
+            problems.append("overlap_check.against must be v3g")
+        if not _nonempty_str(overlap.get("date")):
+            problems.append("overlap_check.date is missing")
+        if not _nonempty_str(overlap.get("by")):
+            problems.append("overlap_check.by is missing")
+        counts = overlap.get("counts")
+        if not isinstance(counts, dict):
+            problems.append("overlap_check.counts is missing")
+        else:
+            for key in OVERLAP_COUNT_KEYS:
+                value = counts.get(key)
+                if isinstance(value, bool) or not isinstance(value, int):
+                    problems.append(f"overlap_check.counts.{key} is not an int")
+                elif value != 0:
+                    problems.append(f"overlap_check.counts.{key} is not zero")
+    review = manifest.get("human_review")
+    if not isinstance(review, dict):
+        problems.append("human_review is missing")
+    else:
+        if review.get("status") != "owner_reviewed":
+            problems.append("human_review.status must be owner_reviewed")
+        if not _nonempty_str(review.get("reviewer")):
+            problems.append("human_review.reviewer is missing")
+        if not _nonempty_str(review.get("date")):
+            problems.append("human_review.date is missing")
+        row_ids = review.get("row_ids")
+        if not isinstance(row_ids, list) or tuple(row_ids) != REVIEW_ROW_IDS:
+            problems.append("human_review.row_ids must be exactly the 24 AI-drafted benign rows")
+    return problems
+
+
+def gate_block_reason(manifest: dict[str, Any], set_name: str = DEFAULT_SET) -> str | None:
+    """Return a refusal reason when the set must not be treated as a passing gate."""
+    problems = gate_eligibility_problems(manifest)
+    if problems:
+        return f"{GATE_REASON_PREFIX} " + "; ".join(problems)
+    flag = manifest.get("gate_eligible")
+    if flag is False:
+        return f"{GATE_REASON_PREFIX} {set_name} manifest records gate_eligible false"
+    if flag is None and set_name != "public-v1":
+        return f"{GATE_REASON_PREFIX} {set_name} manifest has no gate_eligible field"
+    return None
+
+
+def verify_public_set(repo: Path | None = None, set_name: str = DEFAULT_SET) -> dict[str, Any]:
+    """Check every file named in the selected public manifest. Raises on mismatch."""
+    public_rel = resolve_public_set(set_name)
+    root = (repo or repo_root()) / public_rel
     manifest_path = root / "manifest.json"
+    label = set_name
     if not manifest_path.is_file():
-        raise PublicBaselineError(f"missing {PUBLIC_REL.as_posix()}/manifest.json")
+        raise PublicBaselineError(f"missing {public_rel.as_posix()}/manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     files = manifest.get("files")
     if not isinstance(files, dict) or not files:
-        raise PublicBaselineError("public-v1 manifest has no files")
+        raise PublicBaselineError(f"{label} manifest has no files")
     for name, meta in files.items():
         if not isinstance(name, str) or "/" in name or name.startswith("."):
-            raise PublicBaselineError("public-v1 manifest names a path that is not one file")
+            raise PublicBaselineError(f"{label} manifest names a path that is not one file")
         path = root / name
         if not path.is_file():
-            raise PublicBaselineError(f"public-v1 is missing a manifest file: {name}")
+            raise PublicBaselineError(f"{label} is missing a manifest file: {name}")
         digest = _sha256(path)
         expected = meta.get("sha256") if isinstance(meta, dict) else None
         if digest != expected:
-            raise PublicBaselineError(f"public-v1 checksum mismatch: {name}")
+            raise PublicBaselineError(f"{label} checksum mismatch: {name}")
     groups = json.loads((root / "groups.json").read_text(encoding="utf-8"))
     for group in groups.get("groups") or []:
         if group.get("split") != "test":
-            raise PublicBaselineError("public-v1 group split is not test")
+            raise PublicBaselineError(f"{label} group split is not test")
+    if manifest.get("gate_eligible") is True:
+        problems = gate_eligibility_problems(manifest)
+        if problems:
+            raise PublicBaselineError(f"{GATE_REASON_PREFIX} " + "; ".join(problems))
     return manifest
 
 
@@ -196,29 +292,30 @@ def _labels_for_score(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
-def score_public(repo: Path | None = None) -> dict[str, Any]:
-    """Dry-run the prompt rules on public-v1 and return aggregate metrics."""
+def score_public(repo: Path | None = None, set_name: str = DEFAULT_SET) -> dict[str, Any]:
+    """Dry-run the prompt rules on the selected public set and return aggregate metrics."""
     root = repo or repo_root()
-    manifest = verify_public_set(root)
-    public = root / PUBLIC_REL
+    public_rel = resolve_public_set(set_name)
+    manifest = verify_public_set(root, set_name=set_name)
+    public = root / public_rel
     alerts = _read_jsonl(public / "alerts.jsonl")
     labels = _read_jsonl(public / "labels.jsonl")
     by_id = {row["id"]: row for row in alerts}
     if len(by_id) != len(alerts) or len(labels) != len(alerts):
-        raise PublicBaselineError("public-v1 alerts and labels are not one set")
+        raise PublicBaselineError(f"{set_name} alerts and labels are not one set")
     ordered_labels = []
     predictions = []
     for label in labels:
         alert = by_id.get(label["id"])
         if alert is None:
-            raise PublicBaselineError("a public-v1 label has no alert")
+            raise PublicBaselineError(f"a {set_name} label has no alert")
         ordered_labels.append(label)
         result = rule_predict(alert)
         predictions.append({"id": label["id"], "result": result})
     scored = score_labelled(_labels_for_score(ordered_labels), predictions)
     counts = manifest.get("counts_per_class") or {}
-    return {
-        "set_id": "public-v1",
+    report = {
+        "set_id": set_name,
         "scorer": SCORER_NAME,
         "mode": SCORER_MODE,
         "live_model": False,
@@ -230,6 +327,12 @@ def score_public(repo: Path | None = None) -> dict[str, Any]:
         "counts_per_class": {name: int(counts[name]) for name in CLASSES},
         **scored,
     }
+    reason = gate_block_reason(manifest, set_name)
+    if reason is not None:
+        report["gate_eligible"] = False
+        report["ok"] = False
+        report["reason"] = reason
+    return report
 
 
 def _as_object(value: Any, label: str) -> dict[str, Any]:
