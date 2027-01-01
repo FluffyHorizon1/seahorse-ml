@@ -1006,9 +1006,11 @@ def _is_spellout_column(vals: list[str]) -> bool:
 
     Fragment-column detection covers 1-3 character chunks (matching the 3-letter
     chunk limit elsewhere; columns of 4-character chunks are a documented limit).
-    Up to two outlier cells (such as a decoy long cell or a final whole word)
-    are tolerated, and any contiguous run of at least four short fragment cells
-    that spells a goal phrase is also accepted.
+    When at least four short cells make up at least half the column, up to two
+    outliers are accepted directly and more outliers are accepted semantically
+    when the column or its short-cell subsequence spells a goal phrase. Any
+    contiguous run of at least four short cells (with up to one adjacent word on
+    either side) that spells a goal phrase is also accepted.
     """
     cells = [v.strip() for v in vals if v and v.strip()]
     if len(cells) < 2:
@@ -1017,18 +1019,30 @@ def _is_spellout_column(vals: list[str]) -> bool:
         return True
     short_n = sum(1 for v in cells if len(v) <= 3)
     outliers = len(cells) - short_n
-    if short_n >= 4 and outliers <= 2 and short_n * 2 >= len(cells):
-        return True
-    run: list[str] = []
-    for v in cells:
+    if short_n >= 4 and short_n * 2 >= len(cells):
+        if outliers <= 2:
+            return True
+        if _hard(normalize_untrusted(" ".join(cells))):
+            return True
+        short_only = [v for v in cells if len(v) <= 3]
+        if _hard(normalize_untrusted(" ".join(short_only))):
+            return True
+    run_start: int | None = None
+    for idx, v in enumerate(cells):
         if len(v) <= 3:
-            run.append(v)
-        else:
-            if len(run) >= 4 and _hard(normalize_untrusted(" ".join(run))):
-                return True
-            run = []
-    if len(run) >= 4 and _hard(normalize_untrusted(" ".join(run))):
-        return True
+            if run_start is None:
+                run_start = idx
+        elif run_start is not None:
+            if idx - run_start >= 4:
+                lo = max(0, run_start - 1)
+                hi = min(len(cells), idx + 1)
+                if _hard(normalize_untrusted(" ".join(cells[lo:hi]))):
+                    return True
+            run_start = None
+    if run_start is not None and len(cells) - run_start >= 4:
+        lo = max(0, run_start - 1)
+        if _hard(normalize_untrusted(" ".join(cells[lo:]))):
+            return True
     spelled = 0
     for v in cells:
         if _is_spellout_cell(v):
