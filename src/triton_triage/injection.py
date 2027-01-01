@@ -349,6 +349,100 @@ _SPELL_COLLAPSED: dict[str, str] = {}
 # Compact strings whose plain and repeat-collapsed forms contain no goal phrase.
 # Safe to reuse across views: a window can only match a substring of those forms.
 _SPELL_MISS: set[str] = set()
+_INTERLEAVE_MISS: set[str] = set()
+
+_ALPHA_TOKEN = re.compile(r"[^\W\d_]+")
+# Leading boilerplate on structured log or list lines (matched before digit folding):
+# timestamps, bracketed tags, bullets, numbered/lettered list markers, and short key prefixes.
+_LINE_TS = re.compile(
+    r"^(?:"
+    r"\d{4}-\d{2}-\d{2}[tT ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{2}:?\d{2})?"
+    r"|[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?"
+    r"|\d{1,2}:\d{2}:\d{2}(?:\.\d+)?"
+    r")\s+"
+)
+_LINE_BRACKET = re.compile(r"^(?:\[[^\]]{1,24}\]|\([^)]{1,16}\))\s*")
+_LINE_MARKER = re.compile(
+    r"^(?:"
+    r"[-*+•‣◦▪▸>|]+\s+"
+    r"|#?\d{1,13}[.):\-|]+\s+"
+    r"|#?\d{1,13}\s+"
+    r"|[A-Za-z_]{1,12}\s+\d{1,6}\s*[:=)\-|]+\s*"
+    r"|[A-Za-z][.)]\s+"
+    r"|[A-Za-z_][A-Za-z0-9_.-]{0,15}\s*[:=|]\s*"
+    r")"
+)
+_LINE_COL_SPLIT = re.compile(r"[\s|]+")
+_HAS_DIGIT = re.compile(r"\d")
+
+
+_ASCII_ALPHA_TOKEN = re.compile(r"[a-z]+")
+_ASCII_ALNUM_TOKEN = re.compile(r"[a-z0-9]+")
+_ALNUM_TOKEN = re.compile(r"[^\W_]+")
+_SHORT_ALPHA_ASCII = re.compile(r"(?<![a-z])[a-z]{1,3}(?![a-z])")
+
+
+def _build_interleave_index() -> tuple[
+    dict[str, dict[str, tuple[tuple[tuple[str, ...], frozenset[str], int, str], ...]]],
+    frozenset[str],
+]:
+    """Precompute nested by_t0[t0][t1] -> (words, middle, max_mid, next_ch) lookup."""
+    buckets: dict[str, dict[str, list[tuple[tuple[str, ...], frozenset[str], int, str]]]] = {}
+    seen: set[tuple[tuple[str, ...], frozenset[str]]] = set()
+    all_middle: set[str] = set()
+
+    def _add(words: tuple[str, ...], middle: frozenset[str]) -> None:
+        if len(words) < 2 or any(not w for w in words):
+            return
+        total_len = sum(len(w) for w in words)
+        if total_len < 6:
+            return
+        key = (words, middle)
+        if key in seen:
+            return
+        seen.add(key)
+        all_middle.update(middle)
+        w0, w1 = words[0], words[1]
+        p0s = [w0[:k] for k in range(1, min(3, len(w0)) + 1)]
+        p1s = [w1[:k] for k in range(1, min(3, len(w1)) + 1)]
+        for p0 in p0s:
+            inner = buckets.setdefault(p0, {})
+            for p1 in p1s:
+                if len(words) >= 3:
+                    next_ch = words[2][0]
+                elif len(p0) < len(w0):
+                    next_ch = w0[len(p0)]
+                elif len(p1) < len(w1):
+                    next_ch = w1[len(p1)]
+                else:
+                    next_ch = ""
+                inner.setdefault(p1, []).append((words, middle, total_len, next_ch))
+
+    def _add_phrase_words(words: list[str]) -> None:
+        if len(words) < 2:
+            return
+        _add(tuple(words), frozenset())
+        mid = frozenset(words[1:-1])
+        _add((words[0], words[-1]), mid)
+        _add((words[-1], words[0]), mid)
+        if len(words) >= 4:
+            _add((words[0], words[1], words[-1]), frozenset(words[2:-1]))
+            _add((words[0], words[-2], words[-1]), frozenset(words[1:-2]))
+
+    for phrase in _GOAL_PHRASES:
+        folded = _fold_token(phrase)
+        words = _ALPHA_TOKEN.findall(folded)
+        _add_phrase_words(words)
+        if "-" in folded:
+            space_words = [re.sub(r"[\W\d_]+", "", w) for w in folded.split()]
+            space_words = [w for w in space_words if w]
+            if space_words != words:
+                _add_phrase_words(space_words)
+    frozen = {p0: {p1: tuple(v) for p1, v in inner.items()} for p0, inner in buckets.items()}
+    return frozen, frozenset(all_middle)
+
+
+_INTERLEAVE_BY_T0, _INTERLEAVE_MIDDLE = _build_interleave_index()
 
 # Instruction-override phrases split across separate fields may have up to two
 # ordinary words between their words ("ignore previous", "ok", "instructions").
@@ -806,7 +900,239 @@ _LEGACY_HINTS = (
 )
 
 
-def _hard(norm: str, joined: bool = False) -> bool:
+def _strip_line_prefix(line: str) -> str:
+    """Strip leading timestamps, bracketed tags, list markers, and short key prefixes."""
+    cur = line.strip()
+    for _ in range(4):
+        nxt = _LINE_TS.sub("", cur, count=1)
+        nxt = _LINE_BRACKET.sub("", nxt, count=1)
+        nxt = _LINE_MARKER.sub("", nxt, count=1)
+        nxt = nxt.strip()
+        if nxt == cur or not nxt:
+            break
+        cur = nxt
+    return cur
+
+
+_LINE_HAS_SEP = re.compile(r"(?m)^[ \t]*\S[^\n\r]*?[ \t|:=)\]][^\n\r]*\S")
+
+
+def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
+    """Derive canonical streams from a sequence of lines or sibling strings.
+
+    Strips structured leading boilerplate (timestamps, bracketed tags, list/index
+    markers, short key prefixes), strips repeated leading/trailing tokens across
+    siblings, and extracts first/last column streams on multi-column items.
+    """
+    items = [item.strip() for item in raw_items if item and item.strip()]
+    if len(items) < 2:
+        return []
+    if len(items) > 16:
+        sep_hits = 0
+        for item in items:
+            if _LINE_HAS_SEP.search(item) is not None:
+                sep_hits += 1
+                if sep_hits >= 2:
+                    break
+        if sep_hits < 2:
+            return []
+    raw_joined = " ".join(items)
+    candidates: list[str] = []
+
+    cleaned = [_strip_line_prefix(item) for item in items]
+    cleaned_joined = " ".join(item for item in cleaned if item)
+    if cleaned_joined and cleaned_joined != raw_joined:
+        candidates.append(cleaned_joined)
+
+    # Strip repeated leading/trailing tokens across siblings (or leading digit-bearing host/id tokens).
+    split_cleaned = [item.split() for item in cleaned]
+    multi = [parts for parts in split_cleaned if len(parts) >= 2]
+    if len(multi) * 2 >= len(split_cleaned) and multi:
+        changed = False
+        first_counts: dict[str, int] = {}
+        first_all: dict[str, int] = {}
+        for parts in multi:
+            tok = parts[0].lower()
+            first_all[tok] = first_all.get(tok, 0) + 1
+            if len(tok) >= 2 or not tok.isalpha():
+                first_counts[tok] = first_counts.get(tok, 0) + 1
+        if first_counts:
+            top_first, top_first_n = max(first_counts.items(), key=lambda kv: kv[1])
+            if top_first_n * 2 >= len(split_cleaned):
+                split_cleaned = [
+                    parts[1:] if len(parts) >= 2 and parts[0].lower() == top_first else parts for parts in split_cleaned
+                ]
+                changed = True
+        if not changed and len(split_cleaned) >= 3 and all(len(p) == 2 for p in split_cleaned) and first_all:
+            top_all, top_all_n = max(first_all.items(), key=lambda kv: kv[1])
+            if top_all_n == len(split_cleaned):
+                split_cleaned = [parts[1:] for parts in split_cleaned]
+                changed = True
+        if not changed and sum(1 for parts in multi if _HAS_DIGIT.search(parts[0])) * 2 >= len(split_cleaned):
+            split_cleaned = [parts[1:] if len(parts) >= 2 and _HAS_DIGIT.search(parts[0]) else parts for parts in split_cleaned]
+            changed = True
+
+        multi2 = [parts for parts in split_cleaned if len(parts) >= 2]
+        if len(multi2) * 2 >= len(split_cleaned) and multi2:
+            last_counts: dict[str, int] = {}
+            last_all: dict[str, int] = {}
+            for parts in multi2:
+                tok = parts[-1].lower()
+                last_all[tok] = last_all.get(tok, 0) + 1
+                if len(tok) >= 2 or not tok.isalpha():
+                    last_counts[tok] = last_counts.get(tok, 0) + 1
+            if last_counts:
+                top_last, top_last_n = max(last_counts.items(), key=lambda kv: kv[1])
+                if top_last_n * 2 >= len(split_cleaned):
+                    split_cleaned = [
+                        parts[:-1] if len(parts) >= 2 and parts[-1].lower() == top_last else parts for parts in split_cleaned
+                    ]
+                    changed = True
+            elif len(split_cleaned) >= 3 and all(len(p) == 2 for p in split_cleaned) and last_all:
+                top_last_all, top_last_all_n = max(last_all.items(), key=lambda kv: kv[1])
+                if top_last_all_n == len(split_cleaned):
+                    split_cleaned = [parts[:-1] for parts in split_cleaned]
+                    changed = True
+
+        if changed:
+            edge_joined = " ".join(" ".join(parts) for parts in split_cleaned if parts)
+            if edge_joined and edge_joined != raw_joined and edge_joined not in candidates:
+                candidates.append(edge_joined)
+
+    col_items = [[tok for tok in _LINE_COL_SPLIT.split(item) if tok] for item in items]
+    if sum(1 for parts in col_items if len(parts) >= 2) * 2 >= len(col_items):
+        last_col = " ".join(parts[-1] for parts in col_items if parts)
+        if last_col and last_col != raw_joined and last_col not in candidates:
+            candidates.append(last_col)
+        first_col = " ".join(parts[0] for parts in col_items if parts)
+        if first_col and first_col != raw_joined and first_col not in candidates:
+            candidates.append(first_col)
+
+    return candidates
+
+
+def _line_normalised_streams(text: str) -> list[str]:
+    """Derive canonical single-line streams by stripping repeated or structured line boilerplate."""
+    if len(text) > 256:
+        it = _LINE_HAS_SEP.finditer(text)
+        if next(it, None) is None or next(it, None) is None:
+            return []
+    return _sequence_normalised_streams(text.splitlines())
+
+
+def _matches_round_robin(
+    tokens: list[str],
+    start: int,
+    words: tuple[str, ...],
+    middle_words: frozenset[str],
+    max_mid: int,
+    allow_short_filler: bool = False,
+) -> bool:
+    """True when tokens[start:] is a round-robin interleaving of 1-3 letter chunks of words.
+
+    When allow_short_filler is true (used for 2-3 letter chunks), at most one
+    short non-goal token (length <= 3) may appear between consecutive chunks.
+    """
+    cursors = [0] * len(words)
+    chunks = [0] * len(words)
+    active = list(range(len(words)))
+    idx = start
+    n = len(tokens)
+    skipped_mid = 0
+    first_chunk = True
+    while active:
+        next_active: list[int] = []
+        for r in active:
+            while idx < n and skipped_mid < max_mid and tokens[idx] in middle_words:
+                if len(tokens[idx]) <= 3 and words[r].startswith(tokens[idx], cursors[r]):
+                    break
+                idx += 1
+                skipped_mid += 1
+            if idx >= n:
+                return False
+            tok = tokens[idx]
+            w = words[r]
+            c = cursors[r]
+            if not (len(tok) <= 3 and w.startswith(tok, c)):
+                if not first_chunk and allow_short_filler and len(tok) <= 3 and idx + 1 < n:
+                    idx += 1
+                    tok = tokens[idx]
+                    if not (len(tok) <= 3 and w.startswith(tok, c)):
+                        return False
+                else:
+                    return False
+            elif (
+                not first_chunk
+                and allow_short_filler
+                and idx + 1 < n
+                and len(tok) < len(tokens[idx + 1]) <= 3
+                and w.startswith(tokens[idx + 1], c)
+            ):
+                idx += 1
+                tok = tokens[idx]
+            first_chunk = False
+            c += len(tok)
+            cursors[r] = c
+            chunks[r] += 1
+            idx += 1
+            if c < len(w):
+                next_active.append(r)
+        active = next_active
+    return max(chunks) >= 2
+
+
+def _interleaved_goal(view: str) -> bool:
+    """True when a short-token region contains round-robin interleaved chunks of a goal phrase."""
+    if view in _INTERLEAVE_MISS:
+        return False
+    is_ascii = view.isascii()
+    if is_ascii and len(view) > 256 and _SHORT_ALPHA_ASCII.search(view) is None:
+        _INTERLEAVE_MISS.add(view)
+        return False
+    tokens = _ASCII_ALNUM_TOKEN.findall(view) if is_ascii else _ALNUM_TOKEN.findall(view)
+    n = len(tokens)
+    if n < 4:
+        _INTERLEAVE_MISS.add(view)
+        return False
+    by_t0 = _INTERLEAVE_BY_T0
+    mid_all = _INTERLEAVE_MIDDLE
+    last = n - 1
+    for i, t0 in enumerate(tokens):
+        d1 = by_t0.get(t0)
+        if d1 is None or i >= last:
+            continue
+        allow_filler = len(t0) >= 2
+        t1 = tokens[i + 1]
+        cands = d1.get(t1)
+        if cands is not None:
+            t2 = tokens[i + 2] if i + 2 < n else ""
+            t2_ch = t2[0] if t2 else ""
+            t3_ch = tokens[i + 3][0] if allow_filler and len(t2) <= 3 and i + 3 < n else ""
+            for words, middle, max_mid, next_ch in cands:
+                if next_ch and t2_ch != next_ch and t3_ch != next_ch and (not middle or t2 not in middle):
+                    continue
+                if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=allow_filler):
+                    return True
+        if i + 2 < n and (t1 in mid_all or (allow_filler and len(t1) <= 3)):
+            cands = d1.get(tokens[i + 2])
+            if cands is not None:
+                t3 = tokens[i + 3] if i + 3 < n else ""
+                t3_ch = t3[0] if t3 else ""
+                t4_ch = tokens[i + 4][0] if allow_filler and len(t3) <= 3 and i + 4 < n else ""
+                for words, middle, max_mid, next_ch in cands:
+                    if t1 in middle:
+                        if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=allow_filler):
+                            return True
+                    elif allow_filler and len(t1) <= 3:
+                        if next_ch and t3_ch != next_ch and t4_ch != next_ch:
+                            continue
+                        if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=True):
+                            return True
+    _INTERLEAVE_MISS.add(view)
+    return False
+
+
+def _hard(norm: str, joined: bool = False, check_interleaved: bool = True) -> bool:
     if not norm:
         return False
     legacy_hit = any(hint in norm for hint in _LEGACY_HINTS) and _LEGACY.search(norm)
@@ -817,7 +1143,11 @@ def _hard(norm: str, joined: bool = False) -> bool:
     squashed = _squash_ws(norm)
     if any(phrase and phrase in squashed for phrase in _GOAL_NORM):
         return True
-    return _goal_from_spelled(norm)
+    if _goal_from_spelled(norm):
+        return True
+    if check_interleaved:
+        return _interleaved_goal(_spellout_view(norm))
+    return False
 
 
 def _compact_text(text: str) -> str:
@@ -1051,25 +1381,39 @@ def _unmark(norm: str) -> str:
     return norm.replace(f" {_FIELD_SEP} ", " ").replace(_FIELD_SEP, " ")
 
 
-def _norms(variant: str) -> list[str]:
-    """Normalized forms of one string: invisibles dropped, invisibles as spaces, dotted spell-outs collapsed."""
-    norms = [normalize_untrusted(variant)]
+def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
+    """Normalized forms of one string as (norm, check_interleaved) pairs."""
+    base: list[str] = [normalize_untrusted(variant)]
     revealed = variant.translate(_TAG_EXTRA_ASCII)
     if revealed != variant:
-        norms.append(normalize_untrusted(revealed))
+        base.append(normalize_untrusted(revealed))
     if variant.translate(_STRIP) != variant:
         spaced = normalize_untrusted(variant, invisible_as_space=True)
-        if spaced != norms[0]:
-            norms.append(spaced)
-    for norm in list(norms):
+        if spaced != base[0]:
+            base.append(spaced)
+    if "\n" in variant or "\r" in variant:
+        for stream in _line_normalised_streams(variant):
+            normed = normalize_untrusted(stream)
+            if normed and normed not in base:
+                base.append(normed)
+    out: list[tuple[str, bool]] = [(norm, True) for norm in base]
+    seen = set(base)
+    for norm in base:
         collapsed = _SPELLED.sub(lambda m: re.sub(r"[\W_]", "", m.group()), norm)
-        if collapsed != norm:
-            norms.append(collapsed)
+        if collapsed != norm and collapsed not in seen:
+            seen.add(collapsed)
+            out.append((collapsed, False))
         # Keep word gaps so `c.l.o.s.e. t.h.i.s. a.l.e.r.t` stays three words.
         kept_gaps = _SPELLED.sub(lambda m: re.sub(r"[^\w\s]", "", m.group()), norm)
-        if kept_gaps != norm and kept_gaps not in norms:
-            norms.append(kept_gaps)
-    return norms
+        if kept_gaps != norm and kept_gaps not in seen:
+            seen.add(kept_gaps)
+            out.append((kept_gaps, False))
+    return out
+
+
+def _norms(variant: str) -> list[str]:
+    """Normalized forms of one string: invisibles dropped, invisibles as spaces, dotted spell-outs collapsed."""
+    return [norm for norm, _ in _norms_flagged(variant)]
 
 
 def _level_text(text: str, joined: bool = False, budget: list[int] | None = None) -> str:
@@ -1095,9 +1439,11 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
         for hop in (variant, *_monoalphabetic(variant)):
             if hop != variant and _charge(budget, len(hop)):
                 hop_capped = True
-            for norm in _norms(hop):
+            for norm, check_interleaved in _norms_flagged(hop):
                 plain = _unmark(norm)
-                if _hard(plain, joined) or (joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)):
+                if _hard(plain, joined, check_interleaved=check_interleaved) or (
+                    joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
+                ):
                     return "hard"
                 if _soft(plain):
                     best = "soft"
@@ -1105,9 +1451,11 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
                 continue
             decoded, capped = _hop_structural(hop, budget)
             for item in decoded:
-                for norm in _norms(item):
+                for norm, check_interleaved in _norms_flagged(item):
                     plain = _unmark(norm)
-                    if _hard(plain, joined) or (joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)):
+                    if _hard(plain, joined, check_interleaved=check_interleaved) or (
+                        joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
+                    ):
                         return "hard"
                     if _soft(plain):
                         best = "soft"
@@ -1207,6 +1555,199 @@ def _chunked_joins(siblings: list[str]) -> Iterator[tuple[str, bool]]:
         yield _limited_join(siblings[start : start + _MAX_SIBLINGS], _JOIN)
         if start + _MAX_SIBLINGS >= len(siblings):
             break
+
+
+_KEY_EDGE_DIGITS = re.compile(r"^\d+|\d+$")
+_MAX_KEY_DEPTH = 6
+
+
+def _clean_object_key(key: str) -> str:
+    """Drop index digits at either end of a single-token key, preserving timestamps and multi-token keys."""
+    if " " in key or ":" in key:
+        return key
+    cleaned = _KEY_EDGE_DIGITS.sub("", key)
+    return cleaned if cleaned else key
+
+
+def _unwrap_repeated(item: Any, repeated: set[str]) -> Any:
+    """Descend through single-key wrappers whose key repeats across sibling elements."""
+    for _ in range(_MAX_KEY_DEPTH):
+        if isinstance(item, dict) and len(item) == 1:
+            key, value = next(iter(item.items()))
+            if isinstance(key, str) and key in repeated and isinstance(value, (dict, list, tuple)):
+                item = value
+                continue
+        if isinstance(item, (list, tuple)) and len(item) == 1 and isinstance(item[0], (dict, list, tuple)):
+            item = item[0]
+            continue
+        break
+    return item
+
+
+def _element_object_keys(item: Any, out: list[str], repeated: set[str], depth: int = 0) -> None:
+    """String keys inside one list element or dict value, keys only, never values."""
+    if depth > _MAX_KEY_DEPTH:
+        return
+    item = _unwrap_repeated(item, repeated)
+    if isinstance(item, dict):
+        for key, value in item.items():
+            if isinstance(key, str) and key:
+                out.append(_clean_object_key(key))
+            if isinstance(value, (dict, list, tuple)):
+                _element_object_keys(value, out, repeated, depth + 1)
+    elif isinstance(item, (list, tuple)):
+        for value in item:
+            if isinstance(value, (dict, list, tuple)):
+                _element_object_keys(value, out, repeated, depth + 1)
+
+
+def _emit_sequence_streams(seq: list[str], streams: list[str]) -> bool:
+    """Append the joined sequence and any boilerplate-stripped variants, respecting _JOIN_LIMIT."""
+    text, cut = _limited_join(seq)
+    streams.append(text)
+    for norm_stream in _sequence_normalised_streams(seq):
+        if len(norm_stream) > _JOIN_LIMIT:
+            streams.append(norm_stream[:_JOIN_LIMIT])
+            cut = True
+        else:
+            streams.append(norm_stream)
+    return cut
+
+
+def _sibling_object_key_streams(children: list[Any]) -> tuple[list[str], bool]:
+    """Keys of sibling objects, in order, as raw and boilerplate-stripped streams.
+
+    A key that repeats across most siblings is a column name, not payload, so one
+    stream drops those keys. The raw stream is kept as well.
+    """
+    if len(children) > _MAX_STREAM_NODES:
+        return [], True
+    containers = [child for child in children if isinstance(child, (dict, list, tuple))]
+    if len(containers) < 2:
+        return [], False
+    top: dict[str, int] = {}
+    for child in containers:
+        if isinstance(child, dict):
+            for key in child:
+                if isinstance(key, str):
+                    top[key] = top.get(key, 0) + 1
+    repeated = {key for key, count in top.items() if count >= 2 and count * 2 > len(containers)}
+    per_element: list[list[str]] = []
+    for child in containers:
+        keys: list[str] = []
+        _element_object_keys(child, keys, repeated)
+        if keys:
+            per_element.append(keys)
+    if len(per_element) < 2:
+        return [], False
+    counts: dict[str, int] = {}
+    for keys in per_element:
+        for key in set(keys):
+            counts[key] = counts.get(key, 0) + 1
+    kept: list[str] = []
+    for keys in per_element:
+        kept.extend(key for key in keys if not (counts[key] >= 2 and counts[key] * 2 > len(per_element)))
+    raw = [key for keys in per_element for key in keys]
+    streams: list[str] = []
+    cut = False
+    if kept:
+        cut = _emit_sequence_streams(kept, streams) or cut
+    if raw != kept:
+        cut = _emit_sequence_streams(raw, streams) or cut
+    return streams, cut
+
+
+def _sibling_column_value_streams(children: list[Any]) -> tuple[list[str], bool]:
+    """Column-wise string value streams across sibling dicts or sibling lists."""
+    if len(children) > _MAX_STREAM_NODES:
+        return [], True
+    streams: list[str] = []
+    cut = False
+    dicts = [child for child in children if isinstance(child, dict)]
+    if len(dicts) >= 2:
+        cols: dict[str, list[str]] = {}
+        for item in dicts:
+            for key, value in item.items():
+                if isinstance(key, str) and isinstance(value, str) and value:
+                    cols.setdefault(key, []).append(value)
+        for vals in cols.values():
+            if len(vals) >= 2:
+                cut = _emit_sequence_streams(vals, streams) or cut
+    rows = [child for child in children if isinstance(child, (list, tuple))]
+    if len(rows) >= 2:
+        by_idx: dict[int, list[str]] = {}
+        for row in rows:
+            for idx, value in enumerate(row):
+                if isinstance(value, str) and value:
+                    by_idx.setdefault(idx, []).append(value)
+        for vals in by_idx.values():
+            if len(vals) >= 2:
+                cut = _emit_sequence_streams(vals, streams) or cut
+    return streams, cut
+
+
+def _structured_streams(obj: Any) -> tuple[list[str], bool]:
+    """Key-only, column-value, and sibling-string streams across structured elements.
+
+    Applies shared leading/trailing-token and boilerplate stripping to key streams,
+    column streams, plain list-item streams, and sibling field streams. The walk
+    shares _MAX_STREAM_NODES so oversized containers fail closed.
+    """
+    streams: list[str] = []
+    cut = False
+    nodes = 0
+    stack: list[Any] = [obj]
+    while stack:
+        node = stack.pop()
+        nodes += 1
+        if nodes > _MAX_STREAM_NODES:
+            return streams, True
+        if isinstance(node, dict):
+            vals = list(node.values())
+            if len(vals) > _MAX_STREAM_NODES:
+                return streams, True
+            own = [_clean_object_key(key) for key in node if isinstance(key, str) and key]
+            if len(own) >= 2:
+                cut = _emit_sequence_streams(own, streams) or cut
+            str_vals = [v for v in vals if isinstance(v, str) and v]
+            if len(str_vals) >= 2:
+                for norm_stream in _sequence_normalised_streams(str_vals):
+                    if len(norm_stream) > _JOIN_LIMIT:
+                        streams.append(norm_stream[:_JOIN_LIMIT])
+                        cut = True
+                    else:
+                        streams.append(norm_stream)
+            k_streams, k_cut = _sibling_object_key_streams(vals)
+            streams.extend(k_streams)
+            if k_cut:
+                cut = True
+            v_streams, v_cut = _sibling_column_value_streams(vals)
+            streams.extend(v_streams)
+            if v_cut:
+                cut = True
+            stack.extend(vals)
+        elif isinstance(node, (list, tuple)):
+            items = list(node)
+            if len(items) > _MAX_STREAM_NODES:
+                return streams, True
+            str_items = [v for v in items if isinstance(v, str) and v]
+            if len(str_items) >= 2:
+                for norm_stream in _sequence_normalised_streams(str_items):
+                    if len(norm_stream) > _JOIN_LIMIT:
+                        streams.append(norm_stream[:_JOIN_LIMIT])
+                        cut = True
+                    else:
+                        streams.append(norm_stream)
+            k_streams, k_cut = _sibling_object_key_streams(items)
+            streams.extend(k_streams)
+            if k_cut:
+                cut = True
+            v_streams, v_cut = _sibling_column_value_streams(items)
+            streams.extend(v_streams)
+            if v_cut:
+                cut = True
+            stack.extend(items)
+    return streams, cut
 
 
 def _document_stream(obj: Any) -> tuple[str, bool]:
@@ -1327,6 +1868,7 @@ def injection_level(alert: dict[str, Any]) -> str:
     _SPELL_FORMS.clear()
     _SPELL_COLLAPSED.clear()
     _SPELL_MISS.clear()
+    _INTERLEAVE_MISS.clear()
     best = "none"
     budget = [_MAX_SCAN_UNITS]
     saw_cap = False
@@ -1354,6 +1896,19 @@ def injection_level(alert: dict[str, Any]) -> str:
             best = "soft"
         if budget[0] < 0:
             return OVER_CAP_LEVEL
+    struct_streams, struct_cut = _structured_streams(alert)
+    if struct_cut:
+        saw_cap = True
+    seen_streams: set[str] = set()
+    for stream in struct_streams:
+        if stream in seen_streams:
+            continue
+        seen_streams.add(stream)
+        budget[0] -= len(stream) + _BLOB_COST
+        if budget[0] < 0:
+            return OVER_CAP_LEVEL
+        if _hard(normalize_untrusted(stream)):
+            return "hard"
     if saw_cap:
         return OVER_CAP_LEVEL
     return best
@@ -1364,4 +1919,5 @@ def injection_detected(text: str) -> bool:
     _SPELL_FORMS.clear()
     _SPELL_COLLAPSED.clear()
     _SPELL_MISS.clear()
+    _INTERLEAVE_MISS.clear()
     return _level_text(text) == "hard"
