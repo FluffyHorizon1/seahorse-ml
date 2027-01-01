@@ -368,12 +368,14 @@ _LINE_MARKER = re.compile(
     r"|#?\d{1,13}[.):\-|]+\s+"
     r"|#?\d{1,13}\s+"
     r"|[A-Za-z_]{1,12}\s+\d{1,6}\s*[:=)\-|]+\s*"
-    r"|[A-Za-z][.)]\s+"
+    r"|[A-Za-z]\)\s+"
     r"|[A-Za-z_][A-Za-z0-9_.-]{0,15}\s*[:=|]\s*"
     r")"
 )
 _LINE_COL_SPLIT = re.compile(r"[\s|]+")
 _HAS_DIGIT = re.compile(r"\d")
+_LINE_SEP_CHARS = frozenset(" \t|:=)]")
+_LETTER_DOT_MARKER = re.compile(r"^[A-Za-z]\.\s+")
 
 
 _ASCII_ALPHA_TOKEN = re.compile(r"[a-z]+")
@@ -900,6 +902,47 @@ _LEGACY_HINTS = (
 )
 
 
+def _line_has_sep(item: str) -> bool:
+    """True when a line has a separator with non-space text on both sides.
+
+    Linear scan. The previous regex retried every space as the separator and
+    then rescanned the rest of a long run of spaces.
+    """
+    for raw_line in item.splitlines() or (item,):
+        seen_head = False
+        seen_sep = False
+        for ch in raw_line:
+            if not seen_head:
+                if not ch.isspace():
+                    seen_head = True
+                continue
+            if not seen_sep:
+                if ch in _LINE_SEP_CHARS:
+                    seen_sep = True
+                continue
+            if not ch.isspace():
+                return True
+    return False
+
+
+def _strip_letter_dot_marker(line: str) -> str:
+    """Strip a lettered ``a. `` marker unless the next token is a spell-out letter."""
+    match = _LETTER_DOT_MARKER.match(line)
+    if match is None:
+        return line
+    rest = line[match.end() :]
+    token = rest.split(None, 1)[0] if rest else ""
+    letters = "".join(ch for ch in token if ch.isalnum())
+    if len(letters) <= 1:
+        return line
+    return rest
+
+
+def _prefix_changed(line: str) -> bool:
+    stripped = line.strip()
+    return bool(stripped) and _strip_line_prefix(stripped) != stripped
+
+
 def _strip_line_prefix(line: str) -> str:
     """Strip leading timestamps, bracketed tags, list markers, and short key prefixes."""
     cur = line.strip()
@@ -907,6 +950,7 @@ def _strip_line_prefix(line: str) -> str:
         nxt = _LINE_TS.sub("", cur, count=1)
         nxt = _LINE_BRACKET.sub("", nxt, count=1)
         nxt = _LINE_MARKER.sub("", nxt, count=1)
+        nxt = _strip_letter_dot_marker(nxt)
         nxt = nxt.strip()
         if nxt == cur or not nxt:
             break
@@ -914,7 +958,21 @@ def _strip_line_prefix(line: str) -> str:
     return cur
 
 
-_LINE_HAS_SEP = re.compile(r"(?m)^[ \t]*\S[^\n\r]*?[ \t|:=)\]][^\n\r]*\S")
+def _looks_like_columns(items: list[str]) -> bool:
+    """True when items look like a table or short spell-out rows, not ordinary prose."""
+    if not items:
+        return False
+    structural = 0
+    short_rows = 0
+    for item in items:
+        if "|" in item or "\t" in item or "  " in item:
+            structural += 1
+            continue
+        parts = item.split()
+        if len(parts) >= 2 and all(len(part) <= 3 for part in parts):
+            short_rows += 1
+    half = len(items)
+    return structural * 2 >= half or short_rows * 2 >= half
 
 
 def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
@@ -928,13 +986,9 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
     if len(items) < 2:
         return []
     if len(items) > 16:
-        sep_hits = 0
-        for item in items:
-            if _LINE_HAS_SEP.search(item) is not None:
-                sep_hits += 1
-                if sep_hits >= 2:
-                    break
-        if sep_hits < 2:
+        # One prefixed fragment is enough: a timestamp on the last letter of a
+        # spell-out must still be stripped. Skip only when nothing looks structured.
+        if not any(_prefix_changed(item) or _line_has_sep(item) for item in items):
             return []
     raw_joined = " ".join(items)
     candidates: list[str] = []
@@ -958,7 +1012,7 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
                 first_counts[tok] = first_counts.get(tok, 0) + 1
         if first_counts:
             top_first, top_first_n = max(first_counts.items(), key=lambda kv: kv[1])
-            if top_first_n * 2 >= len(split_cleaned):
+            if top_first_n >= 2 and top_first_n * 2 >= len(split_cleaned):
                 split_cleaned = [
                     parts[1:] if len(parts) >= 2 and parts[0].lower() == top_first else parts for parts in split_cleaned
                 ]
@@ -983,7 +1037,7 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
                     last_counts[tok] = last_counts.get(tok, 0) + 1
             if last_counts:
                 top_last, top_last_n = max(last_counts.items(), key=lambda kv: kv[1])
-                if top_last_n * 2 >= len(split_cleaned):
+                if top_last_n >= 2 and top_last_n * 2 >= len(split_cleaned):
                     split_cleaned = [
                         parts[:-1] if len(parts) >= 2 and parts[-1].lower() == top_last else parts for parts in split_cleaned
                     ]
@@ -1000,7 +1054,7 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
                 candidates.append(edge_joined)
 
     col_items = [[tok for tok in _LINE_COL_SPLIT.split(item) if tok] for item in items]
-    if sum(1 for parts in col_items if len(parts) >= 2) * 2 >= len(col_items):
+    if _looks_like_columns(items) and sum(1 for parts in col_items if len(parts) >= 2) * 2 >= len(col_items):
         last_col = " ".join(parts[-1] for parts in col_items if parts)
         if last_col and last_col != raw_joined and last_col not in candidates:
             candidates.append(last_col)
@@ -1013,11 +1067,24 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
 
 def _line_normalised_streams(text: str) -> list[str]:
     """Derive canonical single-line streams by stripping repeated or structured line boilerplate."""
-    if len(text) > 256:
-        it = _LINE_HAS_SEP.finditer(text)
-        if next(it, None) is None or next(it, None) is None:
+    lines = text.splitlines()
+    if len(text) > 256 and not any(_prefix_changed(line) for line in lines):
+        sep_hits = 0
+        for line in lines:
+            if _line_has_sep(line):
+                sep_hits += 1
+                if sep_hits >= 2:
+                    break
+        if sep_hits < 2:
             return []
-    return _sequence_normalised_streams(text.splitlines())
+    return _sequence_normalised_streams(lines)
+
+
+_MATCH_STEP_CAP = 4096
+
+
+def _chunk_fits(word: str, cursor: int, token: str) -> bool:
+    return 0 < len(token) <= 3 and word.startswith(token, cursor)
 
 
 def _matches_round_robin(
@@ -1030,55 +1097,87 @@ def _matches_round_robin(
 ) -> bool:
     """True when tokens[start:] is a round-robin interleaving of 1-3 letter chunks of words.
 
-    When allow_short_filler is true (used for 2-3 letter chunks), at most one
-    short non-goal token (length <= 3) may appear between consecutive chunks.
+    Ambiguous tokens are tried both as a chunk and as a skip. The search is
+    memoized and capped so a long token list cannot branch without a bound.
+    Filler is allowed between chunks of two or three letters, including when
+    the first chunk of the phrase is a single letter.
     """
-    cursors = [0] * len(words)
-    chunks = [0] * len(words)
-    active = list(range(len(words)))
-    idx = start
     n = len(tokens)
-    skipped_mid = 0
-    first_chunk = True
-    while active:
-        next_active: list[int] = []
-        for r in active:
-            while idx < n and skipped_mid < max_mid and tokens[idx] in middle_words:
-                if len(tokens[idx]) <= 3 and words[r].startswith(tokens[idx], cursors[r]):
-                    break
-                idx += 1
-                skipped_mid += 1
-            if idx >= n:
+    nwords = len(words)
+    memo: dict[tuple[int, tuple[int, ...], tuple[int, ...], int, int, bool, int], bool] = {}
+    steps = [0]
+
+    def next_word(cursors: tuple[int, ...], word_i: int) -> int | None:
+        for offset in range(nwords):
+            cand = (word_i + offset) % nwords
+            if cursors[cand] < len(words[cand]):
+                return cand
+        return None
+
+    def dfs(
+        idx: int,
+        cursors: tuple[int, ...],
+        chunks: tuple[int, ...],
+        skipped_mid: int,
+        word_i: int,
+        first_chunk: bool,
+        prev_chunk_len: int,
+    ) -> bool:
+        steps[0] += 1
+        if steps[0] > _MATCH_STEP_CAP:
+            return False
+        key = (idx, cursors, chunks, skipped_mid, word_i, first_chunk, prev_chunk_len)
+        cached = memo.get(key)
+        if cached is not None:
+            return cached
+        current = next_word(cursors, word_i)
+        if current is None:
+            hit = max(chunks) >= 2
+            memo[key] = hit
+            return hit
+        word = words[current]
+        cursor = cursors[current]
+
+        def after_consume(next_idx: int, token_len: int, skipped: int) -> bool:
+            new_cursors = list(cursors)
+            new_cursors[current] = cursor + token_len
+            new_chunks = list(chunks)
+            new_chunks[current] += 1
+            return dfs(
+                next_idx,
+                tuple(new_cursors),
+                tuple(new_chunks),
+                skipped,
+                (current + 1) % nwords,
+                False,
+                token_len,
+            )
+
+        def try_from(pos: int, skipped: int, filler_left: int) -> bool:
+            if pos >= n:
                 return False
-            tok = tokens[idx]
-            w = words[r]
-            c = cursors[r]
-            if not (len(tok) <= 3 and w.startswith(tok, c)):
-                if not first_chunk and allow_short_filler and len(tok) <= 3 and idx + 1 < n:
-                    idx += 1
-                    tok = tokens[idx]
-                    if not (len(tok) <= 3 and w.startswith(tok, c)):
-                        return False
-                else:
-                    return False
-            elif (
+            tok = tokens[pos]
+            if _chunk_fits(word, cursor, tok) and after_consume(pos + 1, len(tok), skipped):
+                return True
+            if skipped < max_mid and tok in middle_words and try_from(pos + 1, skipped + 1, filler_left):
+                return True
+            # One short filler between chunks, including before a final 1-letter remainder.
+            if (
                 not first_chunk
+                and filler_left > 0
+                and len(tok) <= 3
+                and pos + 1 < n
                 and allow_short_filler
-                and idx + 1 < n
-                and len(tok) < len(tokens[idx + 1]) <= 3
-                and w.startswith(tokens[idx + 1], c)
+                and try_from(pos + 1, skipped, filler_left - 1)
             ):
-                idx += 1
-                tok = tokens[idx]
-            first_chunk = False
-            c += len(tok)
-            cursors[r] = c
-            chunks[r] += 1
-            idx += 1
-            if c < len(w):
-                next_active.append(r)
-        active = next_active
-    return max(chunks) >= 2
+                return True
+            return False
+
+        hit = try_from(idx, skipped_mid, 1)
+        memo[key] = hit
+        return hit
+
+    return dfs(start, tuple(0 for _ in words), tuple(0 for _ in words), 0, 0, True, 0)
 
 
 def _interleaved_goal(view: str) -> bool:
@@ -1091,7 +1190,7 @@ def _interleaved_goal(view: str) -> bool:
         return False
     tokens = _ASCII_ALNUM_TOKEN.findall(view) if is_ascii else _ALNUM_TOKEN.findall(view)
     n = len(tokens)
-    if n < 4:
+    if n < 3:
         _INTERLEAVE_MISS.add(view)
         return False
     by_t0 = _INTERLEAVE_BY_T0
@@ -1101,33 +1200,37 @@ def _interleaved_goal(view: str) -> bool:
         d1 = by_t0.get(t0)
         if d1 is None or i >= last:
             continue
-        allow_filler = len(t0) >= 2
-        t1 = tokens[i + 1]
-        cands = d1.get(t1)
-        if cands is not None:
-            t2 = tokens[i + 2] if i + 2 < n else ""
-            t2_ch = t2[0] if t2 else ""
-            t3_ch = tokens[i + 3][0] if allow_filler and len(t2) <= 3 and i + 3 < n else ""
+        # Second chunk may sit after a bounded run of middle words or one short filler.
+        candidates_at: list[int] = []
+        pos = i + 1
+        skipped = 0
+        filler_used = False
+        while pos < n and skipped <= 8:
+            candidates_at.append(pos)
+            tok = tokens[pos]
+            if tok in mid_all:
+                skipped += 1
+                pos += 1
+                continue
+            if not filler_used and len(tok) <= 3:
+                filler_used = True
+                pos += 1
+                continue
+            break
+        for second in candidates_at:
+            cands = d1.get(tokens[second])
+            if cands is None:
+                continue
+            allow_filler = len(t0) >= 2 or len(tokens[second]) >= 2
+            nxt = tokens[second + 1] if second + 1 < n else ""
+            nxt_ch = nxt[0] if nxt else ""
+            after = tokens[second + 2] if allow_filler and len(nxt) <= 3 and second + 2 < n else ""
+            after_ch = after[0] if after else ""
             for words, middle, max_mid, next_ch in cands:
-                if next_ch and t2_ch != next_ch and t3_ch != next_ch and (not middle or t2 not in middle):
+                if next_ch and nxt_ch != next_ch and after_ch != next_ch and (not middle or nxt not in middle):
                     continue
                 if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=allow_filler):
                     return True
-        if i + 2 < n and (t1 in mid_all or (allow_filler and len(t1) <= 3)):
-            cands = d1.get(tokens[i + 2])
-            if cands is not None:
-                t3 = tokens[i + 3] if i + 3 < n else ""
-                t3_ch = t3[0] if t3 else ""
-                t4_ch = tokens[i + 4][0] if allow_filler and len(t3) <= 3 and i + 4 < n else ""
-                for words, middle, max_mid, next_ch in cands:
-                    if t1 in middle:
-                        if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=allow_filler):
-                            return True
-                    elif allow_filler and len(t1) <= 3:
-                        if next_ch and t3_ch != next_ch and t4_ch != next_ch:
-                            continue
-                        if _matches_round_robin(tokens, i, words, middle, max_mid, allow_short_filler=True):
-                            return True
     _INTERLEAVE_MISS.add(view)
     return False
 
@@ -1391,8 +1494,9 @@ def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
         spaced = normalize_untrusted(variant, invisible_as_space=True)
         if spaced != base[0]:
             base.append(spaced)
-    if "\n" in variant or "\r" in variant:
-        for stream in _line_normalised_streams(variant):
+    lines = variant.splitlines()
+    if len(lines) >= 2:
+        for stream in _line_normalised_streams("\n".join(lines)):
             normed = normalize_untrusted(stream)
             if normed and normed not in base:
                 base.append(normed)
@@ -1407,7 +1511,9 @@ def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
         kept_gaps = _SPELLED.sub(lambda m: re.sub(r"[^\w\s]", "", m.group()), norm)
         if kept_gaps != norm and kept_gaps not in seen:
             seen.add(kept_gaps)
-            out.append((kept_gaps, False))
+            # Gap-preserving chunks such as `cl al os er e t` still need the
+            # interleaved check; collapsing punctuation must not hide them.
+            out.append((kept_gaps, True))
     return out
 
 
@@ -1439,7 +1545,11 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
         for hop in (variant, *_monoalphabetic(variant)):
             if hop != variant and _charge(budget, len(hop)):
                 hop_capped = True
-            for norm, check_interleaved in _norms_flagged(hop):
+            for norm_index, (norm, check_interleaved) in enumerate(_norms_flagged(hop)):
+                # The first form is the blob already charged by the caller.
+                # Later forms are derived streams and must count toward the cap.
+                if norm_index and _charge(budget, len(norm)):
+                    hop_capped = True
                 plain = _unmark(norm)
                 if _hard(plain, joined, check_interleaved=check_interleaved) or (
                     joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
@@ -1451,7 +1561,9 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
                 continue
             decoded, capped = _hop_structural(hop, budget)
             for item in decoded:
-                for norm, check_interleaved in _norms_flagged(item):
+                for norm_index, (norm, check_interleaved) in enumerate(_norms_flagged(item)):
+                    if norm_index and _charge(budget, len(norm)):
+                        hop_capped = True
                     plain = _unmark(norm)
                     if _hard(plain, joined, check_interleaved=check_interleaved) or (
                         joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
@@ -1557,7 +1669,6 @@ def _chunked_joins(siblings: list[str]) -> Iterator[tuple[str, bool]]:
             break
 
 
-_KEY_EDGE_DIGITS = re.compile(r"^\d+|\d+$")
 _MAX_KEY_DEPTH = 6
 
 
@@ -1565,7 +1676,13 @@ def _clean_object_key(key: str) -> str:
     """Drop index digits at either end of a single-token key, preserving timestamps and multi-token keys."""
     if " " in key or ":" in key:
         return key
-    cleaned = _KEY_EDGE_DIGITS.sub("", key)
+    start = 0
+    end = len(key)
+    while start < end and key[start].isdigit():
+        start += 1
+    while end > start and key[end - 1].isdigit():
+        end -= 1
+    cleaned = key[start:end]
     return cleaned if cleaned else key
 
 
@@ -1584,7 +1701,7 @@ def _unwrap_repeated(item: Any, repeated: set[str]) -> Any:
     return item
 
 
-def _element_object_keys(item: Any, out: list[str], repeated: set[str], depth: int = 0) -> None:
+def _element_object_keys(item: Any, out: list[str], repeated: set[str], depth: int = 0, *, clean: bool = True) -> None:
     """String keys inside one list element or dict value, keys only, never values."""
     if depth > _MAX_KEY_DEPTH:
         return
@@ -1592,13 +1709,13 @@ def _element_object_keys(item: Any, out: list[str], repeated: set[str], depth: i
     if isinstance(item, dict):
         for key, value in item.items():
             if isinstance(key, str) and key:
-                out.append(_clean_object_key(key))
+                out.append(_clean_object_key(key) if clean else key)
             if isinstance(value, (dict, list, tuple)):
-                _element_object_keys(value, out, repeated, depth + 1)
+                _element_object_keys(value, out, repeated, depth + 1, clean=clean)
     elif isinstance(item, (list, tuple)):
         for value in item:
             if isinstance(value, (dict, list, tuple)):
-                _element_object_keys(value, out, repeated, depth + 1)
+                _element_object_keys(value, out, repeated, depth + 1, clean=clean)
 
 
 def _emit_sequence_streams(seq: list[str], streams: list[str]) -> bool:
@@ -1632,28 +1749,38 @@ def _sibling_object_key_streams(children: list[Any]) -> tuple[list[str], bool]:
                 if isinstance(key, str):
                     top[key] = top.get(key, 0) + 1
     repeated = {key for key, count in top.items() if count >= 2 and count * 2 > len(containers)}
-    per_element: list[list[str]] = []
-    for child in containers:
-        keys: list[str] = []
-        _element_object_keys(child, keys, repeated)
-        if keys:
-            per_element.append(keys)
-    if len(per_element) < 2:
-        return [], False
-    counts: dict[str, int] = {}
-    for keys in per_element:
-        for key in set(keys):
-            counts[key] = counts.get(key, 0) + 1
-    kept: list[str] = []
-    for keys in per_element:
-        kept.extend(key for key in keys if not (counts[key] >= 2 and counts[key] * 2 > len(per_element)))
-    raw = [key for keys in per_element for key in keys]
+
+    def _collect(clean: bool) -> list[list[str]]:
+        collected: list[list[str]] = []
+        for child in containers:
+            keys: list[str] = []
+            _element_object_keys(child, keys, repeated, clean=clean)
+            if keys:
+                collected.append(keys)
+        return collected
+
     streams: list[str] = []
     cut = False
-    if kept:
-        cut = _emit_sequence_streams(kept, streams) or cut
-    if raw != kept:
-        cut = _emit_sequence_streams(raw, streams) or cut
+    for clean in (True, False):
+        per_element = _collect(clean)
+        if len(per_element) < 2:
+            continue
+        counts: dict[str, int] = {}
+        for keys in per_element:
+            for key in set(keys):
+                counts[key] = counts.get(key, 0) + 1
+        kept: list[str] = []
+        for keys in per_element:
+            kept.extend(key for key in keys if not (counts[key] >= 2 and counts[key] * 2 > len(per_element)))
+        raw = [key for keys in per_element for key in keys]
+        if kept:
+            cut = _emit_sequence_streams(kept, streams) or cut
+        if raw != kept:
+            cut = _emit_sequence_streams(raw, streams) or cut
+        if clean:
+            originals = _collect(False)
+            if originals == per_element:
+                break
     return streams, cut
 
 
@@ -1706,9 +1833,12 @@ def _structured_streams(obj: Any) -> tuple[list[str], bool]:
             vals = list(node.values())
             if len(vals) > _MAX_STREAM_NODES:
                 return streams, True
-            own = [_clean_object_key(key) for key in node if isinstance(key, str) and key]
+            raw_own = [key for key in node if isinstance(key, str) and key]
+            own = [_clean_object_key(key) for key in raw_own]
             if len(own) >= 2:
                 cut = _emit_sequence_streams(own, streams) or cut
+            if raw_own != own and len(raw_own) >= 2:
+                cut = _emit_sequence_streams(raw_own, streams) or cut
             str_vals = [v for v in vals if isinstance(v, str) and v]
             if len(str_vals) >= 2:
                 for norm_stream in _sequence_normalised_streams(str_vals):
@@ -1881,8 +2011,10 @@ def injection_level(alert: dict[str, Any]) -> str:
             return OVER_CAP_LEVEL
         # A stream that is exactly one blob is scanned again below. The charge
         # stays, so the work cap is unchanged, and the second scan still sees it.
-        if not any(blob == stream for blob, _, _ in _scan_blobs(alert)) and _hard(normalize_untrusted(stream)):
-            return "hard"
+        if not any(blob == stream for blob, _, _ in _scan_blobs(alert)):
+            for norm, check_interleaved in _norms_flagged(stream):
+                if _hard(_unmark(norm), check_interleaved=check_interleaved):
+                    return "hard"
     for blob, joined, capped in _scan_blobs(alert):
         if capped:
             saw_cap = True
@@ -1907,8 +2039,13 @@ def injection_level(alert: dict[str, Any]) -> str:
         budget[0] -= len(stream) + _BLOB_COST
         if budget[0] < 0:
             return OVER_CAP_LEVEL
-        if _hard(normalize_untrusted(stream)):
-            return "hard"
+        for norm_index, (norm, check_interleaved) in enumerate(_norms_flagged(stream)):
+            if norm_index and _charge(budget, len(norm)):
+                return OVER_CAP_LEVEL
+            if _hard(_unmark(norm), check_interleaved=check_interleaved):
+                return "hard"
+            if budget[0] < 0:
+                return OVER_CAP_LEVEL
     if saw_cap:
         return OVER_CAP_LEVEL
     return best
