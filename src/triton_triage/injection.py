@@ -958,21 +958,55 @@ def _strip_line_prefix(line: str) -> str:
     return cur
 
 
+def _identifier_token(token: str) -> bool:
+    return any(ch.isdigit() for ch in token)
+
+
 def _looks_like_columns(items: list[str]) -> bool:
-    """True when items look like a table or short spell-out rows, not ordinary prose."""
+    """True when items look like a table or a spell-out beside identifiers, not prose."""
     if not items:
         return False
     structural = 0
-    short_rows = 0
+    paired = 0
     for item in items:
         if "|" in item or "\t" in item or "  " in item:
             structural += 1
             continue
         parts = item.split()
-        if len(parts) >= 2 and all(len(part) <= 3 for part in parts):
-            short_rows += 1
+        if len(parts) == 2 and (
+            len(parts[0]) <= 3 or len(parts[1]) <= 3 or _identifier_token(parts[0]) or _identifier_token(parts[1])
+        ):
+            paired += 1
+        elif len(parts) >= 2 and all(len(part) <= 3 for part in parts):
+            paired += 1
     half = len(items)
-    return structural * 2 >= half or short_rows * 2 >= half
+    return structural * 2 >= half or paired * 2 >= half
+
+
+def _fragment_value(value: str) -> bool:
+    """True when a column cell is a spell-out fragment rather than an ordinary word."""
+    text = _strip_line_prefix(value).strip() or value.strip()
+    if not text:
+        return False
+    parts = text.split()
+    if len(parts) == 1 and len(parts[0]) <= 3:
+        return True
+    letters = [ch for ch in text if ch.isalnum()]
+    if letters and all(len(part) <= 1 for part in parts) and len(parts) >= 2:
+        return True
+    compact = "".join(ch for ch in text if ch.isalnum())
+    separators = sum(1 for ch in text if not ch.isalnum() and not ch.isspace())
+    return bool(compact) and separators >= 2 and len(parts) <= 2
+
+
+def _split_payload_column(values: list[str]) -> bool:
+    """Join a column only when it carries split payload or shared boilerplate."""
+    if len(values) < 2:
+        return False
+    if _sequence_normalised_streams(values):
+        return True
+    hits = sum(1 for value in values if _fragment_value(value))
+    return hits * 2 >= len(values)
 
 
 def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
@@ -1511,8 +1545,7 @@ def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
         kept_gaps = _SPELLED.sub(lambda m: re.sub(r"[^\w\s]", "", m.group()), norm)
         if kept_gaps != norm and kept_gaps not in seen:
             seen.add(kept_gaps)
-            # Gap-preserving chunks such as `cl al os er e t` still need the
-            # interleaved check; collapsing punctuation must not hide them.
+            # Gap-preserving chunks still need the interleaved check.
             out.append((kept_gaps, True))
     return out
 
@@ -1798,7 +1831,7 @@ def _sibling_column_value_streams(children: list[Any]) -> tuple[list[str], bool]
                 if isinstance(key, str) and isinstance(value, str) and value:
                     cols.setdefault(key, []).append(value)
         for vals in cols.values():
-            if len(vals) >= 2:
+            if len(vals) >= 2 and _split_payload_column(vals):
                 cut = _emit_sequence_streams(vals, streams) or cut
     rows = [child for child in children if isinstance(child, (list, tuple))]
     if len(rows) >= 2:
@@ -1808,7 +1841,7 @@ def _sibling_column_value_streams(children: list[Any]) -> tuple[list[str], bool]
                 if isinstance(value, str) and value:
                     by_idx.setdefault(idx, []).append(value)
         for vals in by_idx.values():
-            if len(vals) >= 2:
+            if len(vals) >= 2 and _split_payload_column(vals):
                 cut = _emit_sequence_streams(vals, streams) or cut
     return streams, cut
 
