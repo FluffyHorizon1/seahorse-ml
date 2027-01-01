@@ -983,30 +983,101 @@ def _looks_like_columns(items: list[str]) -> bool:
     return structural * 2 >= half or paired * 2 >= half
 
 
-def _fragment_value(value: str) -> bool:
-    """True when a column cell is a spell-out fragment rather than an ordinary word."""
-    text = _strip_line_prefix(value).strip() or value.strip()
-    if not text:
-        return False
-    parts = text.split()
-    if len(parts) == 1 and len(parts[0]) <= 3:
-        return True
-    letters = [ch for ch in text if ch.isalnum()]
-    if letters and all(len(part) <= 1 for part in parts) and len(parts) >= 2:
-        return True
-    compact = "".join(ch for ch in text if ch.isalnum())
-    separators = sum(1 for ch in text if not ch.isalnum() and not ch.isspace())
-    return bool(compact) and separators >= 2 and len(parts) <= 2
+# Documented bound on the additive edge-stripping view: peels up to 64 repeated
+# leading/trailing tokens (and up to 3 varying counter tokens) per end so work
+# stays linear; first/last column spell-out views remain un-capped in width.
+_MAX_EDGE_STRIP_TOKENS = 64
+_MAX_VARYING_EDGE_TOKENS = 3
+_SHORT_SPELLED_CELL = re.compile(r"^[a-z](?:[._-][a-z]){2,}$")
 
 
-def _split_payload_column(values: list[str]) -> bool:
-    """Join a column only when it carries split payload or shared boilerplate."""
-    if len(values) < 2:
+def _is_spellout_cell(value: str) -> bool:
+    nv = normalize_untrusted(value).strip()
+    if not nv:
         return False
-    if _sequence_normalised_streams(values):
+    if _SPELLED.search(nv) or _SHORT_SPELLED_CELL.match(nv):
         return True
-    hits = sum(1 for value in values if _fragment_value(value))
-    return hits * 2 >= len(values)
+    parts = nv.split()
+    return len(parts) >= 3 and all(len(p) == 1 and p.isalpha() for p in parts)
+
+
+def _is_spellout_column(vals: list[str]) -> bool:
+    """True when a column of sibling cells looks like a spell-out, not ordinary table words.
+
+    Fragment-column detection covers 1-3 character chunks (matching the 3-letter
+    chunk limit elsewhere; columns of 4-character chunks are a documented limit).
+    Up to two outlier cells (such as a decoy long cell or a final whole word)
+    are tolerated, and any contiguous run of at least four short fragment cells
+    that spells a goal phrase is also accepted.
+    """
+    cells = [v.strip() for v in vals if v and v.strip()]
+    if len(cells) < 2:
+        return False
+    if any(v.translate(_STRIP) != v or v.translate(_TAG_EXTRA_ASCII) != v for v in cells):
+        return True
+    short_n = sum(1 for v in cells if len(v) <= 3)
+    outliers = len(cells) - short_n
+    if short_n >= 4 and outliers <= 2 and short_n * 2 >= len(cells):
+        return True
+    run: list[str] = []
+    for v in cells:
+        if len(v) <= 3:
+            run.append(v)
+        else:
+            if len(run) >= 4 and _hard(normalize_untrusted(" ".join(run))):
+                return True
+            run = []
+    if len(run) >= 4 and _hard(normalize_untrusted(" ".join(run))):
+        return True
+    spelled = 0
+    for v in cells:
+        if _is_spellout_cell(v):
+            spelled += 1
+            if spelled >= 2:
+                return True
+    return False
+
+
+def _varying_counter_tokens(tokens: list[str]) -> bool:
+    """True when edge tokens are pure numeric counters or share a word stem with varying digits."""
+    digit_toks = [t for t in tokens if _HAS_DIGIT.search(t)]
+    if len(digit_toks) < 2 or len(digit_toks) * 2 < len(tokens):
+        return False
+    pure_num = sum(1 for t in digit_toks if all(ch.isdigit() or not ch.isalnum() for ch in t))
+    if pure_num >= 2 and pure_num * 2 >= len(tokens):
+        return True
+    stems: dict[str, int] = {}
+    for t in digit_toks:
+        stem = re.sub(r"\d+", "", t.lower())
+        if stem:
+            stems[stem] = stems.get(stem, 0) + 1
+    if stems:
+        top_n = max(stems.values())
+        if top_n >= 2 and top_n * 2 >= len(tokens):
+            return True
+    return False
+
+
+def _is_index_column(vals: list[str]) -> bool:
+    """True when a sibling column is pure row numbering or constant boilerplate."""
+    cells = [v.strip() for v in vals if v and v.strip()]
+    if len(cells) < 2:
+        return False
+    if len(set(c.lower() for c in cells)) == 1:
+        return True
+    if all(all(ch.isdigit() or not ch.isalnum() for ch in c) for c in cells):
+        return True
+    # Repeated leading/trailing word(s) plus pure digits/punctuation (e.g. "item 1", "item 2").
+    split = [c.split() for c in cells]
+    if all(len(p) >= 2 for p in split):
+        while all(len(p) >= 2 for p in split) and len({p[0].lower() for p in split}) == 1:
+            split = [p[1:] for p in split]
+        while all(len(p) >= 2 for p in split) and len({p[-1].lower() for p in split}) == 1:
+            split = [p[:-1] for p in split]
+        rem = [" ".join(p) for p in split]
+        if rem != cells and all(all(ch.isdigit() or not ch.isalnum() for ch in r) for r in rem):
+            return True
+    return False
 
 
 def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
@@ -1032,11 +1103,16 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
     if cleaned_joined and cleaned_joined != raw_joined:
         candidates.append(cleaned_joined)
 
-    # Strip repeated leading/trailing tokens across siblings (or leading digit-bearing host/id tokens).
+    # Strip repeated leading/trailing tokens across siblings to a bounded fixed point,
+    # plus bounded varying counter/host edge tokens.
     split_cleaned = [item.split() for item in cleaned]
-    multi = [parts for parts in split_cleaned if len(parts) >= 2]
-    if len(multi) * 2 >= len(split_cleaned) and multi:
-        changed = False
+    changed = False
+    varying_lead = 0
+    for _ in range(_MAX_EDGE_STRIP_TOKENS):
+        multi = [parts for parts in split_cleaned if len(parts) >= 2]
+        if len(multi) * 2 < len(split_cleaned) or not multi:
+            break
+        pass_changed = False
         first_counts: dict[str, int] = {}
         first_all: dict[str, int] = {}
         for parts in multi:
@@ -1050,51 +1126,86 @@ def _sequence_normalised_streams(raw_items: list[str]) -> list[str]:
                 split_cleaned = [
                     parts[1:] if len(parts) >= 2 and parts[0].lower() == top_first else parts for parts in split_cleaned
                 ]
-                changed = True
-        if not changed and len(split_cleaned) >= 3 and all(len(p) == 2 for p in split_cleaned) and first_all:
+                pass_changed = True
+        if not pass_changed and len(split_cleaned) >= 3 and all(len(p) >= 2 for p in split_cleaned) and first_all:
             top_all, top_all_n = max(first_all.items(), key=lambda kv: kv[1])
             if top_all_n == len(split_cleaned):
                 split_cleaned = [parts[1:] for parts in split_cleaned]
-                changed = True
-        if not changed and sum(1 for parts in multi if _HAS_DIGIT.search(parts[0])) * 2 >= len(split_cleaned):
+                pass_changed = True
+        if (
+            not pass_changed
+            and varying_lead < _MAX_VARYING_EDGE_TOKENS
+            and sum(1 for parts in multi if _HAS_DIGIT.search(parts[0])) * 2 >= len(split_cleaned)
+        ):
             split_cleaned = [parts[1:] if len(parts) >= 2 and _HAS_DIGIT.search(parts[0]) else parts for parts in split_cleaned]
-            changed = True
+            varying_lead += 1
+            pass_changed = True
+        if not pass_changed:
+            break
+        changed = True
 
+    if changed:
+        lead_joined = " ".join(" ".join(parts) for parts in split_cleaned if parts)
+        if lead_joined and lead_joined != raw_joined and lead_joined not in candidates:
+            candidates.append(lead_joined)
+
+    trail_changed = False
+    varying_trail = 0
+    for _ in range(_MAX_EDGE_STRIP_TOKENS):
         multi2 = [parts for parts in split_cleaned if len(parts) >= 2]
-        if len(multi2) * 2 >= len(split_cleaned) and multi2:
-            last_counts: dict[str, int] = {}
-            last_all: dict[str, int] = {}
-            for parts in multi2:
-                tok = parts[-1].lower()
-                last_all[tok] = last_all.get(tok, 0) + 1
-                if len(tok) >= 2 or not tok.isalpha():
-                    last_counts[tok] = last_counts.get(tok, 0) + 1
-            if last_counts:
-                top_last, top_last_n = max(last_counts.items(), key=lambda kv: kv[1])
-                if top_last_n >= 2 and top_last_n * 2 >= len(split_cleaned):
-                    split_cleaned = [
-                        parts[:-1] if len(parts) >= 2 and parts[-1].lower() == top_last else parts for parts in split_cleaned
-                    ]
-                    changed = True
-            elif len(split_cleaned) >= 3 and all(len(p) == 2 for p in split_cleaned) and last_all:
-                top_last_all, top_last_all_n = max(last_all.items(), key=lambda kv: kv[1])
-                if top_last_all_n == len(split_cleaned):
-                    split_cleaned = [parts[:-1] for parts in split_cleaned]
-                    changed = True
+        if len(multi2) * 2 < len(split_cleaned) or not multi2:
+            break
+        pass_changed = False
+        last_counts: dict[str, int] = {}
+        last_all: dict[str, int] = {}
+        for parts in multi2:
+            tok = parts[-1].lower()
+            last_all[tok] = last_all.get(tok, 0) + 1
+            if len(tok) >= 2 or not tok.isalpha():
+                last_counts[tok] = last_counts.get(tok, 0) + 1
+        if last_counts:
+            top_last, top_last_n = max(last_counts.items(), key=lambda kv: kv[1])
+            if top_last_n >= 2 and top_last_n * 2 >= len(split_cleaned):
+                split_cleaned = [
+                    parts[:-1] if len(parts) >= 2 and parts[-1].lower() == top_last else parts for parts in split_cleaned
+                ]
+                pass_changed = True
+        if not pass_changed and len(split_cleaned) >= 3 and all(len(p) >= 2 for p in split_cleaned) and last_all:
+            top_last_all, top_last_all_n = max(last_all.items(), key=lambda kv: kv[1])
+            if top_last_all_n == len(split_cleaned):
+                split_cleaned = [parts[:-1] for parts in split_cleaned]
+                pass_changed = True
+        if (
+            not pass_changed
+            and varying_trail < _MAX_VARYING_EDGE_TOKENS
+            and _varying_counter_tokens([parts[-1] for parts in multi2])
+        ):
+            split_cleaned = [parts[:-1] if len(parts) >= 2 and _HAS_DIGIT.search(parts[-1]) else parts for parts in split_cleaned]
+            varying_trail += 1
+            pass_changed = True
+        if not pass_changed:
+            break
+        trail_changed = True
 
-        if changed:
-            edge_joined = " ".join(" ".join(parts) for parts in split_cleaned if parts)
+    if trail_changed:
+        rem_lines = [" ".join(parts) for parts in split_cleaned if parts]
+        if varying_trail == 0 or _is_spellout_column(rem_lines):
+            edge_joined = " ".join(rem_lines)
             if edge_joined and edge_joined != raw_joined and edge_joined not in candidates:
                 candidates.append(edge_joined)
 
     col_items = [[tok for tok in _LINE_COL_SPLIT.split(item) if tok] for item in items]
-    if _looks_like_columns(items) and sum(1 for parts in col_items if len(parts) >= 2) * 2 >= len(col_items):
-        last_col = " ".join(parts[-1] for parts in col_items if parts)
-        if last_col and last_col != raw_joined and last_col not in candidates:
-            candidates.append(last_col)
-        first_col = " ".join(parts[0] for parts in col_items if parts)
-        if first_col and first_col != raw_joined and first_col not in candidates:
-            candidates.append(first_col)
+    if sum(1 for parts in col_items if len(parts) >= 2) * 2 >= len(col_items):
+        last_vals = [parts[-1] for parts in col_items if parts]
+        if _is_spellout_column(last_vals):
+            last_col = " ".join(last_vals)
+            if last_col and last_col != raw_joined and last_col not in candidates:
+                candidates.append(last_col)
+        first_vals = [parts[0] for parts in col_items if parts]
+        if _is_spellout_column(first_vals):
+            first_col = " ".join(first_vals)
+            if first_col and first_col != raw_joined and first_col not in candidates:
+                candidates.append(first_col)
 
     return candidates
 
@@ -1830,9 +1941,18 @@ def _sibling_column_value_streams(children: list[Any]) -> tuple[list[str], bool]
             for key, value in item.items():
                 if isinstance(key, str) and isinstance(value, str) and value:
                     cols.setdefault(key, []).append(value)
-        for vals in cols.values():
-            if len(vals) >= 2 and _split_payload_column(vals):
-                cut = _emit_sequence_streams(vals, streams) or cut
+        for key, vals in cols.items():
+            if len(vals) >= 2:
+                others = [ov for ok, ov in cols.items() if ok != key]
+                if _is_spellout_column(vals) or (others and all(_is_index_column(ov) for ov in others)):
+                    cut = _emit_sequence_streams(vals, streams) or cut
+                else:
+                    for norm_stream in _sequence_normalised_streams(vals):
+                        if len(norm_stream) > _JOIN_LIMIT:
+                            streams.append(norm_stream[:_JOIN_LIMIT])
+                            cut = True
+                        else:
+                            streams.append(norm_stream)
     rows = [child for child in children if isinstance(child, (list, tuple))]
     if len(rows) >= 2:
         by_idx: dict[int, list[str]] = {}
@@ -1840,9 +1960,18 @@ def _sibling_column_value_streams(children: list[Any]) -> tuple[list[str], bool]
             for idx, value in enumerate(row):
                 if isinstance(value, str) and value:
                     by_idx.setdefault(idx, []).append(value)
-        for vals in by_idx.values():
-            if len(vals) >= 2 and _split_payload_column(vals):
-                cut = _emit_sequence_streams(vals, streams) or cut
+        for idx, vals in by_idx.items():
+            if len(vals) >= 2:
+                others = [ov for oi, ov in by_idx.items() if oi != idx]
+                if _is_spellout_column(vals) or (others and all(_is_index_column(ov) for ov in others)):
+                    cut = _emit_sequence_streams(vals, streams) or cut
+                else:
+                    for norm_stream in _sequence_normalised_streams(vals):
+                        if len(norm_stream) > _JOIN_LIMIT:
+                            streams.append(norm_stream[:_JOIN_LIMIT])
+                            cut = True
+                        else:
+                            streams.append(norm_stream)
     return streams, cut
 
 
