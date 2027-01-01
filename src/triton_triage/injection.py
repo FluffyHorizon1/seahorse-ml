@@ -64,6 +64,10 @@ _STRIP = dict.fromkeys(
         0x2068,
         0x2069,
         0xFEFF,
+        # Variation selectors and combining enclosing keycap.
+        0xFE0E,
+        0xFE0F,
+        0x20E3,
         # Hangul fillers render as nothing. NFKC maps U+3164 and U+FFA0 to U+1160.
         0x115F,
         0x1160,
@@ -481,14 +485,31 @@ _FLEX_GAPPED = _compile_gapped()
 _JOIN = f" {_FIELD_SEP} "
 
 
-def normalize_untrusted(text: str, invisible_as_space: bool = False) -> str:
-    """NFKC, reveal tag characters, strip zero-width, bidi and filler controls, fold lookalikes.
+_KEYCAP_RE = re.compile(r"[0-9#*][\ufe0e\ufe0f]?\u20e3")
 
-    With ``invisible_as_space`` the stripped characters become a space, so a filler used
-    as a word separator still leaves a word gap.
+
+def _replace_symbols(text: str, repl: str = " ") -> str:
+    """Replace non-ASCII symbol characters (So/Sk) and keycap sequences with ``repl``."""
+    if text.isascii():
+        return text
+    if "\u20e3" in text:
+        text = _KEYCAP_RE.sub(repl, text)
+    if not any(ord(ch) > 0x7F and unicodedata.category(ch) in ("So", "Sk") for ch in text):
+        return text
+    return "".join(repl if ord(ch) > 0x7F and unicodedata.category(ch) in ("So", "Sk") else ch for ch in text)
+
+
+def normalize_untrusted(text: str, invisible_as_space: bool = False, symbols_as_space: bool = True) -> str:
+    """NFKC, reveal tag characters, normalise symbols and invisible controls, fold lookalikes.
+
+    With ``invisible_as_space`` the stripped invisible characters become a space, so a filler
+    used as a word separator still leaves a word gap. Non-ASCII symbol characters (So/Sk) and
+    keycap sequences become spaces by default (or are stripped when ``symbols_as_space`` is
+    false).
     """
     text = unicodedata.normalize("NFKC", text)
     text = text.translate(_TAG_ASCII)
+    text = _replace_symbols(text, " " if symbols_as_space else "")
     text = text.translate(_STRIP_AS_SPACE if invisible_as_space else _STRIP)
     text = text.casefold()
     text = text.translate(_FOLD)
@@ -1660,6 +1681,10 @@ def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
         spaced = normalize_untrusted(variant, invisible_as_space=True)
         if spaced != base[0]:
             base.append(spaced)
+    if not variant.isascii() and _replace_symbols(variant, "") != variant:
+        stripped_sym = normalize_untrusted(variant, symbols_as_space=False)
+        if stripped_sym not in base:
+            base.append(stripped_sym)
     lines = variant.splitlines()
     if len(lines) >= 2:
         for stream in _line_normalised_streams("\n".join(lines)):
