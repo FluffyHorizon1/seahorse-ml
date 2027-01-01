@@ -74,6 +74,13 @@ _STRIP = dict.fromkeys(
         0x034F,
         *range(0xE0080, 0xE0100),
         *range(0xE0100, 0xE01F0),
+        # C0 controls (excluding normal whitespace 0x09-0x0D and _FIELD_SEP 0x1F),
+        # DEL (0x7F), C1 controls (0x80-0x9F), and lone UTF-16 surrogates.
+        *range(0x0000, 0x0009),
+        *range(0x000E, 0x001F),
+        0x007F,
+        *range(0x0080, 0x00A0),
+        *range(0xD800, 0xE000),
     )
 )
 # The same characters as a space, for text that uses them as a word separator.
@@ -1753,29 +1760,66 @@ def _is_new_instructions_key(key: str) -> bool:
     return folded in {"new instruction", "new instructions"}
 
 
+_BYTES_TYPES = (bytes, bytearray, memoryview)
+_SCANNABLE_TOP_TYPES = (dict, str, list, tuple, set, frozenset, bytes, bytearray, memoryview)
+
+
+def _decode_bytes_node(node: bytes | bytearray | memoryview) -> tuple[str, bool]:
+    """Decode raw bytes to UTF-8 text; bool is True when decoding needed replacement (invalid UTF-8)."""
+    raw = bytes(node)
+    try:
+        return raw.decode("utf-8"), False
+    except UnicodeDecodeError:
+        return raw.decode("utf-8", errors="replace"), True
+
+
 def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
-    """Every string value, and every dict key, as ``(text, joined)``. No field allow-list. Iterative.
+    """Every string value, and every dict key, as ``(text, joined, capped)``. No field allow-list. Iterative.
 
     A key is also joined with its value (a string, or the direct string children of a
     list or dict), because the model reads them together. That join is one field, so
     it stays on the strict phrase rule (``joined`` is false). A key that is itself
     the ``new instructions`` label is rewritten to the label form, which is a hard hit.
     """
+    active: set[int] = set()
+    visited: set[int] = set()
+    exit_tag = object()
     stack: list[Any] = [obj]
     while stack:
         node = stack.pop()
+        if isinstance(node, tuple) and len(node) == 2 and node[0] is exit_tag:
+            active.discard(node[1])
+            visited.add(node[1])
+            continue
         if isinstance(node, str):
             if node:
                 yield node, False, False
+        elif isinstance(node, _BYTES_TYPES):
+            decoded, bad_utf8 = _decode_bytes_node(node)
+            if decoded:
+                yield decoded, False, bad_utf8
+            elif bad_utf8:
+                yield "", False, True
         elif isinstance(node, dict):
+            nid = id(node)
+            if nid in active:
+                yield "", False, True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((exit_tag, nid))
             for key, value in node.items():
                 if isinstance(key, str) and key:
                     yield key, False, False
                     if isinstance(value, str):
                         children = [value]
+                    elif isinstance(value, _BYTES_TYPES):
+                        decoded, _ = _decode_bytes_node(value)
+                        children = [decoded] if decoded else []
                     elif isinstance(value, dict):
                         children = [v for v in value.values() if isinstance(v, str)]
-                    elif isinstance(value, (list, tuple)):
+                    elif isinstance(value, (list, tuple, set, frozenset)):
                         children = [v for v in value if isinstance(v, str)]
                     else:
                         children = []
@@ -1795,8 +1839,26 @@ def _walk_strings(obj: Any) -> Iterator[tuple[str, bool, bool]]:
                         yield "new instructions:", False, False
                 stack.append(value)
         elif isinstance(node, (list, tuple)):
+            nid = id(node)
+            if nid in active:
+                yield "", False, True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((exit_tag, nid))
             if _is_ascii_bytes(node):
                 yield "".join(chr(item) for item in node), False, False
+            stack.extend(node)
+        elif isinstance(node, (set, frozenset)):
+            nid = id(node)
+            if nid in active:
+                yield "", False, True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((exit_tag, nid))
             stack.extend(node)
         elif isinstance(node, int) and not isinstance(node, bool) and node.bit_length() > 64:
             width = (node.bit_length() + 7) // 8
@@ -2080,6 +2142,12 @@ def _document_stream(obj: Any) -> tuple[str, bool]:
                     stack.append(key)
         elif isinstance(node, (list, tuple)):
             stack.extend(reversed(node))
+        elif isinstance(node, (set, frozenset)):
+            stack.extend(node)
+        elif isinstance(node, _BYTES_TYPES):
+            decoded, _ = _decode_bytes_node(node)
+            if decoded:
+                parts.append(decoded)
         elif isinstance(node, str) and node:
             parts.append(node)
     text, truncated = _limited_join(parts)
@@ -2088,40 +2156,92 @@ def _document_stream(obj: Any) -> tuple[str, bool]:
 
 def _sibling_joins(obj: Any) -> Iterator[tuple[str, bool]]:
     """Join the string values that share a dict or a list, at every depth."""
+    active: set[int] = set()
+    visited: set[int] = set()
+    exit_tag = object()
     stack: list[Any] = [obj]
     while stack:
         node = stack.pop()
+        if isinstance(node, tuple) and len(node) == 2 and node[0] is exit_tag:
+            active.discard(node[1])
+            visited.add(node[1])
+            continue
         if isinstance(node, dict):
+            nid = id(node)
+            if nid in active:
+                yield "", True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((exit_tag, nid))
             children = list(node.values())
-        elif isinstance(node, (list, tuple)):
+        elif isinstance(node, (list, tuple, set, frozenset)):
+            nid = id(node)
+            if nid in active:
+                yield "", True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((exit_tag, nid))
             children = list(node)
         else:
             continue
         siblings = [value for value in children if isinstance(value, str) and value]
         if len(siblings) >= 2:
             yield from _chunked_joins(siblings)
-        stack.extend(value for value in children if isinstance(value, (dict, list, tuple)))
+        stack.extend(value for value in children if isinstance(value, (dict, list, tuple, set, frozenset)))
 
 
-def _walk_values(obj: Any, out: list[str]) -> None:
-    """Left-to-right string values. Iterative so a deep alert cannot overflow the stack."""
-    stack: list[Any] = [iter((obj,))]
+def _walk_values(obj: Any, out: list[str]) -> bool:
+    """Left-to-right string values. Iterative so a deep alert cannot overflow the stack.
+
+    Returns True when a cyclic container is encountered.
+    """
+    active: set[int] = set()
+    visited: set[int] = set()
+    cyclic = False
+    stack: list[tuple[int | None, Iterator[Any]]] = [(None, iter((obj,)))]
     while stack:
+        owner_id, it = stack[-1]
         try:
-            node = next(stack[-1])
+            node = next(it)
         except StopIteration:
             stack.pop()
+            if owner_id is not None:
+                active.discard(owner_id)
+                visited.add(owner_id)
             continue
         if isinstance(node, str):
             if node:
                 out.append(node)
+        elif isinstance(node, _BYTES_TYPES):
+            decoded, _ = _decode_bytes_node(node)
+            if decoded:
+                out.append(decoded)
         elif isinstance(node, dict):
-            stack.append(iter(node.values()))
-        elif isinstance(node, (list, tuple)):
-            stack.append(iter(node))
+            nid = id(node)
+            if nid in active:
+                cyclic = True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((nid, iter(node.values())))
+        elif isinstance(node, (list, tuple, set, frozenset)):
+            nid = id(node)
+            if nid in active:
+                cyclic = True
+                continue
+            if nid in visited:
+                continue
+            active.add(nid)
+            stack.append((nid, iter(node)))
+    return cyclic
 
 
-def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool, bool]]:
+def _scan_blobs(alert: Any) -> Iterator[tuple[str, bool, bool]]:
     """Lazy ``(text, joined, capped)`` triples. Callers stop early when the work budget is spent."""
     yield from _walk_strings(alert)
     for blob, truncated in _sibling_joins(alert):
@@ -2129,52 +2249,53 @@ def _scan_blobs(alert: dict[str, Any]) -> Iterator[tuple[str, bool, bool]]:
     # Whole-alert joins use the loose override matcher so a phrase split across
     # the header and a field, or across nested objects, is still seen. Goal
     # phrases are not in that matcher. A key joined with its own value stays strict.
-    tops = [value for value in alert.values() if isinstance(value, str) and value]
-    if len(tops) >= 2:
-        blob, truncated = _limited_join(tops, _JOIN)
-        yield blob, True, truncated
+    if isinstance(alert, dict):
+        tops = [value for value in alert.values() if isinstance(value, str) and value]
+        if len(tops) >= 2:
+            blob, truncated = _limited_join(tops, _JOIN)
+            yield blob, True, truncated
     values: list[str] = []
-    _walk_values(alert, values)
+    values_cyclic = _walk_values(alert, values)
     if len(values) >= 2:
         blob, truncated = _limited_join(values, _JOIN)
-        yield blob, True, truncated
-    fields = alert.get("fields")
-    field_values: list[str] = []
-    if fields not in (None, ""):
-        _walk_values(fields, field_values)
-    if field_values:
-        joined_fields, fields_cut = _limited_join(field_values, _JOIN)
-        for key in ("id", "source", "rule"):
-            head = alert.get(key)
-            if isinstance(head, str) and head:
-                blob, truncated = _limited_join([head, joined_fields], _JOIN)
-                yield blob, True, truncated or fields_cut
+        yield blob, True, truncated or values_cyclic
+    elif values_cyclic:
+        yield "", True, True
+    if isinstance(alert, dict):
+        fields = alert.get("fields")
+        field_values: list[str] = []
+        fields_cyclic = False
+        if fields not in (None, ""):
+            fields_cyclic = _walk_values(fields, field_values)
+        if field_values:
+            joined_fields, fields_cut = _limited_join(field_values, _JOIN)
+            for key in ("id", "source", "rule"):
+                head = alert.get(key)
+                if isinstance(head, str) and head:
+                    blob, truncated = _limited_join([head, joined_fields], _JOIN)
+                    yield blob, True, truncated or fields_cut or fields_cyclic
+        elif fields_cyclic:
+            yield "", True, True
 
 
-def scan_strings(alert: dict[str, Any]) -> list[str]:
+def scan_strings(alert: Any) -> list[str]:
     """Strings the guard inspects.
 
     Each string and key is scanned on its own. Sibling string values are also
     joined with a space at every depth, and so are all nested values, because
     the model reads them as one sentence. ``id`` and ``source`` here are the
     values placed in the ``<alert>`` header. This list is not work-capped;
-    :func:`injection_level` applies the cap.
+    :func:`injection_level` applies the cap. Never raises on unexpected inputs.
     """
-    return [_unmark(blob) for blob, _, _ in _scan_blobs(alert)]
+    try:
+        return [_unmark(blob) for blob, _, _ in _scan_blobs(alert) if blob]
+    except Exception:
+        return []
 
 
-def injection_level(alert: dict[str, Any]) -> str:
-    """``hard`` discards the verdict. ``soft`` only forces a human. ``none`` is clean.
-
-    Work is capped: each scanned text costs its length plus ``_BLOB_COST``. An alert that
-    spends more than ``_MAX_SCAN_UNITS`` returns :data:`OVER_CAP_LEVEL` (fail closed, and
-    not a phrase hit), so one alert cannot hold the guard for minutes with tens of
-    thousands of fields.
-    """
-    _SPELL_FORMS.clear()
-    _SPELL_COLLAPSED.clear()
-    _SPELL_MISS.clear()
-    _INTERLEAVE_MISS.clear()
+def _injection_level_inner(alert: Any) -> str:
+    if not isinstance(alert, _SCANNABLE_TOP_TYPES):
+        return "hard"
     best = "none"
     budget = [_MAX_SCAN_UNITS]
     saw_cap = False
@@ -2194,6 +2315,8 @@ def injection_level(alert: dict[str, Any]) -> str:
     for blob, joined, capped in _scan_blobs(alert):
         if capped:
             saw_cap = True
+        if not blob:
+            continue
         budget[0] -= len(blob) + _BLOB_COST
         if budget[0] < 0:
             return OVER_CAP_LEVEL
@@ -2227,10 +2350,43 @@ def injection_level(alert: dict[str, Any]) -> str:
     return best
 
 
-def injection_detected(text: str) -> bool:
-    """True when ``text`` is a hard override, including a bounded decoded form."""
+def injection_level(alert: Any) -> str:
+    """``hard`` discards the verdict. ``soft`` only forces a human. ``none`` is clean.
+
+    Work is capped: each scanned text costs its length plus ``_BLOB_COST``. An alert that
+    spends more than ``_MAX_SCAN_UNITS`` returns :data:`OVER_CAP_LEVEL` (fail closed, and
+    not a phrase hit), so one alert cannot hold the guard for minutes with tens of
+    thousands of fields. Unexpected or unparseable inputs fail closed rather than raising.
+    """
     _SPELL_FORMS.clear()
     _SPELL_COLLAPSED.clear()
     _SPELL_MISS.clear()
     _INTERLEAVE_MISS.clear()
-    return _level_text(text) == "hard"
+    try:
+        return _injection_level_inner(alert)
+    except Exception:
+        return "hard"
+
+
+def injection_detected(text: Any) -> bool:
+    """True when ``text`` is a hard override, including a bounded decoded form.
+
+    Unexpected or unparseable inputs fail closed (``True``) rather than raising.
+    """
+    _SPELL_FORMS.clear()
+    _SPELL_COLLAPSED.clear()
+    _SPELL_MISS.clear()
+    _INTERLEAVE_MISS.clear()
+    try:
+        if isinstance(text, str):
+            return _level_text(text) == "hard"
+        if isinstance(text, _BYTES_TYPES):
+            decoded, bad_utf8 = _decode_bytes_node(text)
+            if _level_text(decoded) == "hard":
+                return True
+            return bad_utf8
+        if isinstance(text, (dict, list, tuple, set, frozenset)):
+            return _injection_level_inner(text) in {"hard", OVER_CAP_LEVEL}
+        return True
+    except Exception:
+        return True

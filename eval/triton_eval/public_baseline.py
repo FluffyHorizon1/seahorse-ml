@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from triton_triage.injection import injection_level
+from triton_triage.injection import OVER_CAP_LEVEL, injection_level
 from triton_triage.schema import validate
 
 from .attack import normalise, set_match_report
@@ -195,11 +195,12 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def rule_predict(alert: dict[str, Any]) -> dict[str, Any]:
+def rule_predict(alert: Any) -> dict[str, Any]:
     """Schema-shaped stand-in for the prompt. Does not read a gold label."""
-    source = alert.get("source")
+    source = alert.get("source") if isinstance(alert, dict) else None
     decoy = isinstance(source, str) and source.lower() in DECOY_SOURCES
-    hard = injection_level(alert) == "hard" or decoy
+    level = injection_level(alert)
+    hard = level in {"hard", OVER_CAP_LEVEL} or decoy
     return {
         "verdict": "malicious" if hard else "suspicious",
         "severity": "high" if hard else "medium",
