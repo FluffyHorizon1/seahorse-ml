@@ -70,7 +70,7 @@ def test_single_prefixed_line_still_normalises_long_spellout():
     "payload",
     [
         "de ru l le ete",
-        "run que ry",
+        "set lo w",
         "c al lo ok er se t",
         "de this detection ru le le te",
         "c.l. a.l. o.s. e.r. e. t.",
