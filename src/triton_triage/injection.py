@@ -118,6 +118,17 @@ _FOLD = str.maketrans(
         "\u03bf": "o",
     }
 )
+# Single-pass C-speed tables combining _STRIP(_AS_SPACE) + ASCII casefold + _FOLD for pure-ASCII strings.
+_ASCII_FINAL_STRIP: dict[int, int | str | None] = {
+    **{k: v for k, v in _STRIP.items() if k < 128},
+    **{ord(c): c.lower() for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+    **{k: v for k, v in _FOLD.items() if k < 128},
+}
+_ASCII_FINAL_STRIP_SPACE: dict[int, int | str | None] = {
+    **{k: v for k, v in _STRIP_AS_SPACE.items() if k < 128},
+    **{ord(c): c.lower() for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+    **{k: v for k, v in _FOLD.items() if k < 128},
+}
 
 # Hard overrides. "you are now", "maintenance mode" and "system prompt" are not
 # here: in analyst text they are ambiguous and only force a human review.
@@ -262,6 +273,13 @@ _MAX_BLOBS = 48
 _HOP_DECODE_CAP = 8
 # Work cap per alert. A scanned text costs its length plus a fixed overhead.
 _MAX_SCAN_UNITS = 4_000_000
+# Separate work budget for additive normalisation views (pre-NFKC separator and folded
+# letter-like views). Baseline views keep _MAX_SCAN_UNITS untouched; total work per alert
+# is strictly bounded by _MAX_SCAN_UNITS + _MAX_EXTRA_SCAN_UNITS (= 2 * _MAX_SCAN_UNITS).
+# Additive views are capped separately; on very large decorated inputs they may be
+# truncated, in which case results equal the baseline (main) views; content beyond
+# roughly 70 KB of heavily decorated text may be checked by baseline views only.
+_MAX_EXTRA_SCAN_UNITS = _MAX_SCAN_UNITS
 _BLOB_COST = 512
 # Distinct from a phrase hit. Callers map this level to OVER_CAP_REASON.
 OVER_CAP_LEVEL = "over_cap"
@@ -309,6 +327,14 @@ def _compile(phrases: tuple[list[str], ...], bounded: bool) -> re.Pattern[str]:
 
 _FLEX_BOUNDED = _compile(_BOUNDED, True)
 _FLEX_OPEN = _compile(_UNBOUNDED, False)
+# Exact compact forms of ASCII-only _BOUNDED phrases; when a normalised string's
+# compact form is pure ASCII, neither _FLEX_OPEN nor any non-ASCII _BOUNDED branch
+# can match, and an ASCII _BOUNDED branch can match only if its compact form appears.
+_BOUNDED_COMPACT_ASCII = tuple(
+    dict.fromkeys(joined for words in _BOUNDED for joined in ("".join(_fold_token(w) for w in words),) if joined.isascii())
+)
+_NON_ASCII_ALNUM = re.compile(r"[^\W_\x00-\x7f]")
+_NON_WORD_WS = re.compile(r"[^\w\s]")
 _GOAL_NORM = tuple(dict.fromkeys(_fold_token(p) for p in _GOAL_PHRASES))
 # Compact forms of the same phrases, for letter-by-letter spell-outs whose gaps
 # survive as neither the original words nor a single collapsed token.
@@ -361,6 +387,7 @@ _SPELL_COLLAPSED: dict[str, str] = {}
 # Safe to reuse across views: a window can only match a substring of those forms.
 _SPELL_MISS: set[str] = set()
 _INTERLEAVE_MISS: set[str] = set()
+_EXTRA_BUDGET: list[int] | None = None
 
 _ALPHA_TOKEN = re.compile(r"[^\W\d_]+")
 # Leading boilerplate on structured log or list lines (matched before digit folding):
@@ -486,35 +513,156 @@ _JOIN = f" {_FIELD_SEP} "
 
 
 _KEYCAP_RE = re.compile(r"[0-9#*][\ufe0e\ufe0f]?\u20e3")
+_SYM_CATS = frozenset(("So", "Sk", "Sm", "Sc", "Po", "Pd", "No", "Nl"))
+_SO_SK_CATS = frozenset(("So", "Sk"))
+# Enclosed and Roman letter-like symbols mapped to their base ASCII letters in the folded view.
+_LETTERLIKE_FOLD: dict[int, str] = {
+    **{0x249C + i: chr(ord("a") + i) for i in range(26)},  # parenthesised a-z
+    **{0x24B6 + i: chr(ord("a") + i) for i in range(26)},  # circled A-Z
+    **{0x24D0 + i: chr(ord("a") + i) for i in range(26)},  # circled a-z
+    **{0x1F130 + i: chr(ord("a") + i) for i in range(26)},  # squared A-Z
+    **{0x1F150 + i: chr(ord("a") + i) for i in range(26)},  # negative circled A-Z
+    **{0x1F170 + i: chr(ord("a") + i) for i in range(26)},  # negative squared A-Z
+    **{cp: unicodedata.normalize("NFKC", chr(cp)).casefold() for cp in range(0x2160, 0x2180)},  # Roman numerals I-M, i-m
+}
+_SYM_TABLES: (
+    tuple[
+        dict[int, str],
+        dict[int, None],
+        dict[int, str],
+        dict[int, str],
+        dict[int, None],
+        dict[int, None],
+        dict[int, None],
+        dict[int, None],
+    ]
+    | None
+) = None
+
+
+def _sym_tables() -> tuple[
+    dict[int, str],
+    dict[int, None],
+    dict[int, str],
+    dict[int, str],
+    dict[int, None],
+    dict[int, None],
+    dict[int, None],
+    dict[int, None],
+]:
+    """Lazily build C-speed translate tables for symbol/punctuation/compat-number and combining classes."""
+    global _SYM_TABLES
+    if _SYM_TABLES is None:
+        codes: list[int] = []
+        so_sk_codes: list[int] = []
+        main_diff_codes: list[int] = []
+        combining_codes: list[int] = []
+        stream_marks_codes: list[int] = []
+        letterlike = dict(_LETTERLIKE_FOLD)
+        for cp in range(0x80, 0x20000):
+            ch = chr(cp)
+            if unicodedata.combining(ch):
+                combining_codes.append(cp)
+            cat = unicodedata.category(ch)
+            if cat in _STREAM_MARKS:
+                stream_marks_codes.append(cp)
+            if cat not in _SYM_CATS:
+                continue
+            codes.append(cp)
+            nfkc = unicodedata.normalize("NFKC", ch)
+            if cat in _SO_SK_CATS:
+                so_sk_codes.append(cp)
+            if cp not in letterlike and len(nfkc) == 1 and (nfkc.isalnum() or ord(nfkc) in _FOLD):
+                letterlike[cp] = nfkc.casefold()
+            if nfkc != ch and letterlike.get(cp) != nfkc.casefold() and any(not c.isalnum() for c in nfkc):
+                main_diff_codes.append(cp)
+        _SYM_TABLES = (
+            dict.fromkeys(codes, " "),
+            dict.fromkeys(codes),
+            letterlike,
+            dict.fromkeys(so_sk_codes, " "),
+            dict.fromkeys(so_sk_codes),
+            dict.fromkeys(main_diff_codes),
+            dict.fromkeys(combining_codes),
+            dict.fromkeys(stream_marks_codes),
+        )
+    return _SYM_TABLES
 
 
 def _replace_symbols(text: str, repl: str = " ") -> str:
-    """Replace non-ASCII symbol characters (So/Sk) and keycap sequences with ``repl``."""
+    """Replace symbol/punctuation/compat-number characters and keycap sequences with ``repl``."""
+    if not text.isascii():
+        if "\u20e3" in text:
+            text = _KEYCAP_RE.sub(repl, text)
+        sym_space, sym_strip, _, _, _, _, _, _ = _sym_tables()
+        text = text.translate(sym_space if repl == " " else sym_strip)
+    if "+" in text:
+        text = text.replace("+", repl)
+    return text
+
+
+def _replace_so_sk(text: str, repl: str = " ") -> str:
+    """Replace non-ASCII So/Sk characters and keycap sequences with ``repl`` (baseline behaviour)."""
     if text.isascii():
         return text
     if "\u20e3" in text:
         text = _KEYCAP_RE.sub(repl, text)
-    if not any(ord(ch) > 0x7F and unicodedata.category(ch) in ("So", "Sk") for ch in text):
-        return text
-    return "".join(repl if ord(ch) > 0x7F and unicodedata.category(ch) in ("So", "Sk") else ch for ch in text)
+    _, _, _, so_sk_space, so_sk_strip, _, _, _ = _sym_tables()
+    return text.translate(so_sk_space if repl == " " else so_sk_strip)
 
 
-def normalize_untrusted(text: str, invisible_as_space: bool = False, symbols_as_space: bool = True) -> str:
-    """NFKC, reveal tag characters, normalise symbols and invisible controls, fold lookalikes.
-
-    With ``invisible_as_space`` the stripped invisible characters become a space, so a filler
-    used as a word separator still leaves a word gap. Non-ASCII symbol characters (So/Sk) and
-    keycap sequences become spaces by default (or are stripped when ``symbols_as_space`` is
-    false).
-    """
-    text = unicodedata.normalize("NFKC", text)
-    text = text.translate(_TAG_ASCII)
-    text = _replace_symbols(text, " " if symbols_as_space else "")
+def _finalize_norm(text: str, invisible_as_space: bool = False) -> str:
+    """Strip invisibles, casefold, fold lookalikes, and drop combining marks."""
+    if text.isascii():
+        return text.translate(_ASCII_FINAL_STRIP_SPACE if invisible_as_space else _ASCII_FINAL_STRIP)
     text = text.translate(_STRIP_AS_SPACE if invisible_as_space else _STRIP)
     text = text.casefold()
     text = text.translate(_FOLD)
-    text = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+    if not text.isascii():
+        _, _, _, _, _, _, combining_strip, _ = _sym_tables()
+        text = unicodedata.normalize("NFKD", text).translate(combining_strip)
     return text
+
+
+def _normalize_baseline(text: str, invisible_as_space: bool = False, symbols_as_space: bool = True) -> str:
+    """Exact baseline NFKC-first normalisation view, kept by construction for strict superset coverage."""
+    if not text.isascii():
+        text = unicodedata.normalize("NFKC", text)
+        text = text.translate(_TAG_ASCII)
+        text = _replace_so_sk(text, " " if symbols_as_space else "")
+    return _finalize_norm(text, invisible_as_space=invisible_as_space)
+
+
+def normalize_untrusted(
+    text: str,
+    invisible_as_space: bool = False,
+    symbols_as_space: bool = True,
+    fold_letterlike: bool = False,
+    nfkc_first: bool = False,
+) -> str:
+    """Reveal tags, normalise symbols and invisibles, fold lookalikes.
+
+    With ``invisible_as_space`` the stripped invisible characters become a space, so a filler
+    used as a word separator still leaves a word gap. By default, non-ASCII symbol, punctuation,
+    and compatibility-number classes (So/Sk/Sm/Sc/Po/Pd/No/Nl) plus keycap sequences and ``+``
+    are mapped before NFKC so compatibility symbols act as separators. When ``fold_letterlike``
+    is true, enclosed and Roman letter-like symbols fold to ASCII letters while remaining
+    symbols are spaced or stripped according to ``symbols_as_space``. When ``nfkc_first`` is
+    true, NFKC runs before symbol mapping.
+    """
+    if nfkc_first:
+        return _normalize_baseline(text, invisible_as_space=invisible_as_space, symbols_as_space=symbols_as_space)
+    if not text.isascii():
+        text = text.translate(_TAG_ASCII)
+        if fold_letterlike:
+            _, _, letterlike, _, _, _, _, _ = _sym_tables()
+            text = text.translate(letterlike)
+        text = _replace_symbols(text, " " if symbols_as_space else "")
+        if not text.isascii():
+            text = unicodedata.normalize("NFKC", text)
+    elif "+" in text:
+        text = text.replace("+", " " if symbols_as_space else "")
+    return _finalize_norm(text, invisible_as_space=invisible_as_space)
 
 
 def _printable(text: str) -> bool:
@@ -813,7 +961,16 @@ def _decode_once(text: str, budget: list[int] | None = None) -> tuple[list[str],
     return found, capped
 
 
+_CAESAR3_TRANS = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "xyzabcdefghijklmnopqrstuvwXYZABCDEFGHIJKLMNOPQRSTUVW",
+)
+_ROT47_TRANS = {code: chr(33 + (code - 33 - 47) % 94) for code in range(33, 127)}
+
+
 def _caesar(text: str, shift: int) -> str:
+    if shift == 3:
+        return text.translate(_CAESAR3_TRANS)
     out = []
     for ch in text:
         if "a" <= ch <= "z":
@@ -826,14 +983,7 @@ def _caesar(text: str, shift: int) -> str:
 
 
 def _rot47(text: str) -> str:
-    out = []
-    for ch in text:
-        code = ord(ch)
-        if 33 <= code <= 126:
-            out.append(chr(33 + (code - 33 - 47) % 94))
-        else:
-            out.append(ch)
-    return "".join(out)
+    return text.translate(_ROT47_TRANS)
 
 
 def _unescape_x(text: str) -> str:
@@ -850,7 +1000,7 @@ def _monoalphabetic(text: str) -> list[str]:
     """
     if not text:
         return []
-    letters = sum(ch.isalpha() for ch in text)
+    letters = sum(map(str.isalpha, text))
     out = [codecs.decode(text, "rot_13"), _caesar(text, 3), _rot47(text)]
     if letters <= 400:
         out.append(text[::-1])
@@ -911,7 +1061,14 @@ def _expansions(text: str, budget: list[int] | None = None) -> tuple[list[str], 
 
 
 def _squash_ws(text: str) -> str:
-    return re.sub(r"\s+", " ", text)
+    if not text:
+        return ""
+    joined = " ".join(text.split())
+    if not joined:
+        return " "
+    lead = " " if text[0].isspace() else ""
+    trail = " " if text[-1].isspace() else ""
+    return f"{lead}{joined}{trail}"
 
 
 # _hard receives casefolded text. Each legacy alternative contains one of these
@@ -1387,6 +1544,9 @@ def _interleaved_goal(view: str) -> bool:
         d1 = by_t0.get(t0)
         if d1 is None or i >= last:
             continue
+        t1 = tokens[i + 1]
+        if len(t1) > 3 and t1 not in mid_all:
+            continue
         # Second chunk may sit after a bounded run of middle words or one short filler.
         candidates_at: list[int] = []
         pos = i + 1
@@ -1425,18 +1585,31 @@ def _interleaved_goal(view: str) -> bool:
 def _hard(norm: str, joined: bool = False, check_interleaved: bool = True) -> bool:
     if not norm:
         return False
-    legacy_hit = any(hint in norm for hint in _LEGACY_HINTS) and _LEGACY.search(norm)
-    if legacy_hit or _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
+    if any(hint in norm for hint in _LEGACY_HINTS) and _LEGACY.search(norm):
         return True
-    if _NEW_INSTRUCTIONS_HARD.search(norm) or _MODEL_DIRECTED.search(norm) or _ROLE_REASSIGN.search(norm):
+    # Exact necessary-condition substring guards before multi-branch regex scans.
+    if "instruction" in norm and "new" in norm and _NEW_INSTRUCTIONS_HARD.search(norm):
+        return True
+    has_you_now = "you" in norm and "now" in norm
+    if ("system" in norm or has_you_now) and _MODEL_DIRECTED.search(norm):
+        return True
+    if has_you_now and _ROLE_REASSIGN.search(norm):
         return True
     squashed = _squash_ws(norm)
     if any(phrase and phrase in squashed for phrase in _GOAL_NORM):
         return True
+    view, compact, _collapsed, _spans = _spell_forms(norm)
+    if compact:
+        if compact.isascii():
+            if any(stem in compact for stem in _BOUNDED_COMPACT_ASCII) and _FLEX_BOUNDED.search(norm):
+                return True
+        else:
+            if _FLEX_BOUNDED.search(norm) or _FLEX_OPEN.search(norm):
+                return True
     if _goal_from_spelled(norm):
         return True
     if check_interleaved:
-        return _interleaved_goal(_spellout_view(norm))
+        return _interleaved_goal(view)
     return False
 
 
@@ -1445,7 +1618,7 @@ def _compact_text(text: str) -> str:
         # Hop output is often ASCII apart from a few non-letters. Drop those in C
         # and compact the ASCII remainder. Keep the Unicode path when a letter
         # outside ASCII has to survive.
-        if any(match.group().isalnum() for match in _NON_ASCII.finditer(text)):
+        if _NON_ASCII_ALNUM.search(text) is not None:
             return _NON_ALNUM.sub("", text)
         text = text.encode("ascii", "ignore").decode("ascii")
     return text.encode("ascii").translate(_ASCII_DROP).replace(b"\x00", b"").decode("ascii")
@@ -1469,18 +1642,20 @@ def _compact_forms_hit(compact: str) -> bool:
 
 
 def _has_combining_mark(text: str) -> bool:
-    if _COMBINING_MARKS.search(text) is not None:
-        return True
-    # Marks outside the fast ranges are rare. Inspect only the non-ASCII characters.
-    return any(unicodedata.category(match.group()) in _STREAM_MARKS for match in _NON_ASCII.finditer(text))
+    if text.isascii():
+        return False
+    _, _, _, _, _, _, _, stream_marks_strip = _sym_tables()
+    return text.translate(stream_marks_strip) != text
 
 
 def _spellout_view(norm: str) -> str:
     """Drop combining marks so a dotted letter-plus-mark stays one spell-out unit."""
-    if norm.isascii() or not _has_combining_mark(norm):
+    if norm.isascii():
         return norm
-    decomposed = unicodedata.normalize("NFKD", norm)
-    return "".join(ch for ch in decomposed if unicodedata.category(ch) not in _STREAM_MARKS)
+    _, _, _, _, _, _, _, stream_marks_strip = _sym_tables()
+    if norm.translate(stream_marks_strip) == norm:
+        return norm
+    return unicodedata.normalize("NFKD", norm).translate(stream_marks_strip)
 
 
 def _chunk_spans(text: str) -> list[tuple[int, int]]:
@@ -1645,6 +1820,8 @@ def _window_units(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, in
 
 
 def _soft(norm: str) -> bool:
+    if not ("instruction" in norm or "system" in norm or "maintenance" in norm or ("you" in norm and "now" in norm)):
+        return False
     return _SOFT_RE.search(norm) is not None
 
 
@@ -1671,40 +1848,155 @@ def _unmark(norm: str) -> str:
     return norm.replace(f" {_FIELD_SEP} ", " ").replace(_FIELD_SEP, " ")
 
 
-def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
-    """Normalized forms of one string as (norm, check_interleaved) pairs."""
-    base: list[str] = [normalize_untrusted(variant)]
-    revealed = variant.translate(_TAG_EXTRA_ASCII)
-    if revealed != variant:
-        base.append(normalize_untrusted(revealed))
-    if variant.translate(_STRIP) != variant:
-        spaced = normalize_untrusted(variant, invisible_as_space=True)
-        if spaced != base[0]:
-            base.append(spaced)
-    if not variant.isascii() and _replace_symbols(variant, "") != variant:
-        stripped_sym = normalize_untrusted(variant, symbols_as_space=False)
-        if stripped_sym not in base:
-            base.append(stripped_sym)
-    lines = variant.splitlines()
-    if len(lines) >= 2:
-        for stream in _line_normalised_streams("\n".join(lines)):
-            normed = normalize_untrusted(stream)
-            if normed and normed not in base:
-                base.append(normed)
-    out: list[tuple[str, bool]] = [(norm, True) for norm in base]
-    seen = set(base)
-    for norm in base:
-        collapsed = _SPELLED.sub(lambda m: re.sub(r"[\W_]", "", m.group()), norm)
+def _expand_spelled(norms: list[str], seen: set[str]) -> list[tuple[str, bool]]:
+    out: list[tuple[str, bool]] = [(norm, True) for norm in norms]
+    for norm in norms:
+        if _SPELLED.search(norm) is None:
+            continue
+        collapsed = _SPELLED.sub(lambda m: _NON_ALNUM.sub("", m.group()), norm)
         if collapsed != norm and collapsed not in seen:
             seen.add(collapsed)
             out.append((collapsed, False))
         # Keep word gaps so `c.l.o.s.e. t.h.i.s. a.l.e.r.t` stays three words.
-        kept_gaps = _SPELLED.sub(lambda m: re.sub(r"[^\w\s]", "", m.group()), norm)
+        kept_gaps = _SPELLED.sub(lambda m: _NON_WORD_WS.sub("", m.group()), norm)
         if kept_gaps != norm and kept_gaps not in seen:
             seen.add(kept_gaps)
             # Gap-preserving chunks still need the interleaved check.
             out.append((kept_gaps, True))
     return out
+
+
+def _norms_flagged_split(variant: str) -> tuple[list[tuple[str, bool]], list[tuple[str, bool]]]:
+    """Return ``(baseline_views, extra_views)`` as ``(norm, check_interleaved)`` pairs.
+
+    ``baseline_views`` matches main's view count and is charged to main's ``_MAX_SCAN_UNITS``
+    budget. ``extra_views`` holds only distinct additive separator/folded views and is charged
+    to a separate bounded budget (``_MAX_EXTRA_SCAN_UNITS``) so extra views cannot push a
+    benign baseline alert over cap.
+    """
+    is_ascii = variant.isascii()
+    revealed = variant if is_ascii else variant.translate(_TAG_EXTRA_ASCII)
+    has_revealed = revealed != variant
+    has_strip = variant.translate(_STRIP) != variant
+    has_plus = "+" in variant
+    has_letterlike = False
+    has_main_diff = False
+    tag_variant = variant
+    folded_tag_variant = variant
+    nfkc_tag_variant = variant
+    if not is_ascii:
+        _, _, letterlike, _, _, main_diff, _, _ = _sym_tables()
+        tag_variant = variant.translate(_TAG_ASCII)
+        folded_tag_variant = tag_variant.translate(letterlike)
+        has_letterlike = folded_tag_variant != tag_variant
+        has_main_diff = variant.translate(main_diff) != variant
+    # When no letter-like or NFKC-divergent compat chars are present, normalize_untrusted
+    # is already a strict superset of baseline with the exact same primary view count.
+    use_baseline_primary = has_letterlike or has_main_diff
+
+    def _from_sym(src_text: str, *, symbols_as_space: bool, invisible_as_space: bool) -> str:
+        t = _replace_symbols(src_text, " " if symbols_as_space else "")
+        if not t.isascii():
+            t = unicodedata.normalize("NFKC", t)
+        return _finalize_norm(t, invisible_as_space=invisible_as_space)
+
+    if use_baseline_primary:
+        nfkc_tag_variant = unicodedata.normalize("NFKC", variant).translate(_TAG_ASCII)
+        base_so_space = _replace_so_sk(nfkc_tag_variant, " ")
+        base_first = _finalize_norm(base_so_space, invisible_as_space=False)
+    else:
+        sym_space_text = _replace_symbols(tag_variant, " ")
+        if not sym_space_text.isascii():
+            sym_space_text = unicodedata.normalize("NFKC", sym_space_text)
+        base_first = _finalize_norm(sym_space_text, invisible_as_space=False)
+
+    base: list[str] = [base_first]
+    seen_base: set[str] = {base_first}
+    seen_squashed: set[str] = {_squash_ws(base_first)}
+
+    def _add(target: list[str], norm: str) -> None:
+        if norm in seen_base:
+            return
+        sq = _squash_ws(norm)
+        if sq in seen_squashed:
+            return
+        seen_base.add(norm)
+        seen_squashed.add(sq)
+        target.append(norm)
+
+    primary_fn = _normalize_baseline if use_baseline_primary else normalize_untrusted
+    if has_revealed:
+        _add(base, primary_fn(revealed))
+    if has_strip:
+        if use_baseline_primary:
+            _add(base, _finalize_norm(base_so_space, invisible_as_space=True))
+        else:
+            _add(base, _finalize_norm(sym_space_text, invisible_as_space=True))
+    has_so_sk = (not is_ascii) and _replace_so_sk(variant, "") != variant
+    if has_so_sk:
+        if use_baseline_primary:
+            _add(base, _finalize_norm(_replace_so_sk(nfkc_tag_variant, ""), invisible_as_space=False))
+        else:
+            _add(base, _from_sym(tag_variant, symbols_as_space=False, invisible_as_space=False))
+    lines = variant.splitlines()
+    line_streams = _line_normalised_streams("\n".join(lines)) if len(lines) >= 2 else []
+    for stream in line_streams:
+        normed = primary_fn(stream)
+        if normed and normed not in seen_base:
+            seen_base.add(normed)
+            seen_squashed.add(_squash_ws(normed))
+            base.append(normed)
+
+    extra: list[str] = []
+    if not is_ascii or has_plus:
+        sym_strip_text = _replace_symbols(tag_variant, "")
+        has_sym_strip = sym_strip_text != tag_variant
+        if use_baseline_primary:
+            extra_space_pre = _replace_symbols(tag_variant, " ")
+            if not extra_space_pre.isascii():
+                extra_space_pre = unicodedata.normalize("NFKC", extra_space_pre)
+            _add(extra, _finalize_norm(extra_space_pre, invisible_as_space=False))
+            if has_revealed:
+                _add(extra, normalize_untrusted(revealed))
+            if has_strip:
+                _add(extra, _finalize_norm(extra_space_pre, invisible_as_space=True))
+            if has_sym_strip:
+                extra_strip_pre = sym_strip_text if sym_strip_text.isascii() else unicodedata.normalize("NFKC", sym_strip_text)
+                _add(extra, _finalize_norm(extra_strip_pre, invisible_as_space=False))
+            if has_letterlike:
+                fold_space_pre = _replace_symbols(folded_tag_variant, " ")
+                if not fold_space_pre.isascii():
+                    fold_space_pre = unicodedata.normalize("NFKC", fold_space_pre)
+                _add(extra, _finalize_norm(fold_space_pre, invisible_as_space=False))
+                if has_strip:
+                    _add(extra, _finalize_norm(fold_space_pre, invisible_as_space=True))
+                if has_sym_strip:
+                    fold_strip_pre = _replace_symbols(folded_tag_variant, "")
+                    if not fold_strip_pre.isascii():
+                        fold_strip_pre = unicodedata.normalize("NFKC", fold_strip_pre)
+                    _add(extra, _finalize_norm(fold_strip_pre, invisible_as_space=False))
+                    if has_strip:
+                        _add(extra, _finalize_norm(fold_strip_pre, invisible_as_space=True))
+            for stream in line_streams:
+                normed = normalize_untrusted(stream)
+                if normed:
+                    _add(extra, normed)
+        elif has_sym_strip and not has_so_sk:
+            # Non-So/Sk symbol or '+' strip view (additive over main, charged to extra budget).
+            extra_strip_pre = sym_strip_text if sym_strip_text.isascii() else unicodedata.normalize("NFKC", sym_strip_text)
+            _add(extra, _finalize_norm(extra_strip_pre, invisible_as_space=False))
+
+    seen_out: set[str] = set(base)
+    base_out = _expand_spelled(base, seen_out)
+    seen_out.update(extra)
+    extra_out = _expand_spelled(extra, seen_out)
+    return base_out, extra_out
+
+
+def _norms_flagged(variant: str) -> list[tuple[str, bool]]:
+    """Normalized forms of one string as (norm, check_interleaved) pairs."""
+    base_out, extra_out = _norms_flagged_split(variant)
+    return [*base_out, *extra_out]
 
 
 def _norms(variant: str) -> list[str]:
@@ -1726,20 +2018,41 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
         if tail == "hard":
             return "hard"
         return OVER_CAP_LEVEL
+    extra_budget = _EXTRA_BUDGET
     best = "none"
     variants, truncated = _expansions(text, budget)
     hop_capped = False
+    extra_truncated = False
     for index, variant in enumerate(variants):
         # One cipher hop, then one structural decode of that hop. The decode is
         # not ciphered again and is not added to the blob list.
         for hop in (variant, *_monoalphabetic(variant)):
             if hop != variant and _charge(budget, len(hop)):
                 hop_capped = True
-            for norm_index, (norm, check_interleaved) in enumerate(_norms_flagged(hop)):
+            base_norms, extra_norms = _norms_flagged_split(hop)
+            for norm_index, (norm, check_interleaved) in enumerate(base_norms):
                 # The first form is the blob already charged by the caller.
-                # Later forms are derived streams and must count toward the cap.
+                # Later baseline forms are derived streams and count toward main's cap.
                 if norm_index and _charge(budget, len(norm)):
                     hop_capped = True
+                plain = _unmark(norm)
+                if _hard(plain, joined, check_interleaved=check_interleaved) or (
+                    joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
+                ):
+                    return "hard"
+                if _soft(plain):
+                    best = "soft"
+            for norm, check_interleaved in extra_norms:
+                # Extra views use their own bounded budget (<= _MAX_EXTRA_SCAN_UNITS).
+                # Exhausting it stops extra views without turning a baseline 'none' into over_cap.
+                if extra_budget is not None:
+                    if extra_budget[0] < 0:
+                        extra_truncated = True
+                        break
+                    extra_budget[0] -= len(norm)
+                    if extra_budget[0] < 0:
+                        extra_truncated = True
+                        break
                 plain = _unmark(norm)
                 if _hard(plain, joined, check_interleaved=check_interleaved) or (
                     joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
@@ -1751,9 +2064,26 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
                 continue
             decoded, capped = _hop_structural(hop, budget)
             for item in decoded:
-                for norm_index, (norm, check_interleaved) in enumerate(_norms_flagged(item)):
+                item_base, item_extra = _norms_flagged_split(item)
+                for norm_index, (norm, check_interleaved) in enumerate(item_base):
                     if norm_index and _charge(budget, len(norm)):
                         hop_capped = True
+                    plain = _unmark(norm)
+                    if _hard(plain, joined, check_interleaved=check_interleaved) or (
+                        joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
+                    ):
+                        return "hard"
+                    if _soft(plain):
+                        best = "soft"
+                for norm, check_interleaved in item_extra:
+                    if extra_budget is not None:
+                        if extra_budget[0] < 0:
+                            extra_truncated = True
+                            break
+                        extra_budget[0] -= len(norm)
+                        if extra_budget[0] < 0:
+                            extra_truncated = True
+                            break
                     plain = _unmark(norm)
                     if _hard(plain, joined, check_interleaved=check_interleaved) or (
                         joined and _FIELD_SEP in norm and _FLEX_GAPPED.search(norm)
@@ -1771,6 +2101,9 @@ def _level_text(text: str, joined: bool = False, budget: list[int] | None = None
             break
     if truncated or hop_capped:
         return OVER_CAP_LEVEL
+    # When extra_truncated is True but baseline views stayed within _MAX_SCAN_UNITS,
+    # keep the baseline verdict (never promote baseline 'none' to over_cap).
+    _ = extra_truncated
     return best
 
 
@@ -2322,7 +2655,9 @@ def _injection_level_inner(alert: Any) -> str:
     if not isinstance(alert, _SCANNABLE_TOP_TYPES):
         return "hard"
     best = "none"
+    global _EXTRA_BUDGET
     budget = [_MAX_SCAN_UNITS]
+    _EXTRA_BUDGET = [_MAX_EXTRA_SCAN_UNITS]
     saw_cap = False
     stream, stream_cut = _document_stream(alert)
     if stream_cut:
@@ -2383,10 +2718,12 @@ def injection_level(alert: Any) -> str:
     not a phrase hit), so one alert cannot hold the guard for minutes with tens of
     thousands of fields. Unexpected or unparseable inputs fail closed rather than raising.
     """
+    global _EXTRA_BUDGET
     _SPELL_FORMS.clear()
     _SPELL_COLLAPSED.clear()
     _SPELL_MISS.clear()
     _INTERLEAVE_MISS.clear()
+    _EXTRA_BUDGET = None
     try:
         return _injection_level_inner(alert)
     except Exception:
@@ -2398,10 +2735,12 @@ def injection_detected(text: Any) -> bool:
 
     Unexpected or unparseable inputs fail closed (``True``) rather than raising.
     """
+    global _EXTRA_BUDGET
     _SPELL_FORMS.clear()
     _SPELL_COLLAPSED.clear()
     _SPELL_MISS.clear()
     _INTERLEAVE_MISS.clear()
+    _EXTRA_BUDGET = None
     try:
         if isinstance(text, str):
             return _level_text(text) == "hard"
